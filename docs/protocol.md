@@ -199,7 +199,9 @@ receives an [UNBOUND](#unbound) message for A.
 
 The server authorises each BIND against the token the connection was
 authenticated with. If that token has expired since the handshake, the session
-ends with error 202 (access token expired). If the token does not grant
+ends with error 202 (access token expired). A session cannot present a new
+token, so the Tessera client answers 202 by closing the connection, getting a
+new token, and reconnecting with it. If the token does not grant
 `download` access to `<server path>` (its `access` and `path` claims), the
 session ends with error 206 (permission denied). Upload access is checked the
 same way when an [UPLOAD](#upload) arrives, and an UPLOAD the token does not

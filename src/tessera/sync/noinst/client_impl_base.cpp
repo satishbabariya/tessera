@@ -1306,6 +1306,26 @@ void Connection::receive_error_message(const ProtocolErrorInfo& info, session_id
         if (TESSERA_UNLIKELY(!sess)) {
             return;
         }
+        if (info.raw_error_code == int(ProtocolError::token_expired)) {
+            // The access token belongs to the connection: the server verified
+            // it at the WebSocket handshake, and a session cannot present a new
+            // one. So a token that has expired under an open connection cannot
+            // be fixed by rebinding the session, which would only be refused
+            // again. Drop the connection instead, as for a 401 at the
+            // handshake, and ask for a new token; the reconnect presents it.
+            // Without this the session ended with a fatal error, and nothing
+            // ever refreshed the token.
+            logger.info("Received: ERROR \"%1\" (error_code=%2, session_ident=%3): the access token expired "
+                        "while connected; reconnecting with a new one",
+                        info.message, info.raw_error_code, session_ident); // Throws
+            SessionErrorInfo error_info(
+                {ErrorCodes::AuthError, util::format("The access token expired while connected: %1", info.message)},
+                IsFatal{false});
+            error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshUser;
+            involuntary_disconnect(std::move(error_info),
+                                   ConnectionTerminationReason::http_response_says_nonfatal_error); // Throws
+            return;
+        }
         if (auto status = sess->receive_error_message(info); !status.is_ok()) {
             close_due_to_protocol_error(std::move(status)); // Throws
             return;

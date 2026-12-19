@@ -58,8 +58,6 @@ public:
 
     /// Server-supplied unique id for this user.
     virtual std::string user_id() const noexcept = 0;
-    /// App id which this user is associated with
-    virtual std::string app_id() const noexcept = 0;
     /// Legacy uuids attached to this user. Only applicable to app::User.
     virtual std::vector<std::string> legacy_identities() const
     {
@@ -67,7 +65,6 @@ public:
     }
 
     virtual std::string access_token() const = 0;
-    virtual std::string refresh_token() const = 0;
     virtual State state() const = 0;
 
     /// Checks the expiry on the access token against the local time and if it is invalid or expires soon, returns

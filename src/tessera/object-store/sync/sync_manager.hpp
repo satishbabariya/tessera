@@ -118,11 +118,12 @@ public:
                              std::string_view new_access_token) REQUIRES(!m_mutex, !m_session_mutex);
 
 
-    // Used by App to update the sync route any time the location info has been refreshed.
-    // m_sync_route starts out as a generated value based on the configured base_url when
-    // the SyncManager is created by App. If this is incorrect, the websocket connection
-    // will fail, resulting in an update to the access token (and the location, if it hasn't
-    // been updated yet).
+    // The URL of the sync server, including the path it serves sync on, such
+    // as "wss://sync.example.com/tessera-sync". Sessions started after this
+    // call use it. `verified` records whether the application knows the route
+    // is right; pass true for a route it configured itself. (Upstream's App
+    // Services set this from a location lookup, and set verified once the
+    // lookup succeeded.)
     void set_sync_route(std::string sync_route, bool verified) REQUIRES(!m_mutex);
 
     std::pair<const std::string&, bool> sync_route() REQUIRES(!m_mutex)
