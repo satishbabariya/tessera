@@ -139,10 +139,6 @@ const std::shared_ptr<app::GenericNetworkTransport> instance_of = std::make_shar
 
 std::ostream& operator<<(std::ostream& os, util::Optional<app::AppError> error);
 
-sync::SubscriptionSet subscribe_to_all(Realm& realm);
-void subscribe_to_all_and_bootstrap(Realm& realm);
-
-
 
 void wait_for_advance(Realm& realm);
 
@@ -301,7 +297,6 @@ struct TestClientReset {
     virtual ~TestClientReset();
     TestClientReset* setup(Callback&& on_setup);
 
-    // Only used in FLX sync client reset tests.
     TestClientReset* populate_initial_object(InitialObjectCallback&& callback);
     TestClientReset* make_local_changes(Callback&& changes_local);
     TestClientReset* make_remote_changes(Callback&& changes_remote);

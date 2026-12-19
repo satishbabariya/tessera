@@ -2960,7 +2960,7 @@ TEST_IF(Sync_SSL_Certificate_Verify_Callback_External, false)
     session_config.ssl_trust_certificate_path = util::none;
     session_config.ssl_verify_callback = ssl_verify_callback;
 
-    Session session(client, db, nullptr, nullptr, std::move(session_config));
+    Session session(client, db, std::move(session_config));
     session.wait_for_download_complete_or_client_stopped();
 
     client.shutdown_and_wait();
@@ -3352,7 +3352,7 @@ TEST(Sync_UploadDownloadProgress_3)
         server.run();
     });
 
-    Session session(client, db, nullptr, nullptr, std::move(config));
+    Session session(client, db, std::move(config));
 
     session.wait_for_upload_complete_or_client_stopped();
     session.wait_for_download_complete_or_client_stopped();
@@ -3597,7 +3597,7 @@ TEST(Sync_UploadDownloadProgress_6)
         session_pf.future.get()->reset();
         complete_pf.promise.emplace_value();
     };
-    auto session = std::make_unique<Session>(client, db, nullptr, nullptr, std::move(session_config));
+    auto session = std::make_unique<Session>(client, db, std::move(session_config));
     session_pf.promise.emplace_value(&session);
     complete_pf.future.get();
     CHECK(!session);
@@ -3647,7 +3647,7 @@ TEST(Sync_UploadDownloadProgress_7)
     session_config.realm_identifier = "/test";
     session_config.signed_user_token = g_signed_test_user_token;
 
-    Session session(client, db, nullptr, nullptr, std::move(session_config));
+    Session session(client, db, std::move(session_config));
 
     client.shutdown_and_wait();
     server.stop();
@@ -5040,7 +5040,7 @@ TEST_IF(Sync_SSL_Certificates, false)
             }
         };
 
-        Session session{client, db, nullptr, nullptr, std::move(session_config)};
+        Session session{client, db, std::move(session_config)};
         session.wait_for_download_complete_or_client_stopped();
     }
 }

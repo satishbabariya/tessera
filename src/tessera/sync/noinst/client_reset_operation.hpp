@@ -26,10 +26,6 @@
 #include <tessera/sync/config.hpp>
 #include <tessera/sync/protocol.hpp>
 
-namespace tessera::sync {
-class SubscriptionStore;
-}
-
 namespace tessera::_impl::client_reset {
 using CallbackBeforeType = util::UniqueFunction<VersionID()>;
 using CallbackAfterType = util::UniqueFunction<void(VersionID, bool)>;
@@ -37,8 +33,7 @@ using CallbackAfterType = util::UniqueFunction<void(VersionID, bool)>;
 std::string get_fresh_path_for(const std::string& realm_path);
 bool is_fresh_path(const std::string& realm_path);
 
-bool perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& reset_config,
-                          sync::SubscriptionStore* sub_store);
+bool perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& reset_config);
 
 } // namespace tessera::_impl::client_reset
 

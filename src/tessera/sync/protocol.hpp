@@ -83,14 +83,6 @@ constexpr std::string_view get_pbs_websocket_protocol_prefix() noexcept
     return "io.tessera.sync#";
 }
 
-constexpr std::string_view get_flx_websocket_protocol_prefix() noexcept
-{
-    // Tessera: was "com.mongodb.realm-query-sync#". See above.
-    return "io.tessera.query-sync#";
-}
-
-enum class SyncServerMode { PBS, FLX };
-
 /// Supported protocol envelopes:
 ///
 ///                                                             Alternative (*)
@@ -327,14 +319,11 @@ struct ProtocolErrorInfo {
         DeleteRealm,
         ClientReset,
         ClientResetNoRecovery,
-        MigrateToFLX,
-        RevertToPBS,
         // The RefreshUser/RefreshLocation/LogOutUser actions are currently generated internally when the
         // sync websocket is closed with specific error codes.
         RefreshUser,
         RefreshLocation,
         LogOutUser,
-        MigrateSchema,
     };
 
     ProtocolErrorInfo() = default;
@@ -358,8 +347,6 @@ struct ProtocolErrorInfo {
     std::vector<CompensatingWriteErrorInfo> compensating_writes;
     std::optional<ResumptionDelayInfo> resumption_delay_interval;
     Action server_requests_action;
-    std::optional<std::string> migration_query_string;
-    std::optional<uint64_t> previous_schema_version;
 };
 
 
@@ -498,18 +485,12 @@ inline std::ostream& operator<<(std::ostream& o, ProtocolErrorInfo::Action actio
             return o << "ClientReset";
         case ProtocolErrorInfo::Action::ClientResetNoRecovery:
             return o << "ClientResetNoRecovery";
-        case ProtocolErrorInfo::Action::MigrateToFLX:
-            return o << "MigrateToFLX";
-        case ProtocolErrorInfo::Action::RevertToPBS:
-            return o << "RevertToPBS";
         case ProtocolErrorInfo::Action::RefreshUser:
             return o << "RefreshUser";
         case ProtocolErrorInfo::Action::RefreshLocation:
             return o << "RefreshLocation";
         case ProtocolErrorInfo::Action::LogOutUser:
             return o << "LogOutUser";
-        case ProtocolErrorInfo::Action::MigrateSchema:
-            return o << "MigrateSchema";
     }
     return o << "Invalid error action: " << int64_t(action);
 }

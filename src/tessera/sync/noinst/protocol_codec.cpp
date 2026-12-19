@@ -22,50 +22,12 @@ void ClientProtocol::make_pbs_bind_message(int protocol_version, OutputBuffer& o
     out.write(signed_user_token.data(), signed_user_token.size()); // Throws
 }
 
-void ClientProtocol::make_flx_bind_message(int protocol_version, OutputBuffer& out, session_ident_type session_ident,
-                                           const nlohmann::json& json_data, const std::string& signed_user_token,
-                                           bool need_client_file_ident, bool is_subserver)
-{
-    static_cast<void>(protocol_version);
-    std::string json_data_stg;
-    // Protocol version v8 and above accepts stringified json_data for the first data argument
-    if (!json_data.empty()) {
-        json_data_stg = json_data.dump();
-    }
-
-    out << "bind " << session_ident << " " << json_data_stg.size() << " " << signed_user_token.size() << " "
-        << int(need_client_file_ident) << " " << int(is_subserver) << "\n"; // Throws
-    TESSERA_ASSERT(!out.fail());
-
-    out.write(json_data_stg.data(), json_data_stg.size());         // Throws
-    out.write(signed_user_token.data(), signed_user_token.size()); // Throws
-}
-
 void ClientProtocol::make_pbs_ident_message(OutputBuffer& out, session_ident_type session_ident,
                                             SaltedFileIdent client_file_ident, const SyncProgress& progress)
 {
     out << "ident " << session_ident << " " << client_file_ident.ident << " " << client_file_ident.salt << " "
         << progress.download.server_version << " " << progress.download.last_integrated_client_version << " "
         << progress.latest_server_version.version << " " << progress.latest_server_version.salt << "\n"; // Throws
-    TESSERA_ASSERT(!out.fail());
-}
-
-void ClientProtocol::make_flx_ident_message(OutputBuffer& out, session_ident_type session_ident,
-                                            SaltedFileIdent client_file_ident, const SyncProgress& progress,
-                                            int64_t query_version, std::string_view query_body)
-{
-    out << "ident " << session_ident << " " << client_file_ident.ident << " " << client_file_ident.salt << " "
-        << progress.download.server_version << " " << progress.download.last_integrated_client_version << " "
-        << progress.latest_server_version.version << " " << progress.latest_server_version.salt << " "
-        << query_version << " " << query_body.size() << "\n"
-        << query_body; // Throws
-    TESSERA_ASSERT(!out.fail());
-}
-
-void ClientProtocol::make_query_change_message(OutputBuffer& out, session_ident_type session, int64_t version,
-                                               std::string_view query_body)
-{
-    out << "query " << session << " " << version << " " << query_body.size() << "\n" << query_body; // throws
     TESSERA_ASSERT(!out.fail());
 }
 

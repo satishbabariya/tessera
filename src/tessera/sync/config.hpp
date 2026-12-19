@@ -179,8 +179,6 @@ struct SyncClientHookData {
 };
 
 struct SyncConfig {
-    struct FLXSyncEnabled {};
-
     struct ProxyConfig {
         using port_type = sync::port_type;
         enum class Type { HTTP, HTTPS } type;
@@ -194,11 +192,6 @@ struct SyncConfig {
     std::string partition_value;
     SyncSessionStopPolicy stop_policy = SyncSessionStopPolicy::AfterChangesUploaded;
     std::function<SyncSessionErrorHandler> error_handler;
-    bool flx_sync_requested = false;
-
-    // When integrating a flexible sync bootstrap, process this many bytes of changeset data in a single integration
-    // attempt. This many bytes of changesets will be uncompressed and held in memory while being applied.
-    size_t flx_bootstrap_batch_size_bytes = 1024 * 1024;
 
     // {@
     /// DEPRECATED - Will be removed in a future release
@@ -238,20 +231,10 @@ struct SyncConfig {
 
     bool simulate_integration_error = false;
 
-    // callback invoked right after DataInitializationFunction. It is used in order to setup an initial subscription.
-    using SubscriptionInitializerCallback = std::function<void(std::shared_ptr<Realm>)>;
-    SubscriptionInitializerCallback subscription_initializer;
-
-    // in case the initial subscription contains a dynamic query, the user may want to force
-    // the query to be run again every time the realm is opened. This flag should be set to true
-    // in this case.
-    bool rerun_init_subscription_on_open{false};
-
     SyncConfig() = default;
     explicit SyncConfig(std::shared_ptr<SyncUser> user, bson::Bson partition);
     explicit SyncConfig(std::shared_ptr<SyncUser> user, std::string partition);
     explicit SyncConfig(std::shared_ptr<SyncUser> user, const char* partition);
-    explicit SyncConfig(std::shared_ptr<SyncUser> user, FLXSyncEnabled);
 };
 
 } // namespace tessera

@@ -128,10 +128,6 @@ void RealmCoordinator::set_config(const Realm::Config& config)
 
 #if TESSERA_ENABLE_SYNC
     if (config.sync_config) {
-        if (config.sync_config->flx_sync_requested && !config.sync_config->partition_value.empty()) {
-            throw InvalidArgument(ErrorCodes::IllegalCombination,
-                                  "Cannot specify a partition value when flexible sync is enabled");
-        }
         if (!config.sync_config->user) {
             throw InvalidArgument(ErrorCodes::IllegalCombination,
                                   "A user must be provided to open a synchronized database.");
@@ -195,11 +191,6 @@ void RealmCoordinator::set_config(const Realm::Config& config)
                 throw LogicError(
                     ErrorCodes::MismatchedConfig,
                     util::format("database at path '%1' already opened with different partition value.", config.path));
-            }
-            if (m_config.sync_config->flx_sync_requested != config.sync_config->flx_sync_requested) {
-                throw LogicError(ErrorCodes::MismatchedConfig,
-                                 util::format("database at path '%1' already opened in a different synchronization mode",
-                                              config.path));
             }
         }
 #endif
@@ -280,7 +271,7 @@ std::shared_ptr<Realm> RealmCoordinator::get_realm(Realm::Config config, util::O
     return realm;
 }
 
-std::shared_ptr<Realm> RealmCoordinator::get_realm(std::shared_ptr<util::Scheduler> scheduler, bool first_time_open)
+std::shared_ptr<Realm> RealmCoordinator::get_realm(std::shared_ptr<util::Scheduler> scheduler)
 {
     std::shared_ptr<Realm> realm;
     util::CheckedUniqueLock lock(m_realm_mutex);
@@ -289,7 +280,7 @@ std::shared_ptr<Realm> RealmCoordinator::get_realm(std::shared_ptr<util::Schedul
     if ((realm = do_get_cached_realm(config))) {
         return realm;
     }
-    do_get_realm(std::move(config), realm, none, lock, first_time_open);
+    do_get_realm(std::move(config), realm, none, lock);
     return realm;
 }
 
@@ -321,22 +312,9 @@ ThreadSafeReference RealmCoordinator::get_unbound_realm()
 }
 
 void RealmCoordinator::do_get_realm(RealmConfig&& config, std::shared_ptr<Realm>& realm,
-                                    util::Optional<VersionID> version, util::CheckedUniqueLock& realm_lock,
-                                    bool first_time_open)
+                                    util::Optional<VersionID> version, util::CheckedUniqueLock& realm_lock)
 {
-    const auto db_created = open_db();
-#ifdef TESSERA_ENABLE_SYNC
-    SyncConfig::SubscriptionInitializerCallback subscription_function = nullptr;
-    bool rerun_on_open = false;
-    if (config.sync_config && config.sync_config->flx_sync_requested &&
-        config.sync_config->subscription_initializer) {
-        subscription_function = config.sync_config->subscription_initializer;
-        rerun_on_open = config.sync_config->rerun_init_subscription_on_open;
-    }
-#else
-    static_cast<void>(first_time_open);
-    static_cast<void>(db_created);
-#endif
+    open_db();
 
     auto schema = std::move(config.schema);
     auto migration_function = std::move(config.migration_function);
@@ -375,29 +353,6 @@ void RealmCoordinator::do_get_realm(RealmConfig&& config, std::shared_ptr<Realm>
         realm->update_schema(std::move(*schema), config.schema_version, std::move(migration_function),
                              std::move(initialization_function));
     }
-
-#ifdef TESSERA_ENABLE_SYNC
-    // run subscription initializer if the SDK has instructed core to do so. The subscription callback will be run if:
-    // 1. this is the first time we are creating the realm file
-    // 2. the database was already created, but this is the first time we are opening the db and the flag
-    // rerun_on_open was set
-    if (subscription_function) {
-        const auto current_subscription = realm->get_latest_subscription_set();
-        const auto subscription_version = current_subscription.version();
-        // in case we are hitting this check while during a normal open, we need to take in
-        // consideration if the db was created during this call. Since this may be the first time
-        // we are actually creating a realm. For async open this does not apply, in fact db_created
-        // will always be false.
-        if (!first_time_open)
-            first_time_open = db_created;
-        if (subscription_version == 0 || (first_time_open && rerun_on_open)) {
-            bool was_in_read = realm->is_in_read_transaction();
-            subscription_function(realm);
-            if (!was_in_read)
-                realm->invalidate();
-        }
-    }
-#endif
 }
 
 void RealmCoordinator::bind_to_context(Realm& realm)
@@ -421,9 +376,8 @@ std::shared_ptr<AsyncOpenTask> RealmCoordinator::get_synchronized_realm(Realm::C
 
     util::CheckedLockGuard lock(m_realm_mutex);
     set_config(config);
-    const auto db_open_first_time = open_db();
-    return std::make_shared<AsyncOpenTask>(AsyncOpenTask::Private(), shared_from_this(), m_sync_session,
-                                           db_open_first_time);
+    open_db();
+    return std::make_shared<AsyncOpenTask>(AsyncOpenTask::Private(), shared_from_this(), m_sync_session);
 }
 
 #endif

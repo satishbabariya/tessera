@@ -14,9 +14,6 @@
 
 namespace tessera::sync {
 
-class MigrationStore;
-class SubscriptionStore;
-
 class Client {
 public:
     using port_type = sync::port_type;
@@ -320,10 +317,6 @@ public:
         ///
         std::optional<SyncConfig::ProxyConfig> proxy_config;
 
-        /// When integrating a flexible sync bootstrap, process this many bytes of
-        /// changeset data in a single integration attempt.
-        size_t flx_bootstrap_batch_size_bytes = 1024 * 1024;
-
         /// Set to true to cause the integration of the first received changeset
         /// (in a DOWNLOAD message) to fail.
         ///
@@ -423,16 +416,10 @@ public:
         /// Is this session being opened for a realm whose path ends in ".fresh"? If so,
         /// it will be downloading a fresh copy of the realm data from the server.
         bool fresh_realm_download = false;
-
-        /// Schema version
-        ///
-        /// Note: Currently set only for FLX sync.
-        uint64_t schema_version = -1; // = ObjectStore::NotVersioned
     };
 
     /// \brief Start a new session for the specified client-side Realm.
-    Session(Client&, std::shared_ptr<DB>, std::shared_ptr<SubscriptionStore>, std::shared_ptr<MigrationStore>,
-            Config&& = {});
+    Session(Client&, std::shared_ptr<DB>, Config&& = {});
 
     /// This leaves the right-hand side session object detached. See "Thread
     /// safety" section under detach().

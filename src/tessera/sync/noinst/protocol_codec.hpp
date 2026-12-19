@@ -178,17 +178,8 @@ public:
                                const std::string& server_path, const std::string& signed_user_token,
                                bool need_client_file_ident, bool is_subserver);
 
-    void make_flx_bind_message(int protocol_version, OutputBuffer& out, session_ident_type session_ident,
-                               const nlohmann::json& json_data, const std::string& signed_user_token,
-                               bool need_client_file_ident, bool is_subserver);
-
     void make_pbs_ident_message(OutputBuffer&, session_ident_type session_ident, SaltedFileIdent client_file_ident,
                                 const SyncProgress& progress);
-
-    void make_flx_ident_message(OutputBuffer&, session_ident_type session_ident, SaltedFileIdent client_file_ident,
-                                const SyncProgress& progress, int64_t query_version, std::string_view query_body);
-
-    void make_query_change_message(OutputBuffer&, session_ident_type, int64_t version, std::string_view query_body);
 
     void make_json_error_message(OutputBuffer&, session_ident_type, int error_code, std::string_view error_body);
 
@@ -298,27 +289,6 @@ public:
                             json.at("backoffMultiplier").get<int>();
                     }
 
-                    if (info.raw_error_code == static_cast<int>(sync::ProtocolError::migrate_to_flx)) {
-                        auto query_string = json.find("partitionQuery");
-                        if (query_string == json.end() || !query_string->is_string() ||
-                            query_string->get<std::string_view>().empty()) {
-                            return report_error(
-                                "Missing/invalid partition query string in migrate to flexible sync error response");
-                        }
-
-                        info.migration_query_string.emplace(query_string->get<std::string_view>());
-                    }
-
-                    if (info.raw_error_code == static_cast<int>(sync::ProtocolError::schema_version_changed)) {
-                        auto schema_version = json.find("previousSchemaVersion");
-                        if (schema_version == json.end() || !schema_version->is_number_unsigned()) {
-                            return report_error(
-                                "Missing/invalid previous schema version in schema migration error response");
-                        }
-
-                        info.previous_schema_version.emplace(schema_version->get<uint64_t>());
-                    }
-
                     if (auto rejected_updates = json.find("rejectedUpdates"); rejected_updates != json.end()) {
                         if (!rejected_updates->is_array()) {
                             return report_error(
@@ -357,16 +327,6 @@ public:
                 }
                 connection.receive_error_message(info, session_ident); // Throws
             }
-            else if (message_type == "query_error") {
-                auto error_code = msg.read_next<int>();
-                auto message_size = msg.read_next<size_t>();
-                auto session_ident = msg.read_next<session_ident_type>();
-                auto query_version = msg.read_next<int64_t>('\n');
-
-                auto message = msg.read_sized_data<std::string_view>(message_size);
-
-                connection.receive_query_error_message(error_code, message, query_version, session_ident); // throws
-            }
             else if (message_type == "mark") {
                 auto session_ident = msg.read_next<session_ident_type>();
                 auto request_ident = msg.read_next<request_ident_type>('\n');
@@ -403,7 +363,6 @@ public:
 
     struct DownloadMessage {
         SyncProgress progress;
-        std::optional<int64_t> query_version; // FLX sync only
         sync::DownloadBatchState batch_state = sync::DownloadBatchState::SteadyState;
         sync::DownloadableProgress downloadable;
         ReceivedChangesets changesets;
@@ -413,8 +372,6 @@ private:
     template <typename Connection>
     void parse_download_message(Connection& connection, HeaderLineParser& msg)
     {
-        bool is_flx = connection.is_flx_sync_connection();
-
         util::Logger& logger = connection.logger;
         auto report_error = [&](ErrorCodes::Error code, const auto fmt, auto&&... args) {
             auto msg = util::format(fmt, std::forward<decltype(args)>(args)...);
@@ -433,27 +390,7 @@ private:
         progress.upload.client_version = msg.read_next<version_type>();
         progress.upload.last_integrated_server_version = msg.read_next<version_type>();
 
-        if (is_flx) {
-            message.query_version = msg.read_next<int64_t>();
-            if (message.query_version < 0)
-                return report_error(ErrorCodes::SyncProtocolInvariantFailed, "Bad query version: %1",
-                                    message.query_version);
-            int batch_state = msg.read_next<int>();
-            if (batch_state != static_cast<int>(sync::DownloadBatchState::MoreToCome) &&
-                batch_state != static_cast<int>(sync::DownloadBatchState::LastInBatch) &&
-                batch_state != static_cast<int>(sync::DownloadBatchState::SteadyState)) {
-                return report_error(ErrorCodes::SyncProtocolInvariantFailed, "Bad batch state: %1", batch_state);
-            }
-            message.batch_state = static_cast<sync::DownloadBatchState>(batch_state);
-
-            double progress_estimate = msg.read_next<double>();
-            if (progress_estimate < 0 || progress_estimate > 1)
-                return report_error(ErrorCodes::SyncProtocolInvariantFailed, "Bad progress value: %1",
-                                    progress_estimate);
-            message.downloadable = progress_estimate;
-        }
-        else
-            message.downloadable = uint64_t(msg.read_next<int64_t>());
+        message.downloadable = uint64_t(msg.read_next<int64_t>());
 
         auto is_body_compressed = msg.read_next<bool>();
         auto uncompressed_body_size = msg.read_next<size_t>();
@@ -547,12 +484,9 @@ private:
             {"DeleteRealm", action::DeleteRealm},
             {"ClientReset", action::ClientReset},
             {"ClientResetNoRecovery", action::ClientResetNoRecovery},
-            {"MigrateToFLX", action::MigrateToFLX},
-            {"RevertToPBS", action::RevertToPBS},
             {"RefreshUser", action::RefreshUser},
             {"RefreshLocation", action::RefreshLocation},
             {"LogOutUser", action::LogOutUser},
-            {"MigrateSchema", action::MigrateSchema},
         };
 
         if (auto action_it = mapping.find(action_string); action_it != mapping.end()) {

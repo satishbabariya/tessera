@@ -4,10 +4,8 @@
 #include <tessera/transaction.hpp>
 #include <tessera/sync/noinst/client_impl_base.hpp>
 #include <tessera/sync/noinst/client_reset.hpp>
-#include <tessera/sync/noinst/pending_bootstrap_store.hpp>
 #include <tessera/sync/noinst/pending_reset_store.hpp>
 #include <tessera/sync/protocol.hpp>
-#include <tessera/sync/subscriptions.hpp>
 #include <tessera/util/bind_ptr.hpp>
 
 namespace tessera::sync {
@@ -58,18 +56,11 @@ using ProxyConfig                     = SyncConfig::ProxyConfig;
 // executed.
 class SessionWrapper final : public util::AtomicRefCountBase, DB::CommitListener {
 public:
-    SessionWrapper(ClientImpl&, DBRef db, std::shared_ptr<SubscriptionStore>, std::shared_ptr<MigrationStore>,
-                   Session::Config&&);
+    SessionWrapper(ClientImpl&, DBRef db, Session::Config&&);
     ~SessionWrapper() noexcept;
 
     ClientReplication& get_replication() noexcept;
     ClientImpl& get_client() noexcept;
-
-    bool has_flx_subscription_store() const;
-    SubscriptionStore* get_flx_subscription_store();
-    PendingBootstrapStore* get_flx_pending_bootstrap_store();
-
-    MigrationStore* get_migration_store();
 
     // Immediately initiate deactivation of the wrapped session. Sets m_closed
     // but *not* m_finalized.
@@ -122,14 +113,12 @@ private:
     const port_type m_server_port;
     const bool m_server_verified;
     const std::string m_user_id;
-    const SyncServerMode m_sync_mode;
     const std::string m_authorization_header_name;
     const std::map<std::string, std::string> m_custom_http_headers;
     const bool m_verify_servers_ssl_certificate;
     const bool m_simulate_integration_error;
     const std::optional<std::string> m_ssl_trust_certificate_path;
     const std::function<SyncConfig::SSLVerifyCallback> m_ssl_verify_callback;
-    const size_t m_flx_bootstrap_batch_size_bytes;
     const std::string m_http_request_path_prefix;
     const std::string m_virt_path;
     const std::optional<ProxyConfig> m_proxy_config;
@@ -171,15 +160,9 @@ private:
 
     const SessionReason m_session_reason;
 
-    // If false, QUERY and MARK messages are allowed but UPLOAD messages will not
+    // If false, MARK messages are allowed but UPLOAD messages will not
     // be sent to the server.
     const bool m_allow_upload_messages;
-
-    const uint64_t m_schema_version;
-
-    std::shared_ptr<SubscriptionStore> m_flx_subscription_store;
-    std::unique_ptr<PendingBootstrapStore> m_flx_pending_bootstrap_store;
-    std::shared_ptr<MigrationStore> m_migration_store;
 
     // Set to true when this session wrapper is actualized (i.e. the wrapped
     // session is created), or when the wrapper is finalized before actualization.
@@ -236,7 +219,6 @@ private:
     void on_suspended(const SessionErrorInfo& error_info);
     void on_resumed();
     void on_connection_state_changed(ConnectionState, const std::optional<SessionErrorInfo>&);
-    void on_flx_sync_progress(int64_t new_version, DownloadBatchState batch_state);
 
     void init_progress_handler();
     void check_progress();
@@ -709,13 +691,6 @@ SessionReason SessionImpl::get_session_reason() noexcept
     return m_wrapper.m_session_reason;
 }
 
-uint64_t SessionImpl::get_schema_version() noexcept
-{
-    // Can only be called if the session is active or being activated
-    TESSERA_ASSERT_EX(m_state == State::Active || m_state == State::Unactivated, m_state);
-    return m_wrapper.m_schema_version;
-}
-
 bool SessionImpl::upload_messages_allowed() noexcept
 {
     // Can only be called if the session is active or being activated
@@ -788,158 +763,6 @@ void SessionImpl::handle_pending_client_reset_acknowledgement()
     }
 }
 
-bool SessionImpl::process_flx_bootstrap_message(const DownloadMessage& message)
-{
-    // Ignore the message if the session is not active or a steady state message
-    if (m_state != State::Active || message.batch_state == DownloadBatchState::SteadyState) {
-        return false;
-    }
-
-    TESSERA_ASSERT(m_is_flx_sync_session);
-
-    auto bootstrap_store = m_wrapper.get_flx_pending_bootstrap_store();
-    std::optional<SyncProgress> maybe_progress;
-    if (message.batch_state == DownloadBatchState::LastInBatch) {
-        maybe_progress = message.progress;
-    }
-
-    try {
-        bootstrap_store->add_batch(*message.query_version, maybe_progress, message.downloadable, message.changesets);
-    }
-    catch (const LogicError& ex) {
-        if (ex.code() == ErrorCodes::LimitExceeded) {
-            IntegrationException ex(ErrorCodes::LimitExceeded,
-                                    "bootstrap changeset too large to store in pending bootstrap store",
-                                    ProtocolError::bad_changeset_size);
-            on_integration_failure(ex);
-            return true;
-        }
-        throw;
-    }
-
-    auto hook_action = call_debug_hook(SyncClientHookEvent::BootstrapMessageProcessed, message.progress,
-                                       *message.query_version, message.batch_state, message.changesets.size());
-    if (hook_action == SyncClientHookAction::EarlyReturn) {
-        return true;
-    }
-    TESSERA_ASSERT_EX(hook_action == SyncClientHookAction::NoAction, hook_action);
-
-    if (message.batch_state == DownloadBatchState::MoreToCome) {
-        return true;
-    }
-
-    try {
-        process_pending_flx_bootstrap(); // throws
-    }
-    catch (const IntegrationException& e) {
-        on_integration_failure(e);
-    }
-    catch (...) {
-        on_integration_failure(IntegrationException(exception_to_status()));
-    }
-
-    return true;
-}
-
-
-void SessionImpl::process_pending_flx_bootstrap()
-{
-    // Ignore the call if not a flx session or session is not active
-    if (!m_is_flx_sync_session || m_state != State::Active) {
-        return;
-    }
-    auto bootstrap_store = m_wrapper.get_flx_pending_bootstrap_store();
-    if (!bootstrap_store->has_pending()) {
-        return;
-    }
-
-    auto pending_batch_stats = bootstrap_store->pending_stats();
-    logger.info("Begin processing pending FLX bootstrap for query version %1. (changesets: %2, original total "
-                "changeset size: %3)",
-                pending_batch_stats.query_version, pending_batch_stats.pending_changesets,
-                pending_batch_stats.pending_changeset_bytes);
-    auto& history = get_repl().get_history();
-    VersionInfo new_version;
-    SyncProgress progress;
-    int64_t query_version = -1;
-    size_t changesets_processed = 0;
-
-    // Used to commit each batch after it was transformed.
-    TransactionRef transact = get_db()->start_write();
-    while (bootstrap_store->has_pending()) {
-        auto start_time = std::chrono::steady_clock::now();
-        auto pending_batch = bootstrap_store->peek_pending(*transact, m_wrapper.m_flx_bootstrap_batch_size_bytes);
-        if (!pending_batch.progress) {
-            logger.info("Incomplete pending bootstrap found for query version %1", pending_batch.query_version);
-            bootstrap_store->clear(*transact, pending_batch.query_version);
-            transact->commit();
-            return;
-        }
-
-        auto batch_state =
-            pending_batch.remaining_changesets > 0 ? DownloadBatchState::MoreToCome : DownloadBatchState::LastInBatch;
-        query_version = pending_batch.query_version;
-        bool simulate_integration_error =
-            (m_wrapper.m_simulate_integration_error && !pending_batch.changesets.empty());
-        if (simulate_integration_error) {
-            throw IntegrationException(ErrorCodes::BadChangeset, "simulated failure", ProtocolError::bad_changeset);
-        }
-
-        call_debug_hook(SyncClientHookEvent::BootstrapBatchAboutToProcess, *pending_batch.progress, query_version,
-                        batch_state, pending_batch.changesets.size());
-
-        history.integrate_server_changesets(
-            *pending_batch.progress, 1.0, pending_batch.changesets, new_version, batch_state, logger, transact,
-            [&](const Transaction& tr, util::Span<Changeset> changesets_applied) {
-                TESSERA_ASSERT_3(changesets_applied.size(), <=, pending_batch.changesets.size());
-                bootstrap_store->pop_front_pending(tr, changesets_applied.size());
-            });
-        progress = *pending_batch.progress;
-        changesets_processed += pending_batch.changesets.size();
-        auto duration = std::chrono::steady_clock::now() - start_time;
-
-        auto action = call_debug_hook(SyncClientHookEvent::DownloadMessageIntegrated, progress, query_version,
-                                      batch_state, pending_batch.changesets.size());
-        TESSERA_ASSERT_EX(action == SyncClientHookAction::NoAction, action);
-
-        logger.info("Integrated %1 changesets from pending bootstrap for query version %2, producing client version "
-                    "%3 in %4 ms. %5 changesets remaining in bootstrap",
-                    pending_batch.changesets.size(), pending_batch.query_version, new_version.realm_version,
-                    std::chrono::duration_cast<std::chrono::milliseconds>(duration).count(),
-                    pending_batch.remaining_changesets);
-    }
-
-    TESSERA_ASSERT_3(query_version, !=, -1);
-
-    on_changesets_integrated(new_version.realm_version, progress);
-    auto action = call_debug_hook(SyncClientHookEvent::BootstrapProcessed, progress, query_version,
-                                  DownloadBatchState::LastInBatch, changesets_processed);
-    // NoAction/EarlyReturn are both valid no-op actions to take here.
-    TESSERA_ASSERT_EX(action == SyncClientHookAction::NoAction || action == SyncClientHookAction::EarlyReturn, action);
-}
-
-void SessionImpl::on_flx_sync_error(int64_t version, std::string_view err_msg)
-{
-    // Ignore the call if the session is not active
-    if (m_state == State::Active) {
-        get_flx_subscription_store()->set_error(version, err_msg);
-    }
-}
-
-SubscriptionStore* SessionImpl::get_flx_subscription_store()
-{
-    // Should never be called if session is not active
-    TESSERA_ASSERT_EX(m_state == State::Active, m_state);
-    return m_wrapper.get_flx_subscription_store();
-}
-
-MigrationStore* SessionImpl::get_migration_store()
-{
-    // Should never be called if session is not active
-    TESSERA_ASSERT_EX(m_state == State::Active, m_state);
-    return m_wrapper.get_migration_store();
-}
-
 SyncClientHookAction SessionImpl::call_debug_hook(const SyncClientHookData& data)
 {
     // Should never be called if session is not active
@@ -1008,7 +831,7 @@ SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, con
     data.batch_state = DownloadBatchState::SteadyState;
     data.progress = m_progress;
     data.num_changesets = 0;
-    data.query_version = m_last_sent_flx_query_version;
+    data.query_version = 0;
     data.error_info = error_info;
 
     return call_debug_hook(data);
@@ -1066,8 +889,7 @@ util::Future<std::string> SessionImpl::send_test_command(std::string body)
 // The SessionWrapper class is held by a sync::Session (which is owned by the SyncSession instance) and
 // provides a link to the ClientImpl::Session that creates and receives messages with the server with
 // the ClientImpl::Connection that owns the ClientImpl::Session.
-SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, std::shared_ptr<SubscriptionStore> flx_sub_store,
-                               std::shared_ptr<MigrationStore> migration_store, Session::Config&& config)
+SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, Session::Config&& config)
     : m_client{client}
     , m_db(std::move(db))
     , m_replication(m_db->get_replication())
@@ -1076,14 +898,12 @@ SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, std::shared_ptr<Sub
     , m_server_port{config.server_port}
     , m_server_verified{config.server_verified}
     , m_user_id(std::move(config.user_id))
-    , m_sync_mode(flx_sub_store ? SyncServerMode::FLX : SyncServerMode::PBS)
     , m_authorization_header_name{config.authorization_header_name}
     , m_custom_http_headers{std::move(config.custom_http_headers)}
     , m_verify_servers_ssl_certificate{config.verify_servers_ssl_certificate}
     , m_simulate_integration_error{config.simulate_integration_error}
     , m_ssl_trust_certificate_path{std::move(config.ssl_trust_certificate_path)}
     , m_ssl_verify_callback{std::move(config.ssl_verify_callback)}
-    , m_flx_bootstrap_batch_size_bytes(config.flx_bootstrap_batch_size_bytes)
     , m_http_request_path_prefix{std::move(config.service_identifier)}
     , m_virt_path{std::move(config.realm_identifier)}
     , m_proxy_config{std::move(config.proxy_config)}
@@ -1095,9 +915,6 @@ SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, std::shared_ptr<Sub
     , m_session_reason(m_client_reset_config || config.fresh_realm_download ? SessionReason::ClientReset
                                                                             : SessionReason::Sync)
     , m_allow_upload_messages(!config.fresh_realm_download)
-    , m_schema_version(config.schema_version)
-    , m_flx_subscription_store(std::move(flx_sub_store))
-    , m_migration_store(std::move(migration_store))
 {
     TESSERA_ASSERT(m_db);
     TESSERA_ASSERT(m_db->get_replication());
@@ -1133,29 +950,6 @@ inline ClientReplication& SessionWrapper::get_replication() noexcept
 inline ClientImpl& SessionWrapper::get_client() noexcept
 {
     return m_client;
-}
-
-bool SessionWrapper::has_flx_subscription_store() const
-{
-    return static_cast<bool>(m_flx_subscription_store);
-}
-
-SubscriptionStore* SessionWrapper::get_flx_subscription_store()
-{
-    TESSERA_ASSERT(!m_finalized);
-    return m_flx_subscription_store.get();
-}
-
-PendingBootstrapStore* SessionWrapper::get_flx_pending_bootstrap_store()
-{
-    TESSERA_ASSERT(!m_finalized);
-    return m_flx_pending_bootstrap_store.get();
-}
-
-MigrationStore* SessionWrapper::get_migration_store()
-{
-    TESSERA_ASSERT(!m_finalized);
-    return m_migration_store.get();
 }
 
 inline bool SessionWrapper::mark_abandoned()
@@ -1316,8 +1110,7 @@ void SessionWrapper::actualize()
         m_db->remove_commit_listener(this);
     });
 
-    ServerEndpoint endpoint{m_protocol_envelope, m_server_address, m_server_port,
-                            m_user_id,           m_sync_mode,      m_server_verified};
+    ServerEndpoint endpoint{m_protocol_envelope, m_server_address, m_server_port, m_user_id, m_server_verified};
     bool was_created = false;
     ClientImpl::Connection& conn = m_client.get_connection(
         std::move(endpoint), m_authorization_header_name, m_custom_http_headers, m_verify_servers_ssl_certificate,
@@ -1331,10 +1124,6 @@ void SessionWrapper::actualize()
     // FIXME: This only makes sense when each session uses a separate connection.
     conn.update_connect_info(m_http_request_path_prefix, m_signed_access_token);    // Throws
     std::unique_ptr<SessionImpl> sess = std::make_unique<SessionImpl>(*this, conn); // Throws
-    if (m_sync_mode == SyncServerMode::FLX) {
-        m_flx_pending_bootstrap_store =
-            std::make_unique<PendingBootstrapStore>(m_db, sess->logger, m_flx_subscription_store);
-    }
 
     sess->logger.info("Binding '%1' to '%2'", m_db->get_path(), m_virt_path); // Throws
     m_sess = sess.get();
@@ -1375,11 +1164,6 @@ void SessionWrapper::force_close()
     // know when commits are made
     m_db->remove_commit_listener(this);
 
-    // Delete the pending bootstrap store since it uses a reference to the logger in m_sess
-    m_flx_pending_bootstrap_store.reset();
-    // Clear the subscription and migration store refs since they are owned by SyncSession
-    m_flx_subscription_store.reset();
-    m_migration_store.reset();
     m_sess = nullptr;
     // Everything is being torn down, no need to report connection state anymore
     m_connection_state_change_listener = {};
@@ -1449,10 +1233,6 @@ void SessionWrapper::on_download_completion()
     // completion without this.
     check_progress();
 
-    if (m_flx_subscription_store) {
-        m_flx_subscription_store->download_complete();
-    }
-
     while (!m_download_completion_handlers.empty()) {
         auto handler = std::move(m_download_completion_handlers.back());
         m_download_completion_handlers.pop_back();
@@ -1512,32 +1292,19 @@ void SessionWrapper::check_progress()
     // Check if there's anything which even wants progress or completion information
     bool has_progress_handler = m_progress_handler && m_reliable_download_progress;
     bool has_completion_handler = !m_upload_completion_handlers.empty() || !m_sync_completion_handlers.empty();
-    if (!m_flx_subscription_store && !has_progress_handler && !has_completion_handler)
+    if (!has_progress_handler && !has_completion_handler)
         return;
 
     // The order in which we report each type of completion or progress is important,
     // and changing it needs to be avoided as it'd be a breaking change to the APIs
 
-    TransactionRef tr;
     ReportedProgress p;
-    if (m_flx_subscription_store) {
-        m_flx_subscription_store->report_progress(tr);
-    }
-
-    if (!has_progress_handler && !has_completion_handler)
-        return;
-    // The subscription store may have started a read transaction that we'll
-    // reuse, but it may not have needed to or may not exist
-    if (!tr)
-        tr = m_db->start_read();
+    TransactionRef tr = m_db->start_read();
 
     version_type uploaded_version;
     DownloadableProgress downloadable;
     ClientHistory::get_upload_download_state(*tr, m_db->get_alloc(), p.downloaded, downloadable, p.uploaded,
                                              p.uploadable, p.snapshot, uploaded_version);
-    if (m_flx_subscription_store && has_progress_handler)
-        p.query_version = m_flx_subscription_store->get_downloading_query_version(*tr);
-
     report_progress(p, downloadable);
     report_upload_completion(uploaded_version);
 }
@@ -1592,28 +1359,12 @@ void SessionWrapper::report_progress(ReportedProgress& p, DownloadableProgress d
 
     bool download_completed = p.downloaded == 0;
     p.download_estimate = 1.00;
-    if (m_flx_pending_bootstrap_store) {
-        p.download_estimate = downloadable.as_estimate();
-        if (m_flx_pending_bootstrap_store->has_pending()) {
-            p.downloaded += m_flx_pending_bootstrap_store->pending_stats().pending_changeset_bytes;
-        }
-        download_completed = p.download_estimate >= 1.0;
-
-        // for flx with download estimate these bytes are not known
-        // provide some sensible value for non-streaming version of object-store callbacks
-        // until these field are completely removed from the api after pbs deprecation
-        p.downloadable = p.downloaded;
-        if (p.download_estimate > 0 && p.download_estimate < 1.0 && p.downloaded > m_final_downloaded)
-            p.downloadable = m_final_downloaded + uint64_t((p.downloaded - m_final_downloaded) / p.download_estimate);
-    }
-    else {
-        // uploadable_bytes is uploaded + remaining to upload, while downloadable_bytes
-        // is only the remaining to download. This is confusing, so make them use
-        // the same units.
-        p.downloadable = downloadable.as_bytes() + p.downloaded;
-        if (!download_completed)
-            p.download_estimate = calculate_progress(p.downloaded, p.downloadable, m_final_downloaded);
-    }
+    // uploadable_bytes is uploaded + remaining to upload, while downloadable_bytes
+    // is only the remaining to download. This is confusing, so make them use
+    // the same units.
+    p.downloadable = downloadable.as_bytes() + p.downloaded;
+    if (!download_completed)
+        p.download_estimate = calculate_progress(p.downloaded, p.downloadable, m_final_downloaded);
 
     if (download_completed)
         m_final_downloaded = p.downloaded;
@@ -1878,11 +1629,9 @@ bool Client::decompose_server_url(const std::string& url, ProtocolEnvelope& prot
 }
 
 
-Session::Session(Client& client, DBRef db, std::shared_ptr<SubscriptionStore> flx_sub_store,
-                 std::shared_ptr<MigrationStore> migration_store, Config&& config)
+Session::Session(Client& client, DBRef db, Config&& config)
 {
-    m_impl = new SessionWrapper{*client.m_impl, std::move(db), std::move(flx_sub_store), std::move(migration_store),
-                                std::move(config)}; // Throws
+    m_impl = new SessionWrapper{*client.m_impl, std::move(db), std::move(config)}; // Throws
 }
 
 

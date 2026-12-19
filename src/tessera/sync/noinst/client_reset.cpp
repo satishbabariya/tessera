@@ -29,7 +29,6 @@
 #include <tessera/sync/noinst/client_reset.hpp>
 #include <tessera/sync/noinst/client_reset_recovery.hpp>
 #include <tessera/sync/noinst/pending_reset_store.hpp>
-#include <tessera/sync/subscriptions.hpp>
 
 #include <tessera/util/compression.hpp>
 
@@ -479,8 +478,7 @@ static ClientResyncMode reset_precheck_guard(const TransactionRef& wt_local, Cli
     return mode;
 }
 
-bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, util::Logger& logger,
-                               sync::SubscriptionStore* sub_store)
+bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, util::Logger& logger)
 {
     DB& db_remote = *reset_config.fresh_copy;
     auto wt_local = db_local.start_write();
@@ -535,15 +533,6 @@ bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, ut
     // reset the local sync history and steal the fresh Realm's ident
     history_local.set_history_adjustments(logger, wt_local->get_version(), fresh_file_ident, fresh_server_version,
                                           recovered);
-
-    if (sub_store) {
-        if (recover_local_changes) {
-            sub_store->mark_active_as_complete(*wt_local);
-        }
-        else {
-            sub_store->set_active_as_latest(*wt_local);
-        }
-    }
 
     wt_local->commit_and_continue_as_read();
 

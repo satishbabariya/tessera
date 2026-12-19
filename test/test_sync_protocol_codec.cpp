@@ -51,27 +51,6 @@ TEST(Protocol_Codec_Bind_PBS)
     compare_out_string(expected_out_string, out, test_context);
 }
 
-TEST(Protocol_Codec_Bind_FLX)
-{
-    auto protocol = _impl::ClientProtocol();
-    std::string expected_out_string;
-    auto out = _impl::ClientProtocol::OutputBuffer();
-
-    auto json_data = nlohmann::json();
-    json_data["valA"] = 123;
-    json_data["valB"] = "something";
-
-    out.reset();
-    expected_out_string = "bind 345888 0 6 1 0\ntoken2";
-    protocol.make_flx_bind_message(8, out, 345888, {}, "token2", true, false);
-    compare_out_string(expected_out_string, out, test_context);
-
-    out.reset();
-    expected_out_string = "bind 456888 31 7 0 1\n{\"valA\":123,\"valB\":\"something\"}token21";
-    protocol.make_flx_bind_message(8, out, 456888, json_data, "token21", false, true);
-    compare_out_string(expected_out_string, out, test_context);
-}
-
 TEST(Protocol_Codec_Ident_PBS)
 {
     auto protocol = _impl::ClientProtocol();
@@ -82,30 +61,6 @@ TEST(Protocol_Codec_Ident_PBS)
 
     std::string expected_out_string = "ident 234888 999123 123999 3 4 1 2\n";
     protocol.make_pbs_ident_message(out, 234888, file_ident, progress);
-    compare_out_string(expected_out_string, out, test_context);
-}
-
-TEST(Protocol_Codec_Ident_FLX)
-{
-    auto protocol = _impl::ClientProtocol();
-    auto out = _impl::ClientProtocol::OutputBuffer();
-
-    auto file_ident = _impl::ClientProtocol::SaltedFileIdent{999234, 234999};
-    auto progress = _impl::ClientProtocol::SyncProgress{{3, 4}, {5, 6}, {7, 8}};
-    std::string query_string = "{\"table\": \"(key == \"value\")\"}";
-
-    std::string expected_out_string = "ident 888234 999234 234999 5 6 3 4 3 29\n{\"table\": \"(key == \"value\")\"}";
-    protocol.make_flx_ident_message(out, 888234, file_ident, progress, 3, query_string);
-    compare_out_string(expected_out_string, out, test_context);
-}
-
-TEST(Protocol_Codec_Query_Change)
-{
-    auto protocol = _impl::ClientProtocol();
-    auto out = _impl::ClientProtocol::OutputBuffer();
-
-    std::string expected_out_string = "query 238881 5 26\n{\"table\": \"(key < value)\"}";
-    protocol.make_query_change_message(out, 238881, 5, "{\"table\": \"(key < value)\"}");
     compare_out_string(expected_out_string, out, test_context);
 }
 

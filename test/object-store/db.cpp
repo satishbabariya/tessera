@@ -51,7 +51,6 @@
 #include <tessera/object-store/sync/sync_session.hpp>
 
 #include <tessera/sync/noinst/client_history_impl.hpp>
-#include <tessera/sync/subscriptions.hpp>
 #endif // TESSERA_ENABLE_SYNC
 
 #include <catch2/catch_all.hpp>
@@ -2902,24 +2901,6 @@ TEST_CASE("Shareddatabase: notifications") {
         REQUIRE(change_count == 4);
         REQUIRE_FALSE(realm->refresh());
     }
-
-#if TESSERA_ENABLE_SYNC
-    SECTION("SubscriptionStore writes produce notifications") {
-        auto subscription_store = sync::SubscriptionStore::create(TestHelper::get_db(realm));
-        REQUIRE(change_count == 0);
-        util::EventLoop::main().run_until([&] {
-            return change_count > 0;
-        });
-        REQUIRE(change_count == 1);
-
-        subscription_store->get_active().make_mutable_copy().commit();
-        REQUIRE(change_count == 1);
-        util::EventLoop::main().run_until([&] {
-            return change_count > 1;
-        });
-        REQUIRE(change_count == 2);
-    }
-#endif
 }
 
 TEST_CASE("Shareddatabase: schema updating from external changes") {
@@ -3053,9 +3034,6 @@ TEST_CASE("Shareddatabase: close()") {
 
 #if TESSERA_ENABLE_SYNC
         REQUIRE_FALSE(realm->sync_session());
-        msg = "Flexible sync is not enabled";
-        REQUIRE_EXCEPTION(realm->get_latest_subscription_set(), IllegalOperation, msg);
-        REQUIRE_EXCEPTION(realm->get_active_subscription_set(), IllegalOperation, msg);
 #endif
     }
 

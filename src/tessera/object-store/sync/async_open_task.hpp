@@ -42,10 +42,9 @@ class AsyncOpenTask : public std::enable_shared_from_this<AsyncOpenTask> {
 
 public:
     using AsyncOpenCallback = util::UniqueFunction<void(ThreadSafeReference, std::exception_ptr)>;
-    using SubscriptionCallback = util::UniqueFunction<void(std::shared_ptr<Realm>)>;
 
     explicit AsyncOpenTask(Private, std::shared_ptr<_impl::RealmCoordinator> coordinator,
-                           std::shared_ptr<tessera::SyncSession> session, bool db_open_for_the_first_time);
+                           std::shared_ptr<tessera::SyncSession> session);
     AsyncOpenTask(const AsyncOpenTask&) = delete;
     AsyncOpenTask& operator=(const AsyncOpenTask&) = delete;
 
@@ -77,15 +76,11 @@ private:
 
     void async_open_complete(AsyncOpenCallback&&, std::shared_ptr<_impl::RealmCoordinator>, Status)
         REQUIRES(!m_mutex);
-    void migrate_schema_or_complete(AsyncOpenCallback&&, std::shared_ptr<_impl::RealmCoordinator>) REQUIRES(!m_mutex);
-    void wait_for_bootstrap_or_complete(AsyncOpenCallback&&, std::shared_ptr<_impl::RealmCoordinator>, Status)
-        REQUIRES(!m_mutex);
 
     std::shared_ptr<_impl::RealmCoordinator> m_coordinator GUARDED_BY(m_mutex);
     std::shared_ptr<SyncSession> m_session GUARDED_BY(m_mutex);
     std::vector<uint64_t> m_registered_callbacks GUARDED_BY(m_mutex);
     util::CheckedMutex m_mutex;
-    const bool m_db_first_open;
 };
 
 } // namespace tessera

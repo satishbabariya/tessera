@@ -544,10 +544,6 @@ std::string SyncFileManager::path_for_realm(const SyncConfig& config,
         if (custom_file_name) {
             return *custom_file_name;
         }
-        if (config.flx_sync_requested) {
-            TESSERA_ASSERT_DEBUG(config.partition_value.empty());
-            return "flx_sync_default";
-        }
         return string_from_partition(config.partition_value);
     }();
     auto path = realm_file_path(user->user_id(), user->legacy_identities(), file_name, config.partition_value);

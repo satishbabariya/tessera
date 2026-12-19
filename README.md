@@ -254,7 +254,7 @@ headers used under [Self-hosting](#self-hosting) are not reachable from either
 tier, and never were.
 
 The full list of headers you are meant to include is
-[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 36 of them, grouped
+[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 35 of them, grouped
 by target, with the extension points marked as such. It is not documentation
 that can drift, because `tools/check-surface-is-reachable.sh` compiles every
 entry in it against the installed package on every build and fails if any
@@ -268,7 +268,8 @@ about the headers that installed without any entry point reaching them at all.
 
 Forty-two of those have since been withdrawn -- the package went from 243
 installed headers to 201 -- and the rest turned out to be genuine API that no
-document had ever named, which is what writing the list down settled.
+document had ever named, which is what writing the list down settled. One more
+went with flexible sync, which Tessera's server never spoke: 200 install now.
 
 ## Documentation
 

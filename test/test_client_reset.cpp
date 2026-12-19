@@ -5,7 +5,6 @@
 #include <tessera/sync/noinst/client_reset_operation.hpp>
 #include <tessera/sync/noinst/client_reset_recovery.hpp>
 #include <tessera/sync/noinst/pending_reset_store.hpp>
-#include <tessera/sync/subscriptions.hpp>
 #include <tessera/table_view.hpp>
 #include <tessera/util/random.hpp>
 
@@ -854,7 +853,7 @@ TEST(ClientReset_PinnedVersion)
 #endif // !TESSERA_MOBILE
 
 void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh, ClientResyncMode mode,
-                  SubscriptionStore* sub_store = nullptr, bool allow_recovery = true)
+                  bool allow_recovery = true)
 {
     CHECK(target);
     CHECK(fresh);
@@ -894,8 +893,7 @@ void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fr
 
     sync::ClientReset cr_config{mode, fresh, error, action};
 
-    bool did_reset =
-        _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config), sub_store);
+    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
     CHECK(did_reset);
 
     // Should have closed and deleted the fresh realm
@@ -950,24 +948,22 @@ TEST(ClientReset_ConvertResetAction)
     CHECK(PendingResetStore::to_reset_action(0) == sync::ProtocolErrorInfo::Action::NoAction);
     CHECK(PendingResetStore::to_reset_action(1) == sync::ProtocolErrorInfo::Action::ClientReset);
     CHECK(PendingResetStore::to_reset_action(2) == sync::ProtocolErrorInfo::Action::ClientResetNoRecovery);
-    CHECK(PendingResetStore::to_reset_action(3) == sync::ProtocolErrorInfo::Action::MigrateToFLX);
-    CHECK(PendingResetStore::to_reset_action(4) == sync::ProtocolErrorInfo::Action::RevertToPBS);
+    // 3 and 4 were MigrateToFLX and RevertToPBS. Flexible sync is gone, so a
+    // file still carrying either reads back as no action rather than throwing.
+    CHECK(PendingResetStore::to_reset_action(3) == sync::ProtocolErrorInfo::Action::NoAction);
+    CHECK(PendingResetStore::to_reset_action(4) == sync::ProtocolErrorInfo::Action::NoAction);
     CHECK(PendingResetStore::to_reset_action(5) == sync::ProtocolErrorInfo::Action::NoAction);
 
     CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::ClientReset) == 1);
     CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::ClientResetNoRecovery) == 2);
-    CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::MigrateToFLX) == 3);
-    CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::RevertToPBS) == 4);
-    CHECK_THROW(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::MigrateSchema),
+    CHECK_THROW(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::LogOutUser),
                 sync::ClientResetFailed);
 }
 
 TEST_TYPES(
     ClientReset_TrackReset,
     std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::ClientReset>,
-    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::ClientResetNoRecovery>,
-    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::RevertToPBS>,
-    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::MigrateToFLX>)
+    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::ClientResetNoRecovery>)
 {
     SHARED_GROUP_TEST_PATH(test_path);
     DBRef db = DB::create(make_client_replication(), test_path);
@@ -1083,8 +1079,7 @@ TEST(ClientReset_UninitializedFile)
 
     // Should not perform a client reset because the target file has never been
     // written to
-    bool did_reset =
-        _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config), nullptr);
+    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config));
     CHECK_NOT(did_reset);
     auto rd_tr = db_empty->start_frozen();
     CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
@@ -1167,7 +1162,7 @@ TEST(ClientReset_SimpleNonconflictingChanges)
             wt->commit();
         }
 
-        expect_reset(test_context, db, db_fresh, mode, nullptr, allow_recovery);
+        expect_reset(test_context, db, db_fresh, mode, allow_recovery);
 
         if (allow_recovery) {
             // Should have both the objects created locally and from the reset realm
@@ -1224,7 +1219,7 @@ TEST(ClientReset_SimpleConflictingWrites)
             wt->commit();
         }
 
-        expect_reset(test_context, db, db_fresh, mode, nullptr, allow_recovery);
+        expect_reset(test_context, db, db_fresh, mode, allow_recovery);
 
         auto tr = db->start_read();
         auto table = tr->get_table("class_table");
@@ -1255,9 +1250,8 @@ TEST(ClientReset_Recover_RecoveryDisabled)
                                 {ErrorCodes::SyncClientResetRequired, "Bad client file identifier (IDENT)"},
                                 sync::ProtocolErrorInfo::Action::ClientResetNoRecovery};
 
-    CHECK_THROW(
-        _impl::client_reset::perform_client_reset(*test_context.logger, *dbs.first, std::move(cr_config), nullptr),
-        sync::ClientResetFailed);
+    CHECK_THROW(_impl::client_reset::perform_client_reset(*test_context.logger, *dbs.first, std::move(cr_config)),
+                sync::ClientResetFailed);
     auto rd_tr = dbs.first->start_frozen();
     CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
 }
@@ -1300,114 +1294,6 @@ TEST(ClientReset_Recover_ModificationsOnDeletedObject)
     CHECK_EQUAL(table->get_object_with_primary_key(3).get<int64_t>("value"), 13);
 }
 
-SubscriptionSet add_subscription(SubscriptionStore& sub_store, const std::string& name, const Query& q,
-                                 std::optional<SubscriptionSet::State> state = std::nullopt)
-{
-    auto mut = sub_store.get_latest().make_mutable_copy();
-    mut.insert_or_assign(name, q);
-    if (state) {
-        mut.set_state(*state);
-    }
-    return mut.commit();
-}
-
-TEST(ClientReset_DiscardLocal_DiscardsPendingSubscriptions)
-{
-    SHARED_GROUP_TEST_PATH(path_1);
-    SHARED_GROUP_TEST_PATH(path_2);
-    auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
-        tr.add_table_with_primary_key("class_table", type_Int, "pk");
-    });
-
-    auto tr = db->start_read();
-    Query query = tr->get_table("class_table")->where();
-    auto sub_store = SubscriptionStore::create(db);
-    add_subscription(*sub_store, "complete", query, SubscriptionSet::State::Complete);
-
-    std::vector<SubscriptionSet> pending_sets;
-    std::vector<util::Future<SubscriptionSet::State>> futures;
-    for (int i = 0; i < 3; ++i) {
-        auto set = add_subscription(*sub_store, util::format("pending %1", i), query);
-        futures.push_back(set.get_state_change_notification(SubscriptionSet::State::Complete));
-        pending_sets.push_back(std::move(set));
-    }
-
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::DiscardLocal, sub_store.get());
-
-    CHECK(sub_store->get_pending_subscriptions().empty());
-    auto subs = sub_store->get_latest();
-    CHECK_EQUAL(subs.state(), SubscriptionSet::State::Complete);
-    CHECK_EQUAL(subs.size(), 1);
-    CHECK_EQUAL(subs.at(0).name, "complete");
-
-    for (auto& fut : futures) {
-        CHECK_EQUAL(fut.get(), SubscriptionSet::State::Superseded);
-    }
-    for (auto& set : pending_sets) {
-        CHECK_EQUAL(set.state(), SubscriptionSet::State::Pending);
-        set.refresh();
-        CHECK_EQUAL(set.state(), SubscriptionSet::State::Superseded);
-    }
-}
-
-TEST_TYPES(ClientReset_DiscardLocal_MakesAwaitingMarkActiveSubscriptionsComplete,
-           std::integral_constant<ClientResyncMode, ClientResyncMode::DiscardLocal>,
-           std::integral_constant<ClientResyncMode, ClientResyncMode::Recover>)
-{
-    SHARED_GROUP_TEST_PATH(path_1);
-    SHARED_GROUP_TEST_PATH(path_2);
-    auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
-        tr.add_table_with_primary_key("class_table", type_Int, "pk");
-    });
-
-    auto tr = db->start_read();
-    Query query = tr->get_table("class_table")->where();
-    auto sub_store = SubscriptionStore::create(db);
-    auto set = add_subscription(*sub_store, "complete", query, SubscriptionSet::State::AwaitingMark);
-    auto future = set.get_state_change_notification(SubscriptionSet::State::Complete);
-
-    expect_reset(test_context, db, db_fresh, TEST_TYPE::value, sub_store.get());
-
-    CHECK_EQUAL(future.get(), SubscriptionSet::State::Complete);
-    CHECK_EQUAL(set.state(), SubscriptionSet::State::AwaitingMark);
-    set.refresh();
-    CHECK_EQUAL(set.state(), SubscriptionSet::State::Complete);
-}
-
-TEST(ClientReset_Recover_DoesNotCompletePendingSubscriptions)
-{
-    SHARED_GROUP_TEST_PATH(path_1);
-    SHARED_GROUP_TEST_PATH(path_2);
-    auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
-        tr.add_table_with_primary_key("class_table", type_Int, "pk");
-    });
-
-    auto tr = db->start_read();
-    auto sub_store = SubscriptionStore::create(db);
-    auto query = tr->get_table("class_table")->where();
-
-    add_subscription(*sub_store, "complete", query, SubscriptionSet::State::Complete);
-
-    std::vector<util::Future<SubscriptionSet::State>> futures;
-    for (int i = 0; i < 3; ++i) {
-        auto subs = add_subscription(*sub_store, util::format("pending %1", i), query);
-        futures.push_back(subs.get_state_change_notification(SubscriptionSet::State::Complete));
-    }
-
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, sub_store.get());
-
-    for (auto& fut : futures) {
-        CHECK_NOT(fut.is_ready());
-    }
-
-    auto pending = sub_store->get_pending_subscriptions();
-    CHECK_EQUAL(pending.size(), 3);
-    for (int i = 0; i < 3; ++i) {
-        CHECK_EQUAL(pending[i].size(), i + 2);
-        CHECK_EQUAL(std::prev(pending[i].end())->name, util::format("pending %1", i));
-    }
-}
-
 TEST(ClientReset_Recover_UpdatesRemoteServerVersions)
 {
     SHARED_GROUP_TEST_PATH(path_1);
@@ -1445,7 +1331,7 @@ TEST(ClientReset_Recover_UpdatesRemoteServerVersions)
         history.set_sync_progress(progress, 0, info_out);
     }
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, nullptr);
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     auto& history = static_cast<ClientReplication*>(db->get_replication())->get_history();
     history.ensure_updated(db->get_version_of_latest_snapshot());
@@ -1508,7 +1394,7 @@ TEST(ClientReset_Recover_UploadableBytes)
                                       pre_reset_uploadable_bytes, unused, unused_version);
     CHECK_GREATER(pre_reset_uploadable_bytes, 0);
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, nullptr);
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     uint_fast64_t post_reset_uploadable_bytes;
     history.get_upload_download_state(*db->start_read(), db->get_alloc(), unused, unused_progress, unused,
@@ -1555,7 +1441,7 @@ TEST(ClientReset_Recover_ListsAreOnlyCopiedOnce)
         wt->commit();
     }
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, nullptr);
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     // List should match the pre-reset local state
     auto rt = db->start_read();
@@ -1584,10 +1470,6 @@ TEST(ClientReset_Recover_RecoverableChangesOnListsAfterUnrecoverableAreNotDuplic
         list.add(1);
     });
 
-    auto sub_store = SubscriptionStore::create(db);
-    add_subscription(*sub_store, "complete", db->start_read()->get_table("class_table")->where(),
-                     SubscriptionSet::State::Complete);
-
     { // offline modify local
         auto wt = db->start_write();
         auto list = wt->get_table("class_table")->begin()->get_list<Int>("list");
@@ -1596,10 +1478,8 @@ TEST(ClientReset_Recover_RecoverableChangesOnListsAfterUnrecoverableAreNotDuplic
         list.add(4);
         wt->commit_and_continue_as_read();
 
-        // Pending subscription in between the two writes makes this recovered
-        // in a second write, which shouldn't actually do anything as the new
-        // element was already added by the copy
-        add_subscription(*sub_store, "pending 1", wt->get_table("class_table")->where());
+        // A second write, recovered separately, which shouldn't actually do
+        // anything as the new element was already added by the copy
         wt->promote_to_write();
         list.add(5);
         wt->commit();
@@ -1612,7 +1492,7 @@ TEST(ClientReset_Recover_RecoverableChangesOnListsAfterUnrecoverableAreNotDuplic
         wt->commit();
     }
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, sub_store.get());
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     // List should match the pre-reset local state
     auto rt = db->start_read();
@@ -1708,7 +1588,7 @@ TEST(ClientReset_Recover_ReciprocalListChanges)
     // shouldn't modify the group. However, if it reapplied the original changesets
     // and not the reciprocal history, it'd result in the list being
     // [0, 1, 2, 11, 10, 21, 12, 31, 20, 41, 22, 30, 32, 40, 42]
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, nullptr);
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     auto rt = db->start_read();
     auto list = rt->get_table("class_table")->begin()->get_list<Int>("list");
@@ -1767,7 +1647,7 @@ TEST(ClientReset_Recover_UpdatesReciprocalHistory)
 
     // client reset will discard the recovered array insertion as the object
     // doesn't exist, but keep the object creation
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover, nullptr);
+    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
 
     // Recreate the object and add a different value to the list
     {

@@ -169,10 +169,6 @@ int64_t PendingResetStore::from_reset_action(PendingReset::Action action)
             return 1;
         case PendingReset::Action::ClientResetNoRecovery:
             return 2;
-        case PendingReset::Action::MigrateToFLX:
-            return 3;
-        case PendingReset::Action::RevertToPBS:
-            return 4;
         default:
             throw ClientResetFailed(util::format("Unsupported client reset action: %1 for pending reset", action));
     }
@@ -185,10 +181,8 @@ PendingReset::Action PendingResetStore::to_reset_action(int64_t action)
             return PendingReset::Action::ClientReset;
         case 2:
             return PendingReset::Action::ClientResetNoRecovery;
-        case 3:
-            return PendingReset::Action::MigrateToFLX;
-        case 4:
-            return PendingReset::Action::RevertToPBS;
+        // 3 and 4 were the flexible sync migration actions, MigrateToFLX and
+        // RevertToPBS. Nothing writes them any more.
         default:
             return PendingReset::Action::NoAction;
     }

@@ -40,7 +40,6 @@ tessera/merge/instruction_replication.hpp
 # Sync, client side.
 tessera/sync/client.hpp
 tessera/sync/history.hpp
-tessera/sync/subscriptions.hpp
 # Extension points: a consumer implements these.
 tessera/sync/socket_provider.hpp
 tessera/sync/binding_callback_thread_observer.hpp

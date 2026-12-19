@@ -59,8 +59,10 @@ remote access, push notifications, JWT auth against Atlas endpoints, the audit
 backend, and the BAAS test infrastructure. The services they targeted no longer
 exist.
 
-Flexible sync (FLX) remains present but unused, pending removal in Phase 1. See
-`docs/findings/0a-flx-deferred.md` for why it was not removed here.
+Flexible sync (FLX) outlived them by one phase -- see
+`docs/findings/0a-flx-deferred.md` for why -- and was removed at the start of
+Phase 1. Tessera syncs whole databases, one path per database. See
+`docs/findings/1-flx-removed.md`.
 
 ### The bundled sync server is now a first-class component
 

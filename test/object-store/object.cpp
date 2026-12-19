@@ -35,7 +35,6 @@
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <tessera/group.hpp>
-#include <tessera/sync/subscriptions.hpp>
 #include <tessera/util/any.hpp>
 
 #include <cstdint>
@@ -2401,75 +2400,6 @@ TEST_CASE("Typed Object") {
 }
 
 #if TESSERA_ENABLE_SYNC
-
-TEST_CASE("Asymmetric Object") {
-    Schema schema{
-        {"asymmetric",
-         ObjectSchema::ObjectType::TopLevelAsymmetric,
-         {{"_id", PropertyType::Int, Property::IsPrimary{true}}}},
-        {"asymmetric_link",
-         ObjectSchema::ObjectType::TopLevelAsymmetric,
-         {
-             {"_id", PropertyType::Int, Property::IsPrimary{true}},
-             {"location", PropertyType::Mixed | PropertyType::Nullable},
-         }},
-        {"table", {{"_id", PropertyType::Int, Property::IsPrimary{true}}}},
-    };
-
-    TestSyncManager tsm({}, {/*.start_immediately =*/false});
-    SyncTestFile config(tsm.fake_user(), schema, SyncConfig::FLXSyncEnabled{});
-    config.sync_config->flx_sync_requested = true;
-
-    auto realm = Realm::get_shared_realm(config);
-    {
-        auto mut_subs = realm->get_latest_subscription_set().make_mutable_copy();
-        mut_subs.insert_or_assign(Query(realm->read_group().get_table("class_table")));
-        std::move(mut_subs).commit();
-    }
-    CppContext ctx(realm);
-
-    auto create = [&](std::any&& value, std::string table_name, CreatePolicy policy = CreatePolicy::ForceCreate) {
-        realm->begin_transaction();
-        auto obj = Object::create(ctx, realm, *realm->schema().find(table_name), value, policy);
-        realm->commit_transaction();
-        return obj;
-    };
-
-    SECTION("Basic object creation") {
-        auto obj = create(AnyDict{{"_id", INT64_C(1)}}, "asymmetric");
-        // Object returned is not valid.
-        REQUIRE(!obj.get_obj().is_valid());
-        // Object gets deleted immediately.
-        REQUIRE(realm->is_empty());
-    }
-
-    SECTION("Re-open realm") {
-        realm->close();
-        realm.reset();
-        realm = Realm::get_shared_realm(config);
-    }
-
-    SECTION("Delete ephemeral object before comitting") {
-        realm->begin_transaction();
-        auto obj = realm->read_group().get_table("class_asymmetric")->create_object_with_primary_key(1);
-        obj.remove();
-        realm->commit_transaction();
-        REQUIRE(!obj.is_valid());
-        REQUIRE(realm->is_empty());
-    }
-
-    SECTION("Outgoing link not allowed") {
-        auto obj = create(AnyDict{{"_id", INT64_C(1)}}, "table");
-        auto table = realm->read_group().get_table("class_table");
-        REQUIRE_EXCEPTION(create(
-                              AnyDict{
-                                  {"_id", INT64_C(1)},
-                                  {"location", Mixed(ObjLink{table->get_key(), obj.get_obj().get_key()})},
-                              },
-                              "asymmetric_link"),
-                          IllegalOperation, "Links not allowed in asymmetric tables");
-    }
-}
 
 TEST_CASE("KeyPath generation - star notation") {
     Schema schema{
