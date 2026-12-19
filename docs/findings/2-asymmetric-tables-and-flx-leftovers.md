@@ -26,14 +26,29 @@ FLX-specific about them:
 
 Measured before changing anything, by relaxing the validation and syncing five
 objects: the client's table held 0 after commit, the server's file held 5 and
-was marked asymmetric, and a second client on the same partition downloaded 0.
-That is exactly the write-only ingest the table type exists for.
+was marked asymmetric, and a second client on the same partition ended with 0.
 
-So asymmetric tables are now accepted under `SchemaValidationMode::SyncPBS` and
+That last number was the wrong measurement. The second client's table was
+empty because a sync client empties an asymmetric table whenever it commits,
+including when it commits a download. It had *received* the objects. The
+server recorded the uploaded changeset in its history unchanged, and history
+is what every other client downloads, so each object went over the wire to
+every client on the partition and sat in its file until the download
+committed. Counting changesets showed it: a fresh client downloaded two where
+the schema alone gives one. (CodeRabbit traced this on the pull request; the
+count confirmed it.)
+
+So the server now applies an uploaded changeset in full and records it in its
+history without the instructions that target asymmetric tables, judged by the
+table's type in the server's own file. A changeset left empty is skipped when
+downloads are served, as empty ones already were.
+
+Asymmetric tables are now accepted under `SchemaValidationMode::SyncPBS` and
 still refused in a local realm. Two tests in
 `test/object-store/sync/asymmetric.cpp` hold the behaviour: objects (with
 embedded objects) reach the server's file and leave the client's, and a fresh
-client downloads none of them.
+client downloads exactly as many changesets after the objects were written as
+before. Without the server change that test fails with `2 == 1`.
 
 ## What went
 
@@ -50,6 +65,10 @@ client downloads none of them.
 `DownloadBatchState` stays too: partition-based sync still sends it.
 
 ## Not tested
+
+A client that erases an asymmetric table, or a column of one. The erase is
+left out of the history like everything else aimed at that table, which is
+right for clients that never had the table; nothing tests a client that did.
 
 Client reset of a realm with asymmetric tables. Objects in them never stay on
 the client, so there is nothing local to recover except writes not yet

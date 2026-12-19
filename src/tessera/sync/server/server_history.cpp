@@ -224,6 +224,35 @@ namespace {
 // file on a server that is not part of a cluster.
 constexpr ServerHistory::file_ident_type g_root_node_file_ident = 1;
 
+// Objects in an asymmetric table are written by one client for the server
+// alone: the writer removes them as soon as it commits, and no other client
+// should ever receive them. The server applies them to its own file, and this
+// removes them from the changeset it records, which is the one every other
+// client downloads.
+//
+// It goes by the table's type in the server's file, after the changeset has
+// been applied, so the table exists and an AddTable that created it is
+// recognised too.
+void remove_asymmetric_instructions(Changeset& changeset, const Group& group)
+{
+    Group::TableNameBuffer buffer;
+    for (auto it = changeset.begin(); it != changeset.end();) {
+        sync::Instruction* instruction = *it;
+        if (instruction) {
+            if (auto table_instr = instruction->get_if<sync::Instruction::TableInstruction>()) {
+                if (auto class_name = changeset.try_get_string(table_instr->table)) {
+                    ConstTableRef table = group.get_table(Group::class_name_to_table_name(*class_name, buffer));
+                    if (table && table->is_asymmetric()) {
+                        it = changeset.erase_stable(it);
+                        continue;
+                    }
+                }
+            }
+        }
+        ++it;
+    }
+}
+
 
 } // unnamed namespace
 
@@ -1175,6 +1204,8 @@ bool ServerHistory::integrate_remote_changesets(file_ident_type remote_file_iden
             entry.origin_timestamp = changeset.origin_timestamp;
             entry.origin_file_ident = changeset.origin_file_ident;
             entry.remote_version = changeset.version;
+
+            remove_asymmetric_instructions(parsed_transformed_changesets[i], group);
 
             ChangesetEncoder::Buffer changeset_buffer;
 

@@ -7,9 +7,11 @@
 * **Asymmetric tables work over partition-based sync.** Objects written to a
   `TopLevelAsymmetric` table are uploaded to the server and removed from the
   client, so the server collects them and no client downloads them: write-only
-  ingest, for telemetry, logs and the like. Upstream accepted these tables only
-  under flexible sync, because only Atlas ingested them; the Tessera server
-  stores them like any other table. A local realm still refuses them. See
+  ingest, for telemetry, logs and the like. The server keeps the objects in its
+  own file and leaves them out of the history other clients download, so they
+  never cross the wire to anyone but the server. Upstream accepted these tables
+  only under flexible sync, because only Atlas ingested them. A local realm
+  still refuses them. See
   `docs/findings/2-asymmetric-tables-and-flx-leftovers.md`.
 
 ### Removed

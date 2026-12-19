@@ -14,8 +14,11 @@
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/sync/sync_session.hpp>
 
 #include <catch2/catch_all.hpp>
+
+#include <atomic>
 
 // Note: wait_for_upload() and wait_for_download() return true on *failure*.
 
@@ -70,19 +73,39 @@ TEST_CASE("asymmetric tables: objects reach the server and leave the client", "[
 
 TEST_CASE("asymmetric tables: no client downloads them", "[sync][asymmetric]") {
     TestSyncManager tsm;
-    {
-        SyncTestFile config(tsm, "partition", schema);
-        auto realm = Realm::get_shared_realm(config);
-        realm->begin_transaction();
-        realm->read_group().get_table("class_reading")->create_object_with_primary_key(int64_t(1));
-        realm->commit_transaction();
-        REQUIRE_FALSE(wait_for_upload(*realm));
-    }
-    REQUIRE(objects_on_server(tsm, "partition", "class_reading") == 1);
+    SyncTestFile writer_config(tsm, "partition", schema);
+    auto writer = Realm::get_shared_realm(writer_config);
+    REQUIRE_FALSE(wait_for_upload(*writer));
 
-    SyncTestFile config(tsm, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    REQUIRE_FALSE(wait_for_download(*realm));
-    realm->refresh();
-    CHECK(realm->read_group().get_table("class_reading")->size() == 0);
+    // What a fresh client downloads from this partition: the writer's
+    // schema, and the objects if any reached the history. The table is
+    // emptied when the download commits, so its size alone could not tell
+    // the two apart; the number of changesets received can.
+    auto changesets_a_new_client_downloads = [&] {
+        SyncTestFile config(tsm, "partition", schema);
+        auto changesets = std::make_shared<std::atomic<size_t>>(0);
+        config.sync_config->on_sync_client_event_hook = [changesets](std::weak_ptr<SyncSession>,
+                                                                     const SyncClientHookData& data) {
+            if (data.event == SyncClientHookEvent::DownloadMessageReceived)
+                *changesets += data.num_changesets;
+            return SyncClientHookAction::NoAction;
+        };
+        auto realm = Realm::get_shared_realm(config);
+        REQUIRE_FALSE(wait_for_download(*realm));
+        realm->refresh();
+        CHECK(realm->read_group().get_table("class_reading")->size() == 0);
+        return changesets->load();
+    };
+    const size_t schema_only = changesets_a_new_client_downloads();
+
+    writer->begin_transaction();
+    auto table = writer->read_group().get_table("class_reading");
+    for (int64_t i = 0; i < 5; ++i)
+        table->create_object_with_primary_key(i).set("value", i);
+    writer->commit_transaction();
+    REQUIRE_FALSE(wait_for_upload(*writer));
+    REQUIRE(objects_on_server(tsm, "partition", "class_reading") == 5);
+
+    // The objects are on the server, and nothing more is sent.
+    CHECK(changesets_a_new_client_downloads() == schema_only);
 }
