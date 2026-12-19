@@ -15,10 +15,14 @@
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/shared_db.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
+#include <tessera/util/hex_dump.hpp>
+#include <tessera/util/logger.hpp>
 
 #include <catch2/catch_all.hpp>
 
 #include <atomic>
+#include <mutex>
+#include <string>
 
 // Note: wait_for_upload() and wait_for_download() return true on *failure*.
 
@@ -43,6 +47,28 @@ size_t objects_on_server(TestSyncManager& tsm, const std::string& partition, Str
     REQUIRE(table);
     CHECK(table->is_asymmetric());
     return table->size();
+}
+
+// Keeps the changesets the sync client logs at trace level, which it does for
+// every changeset it downloads, as hex.
+struct ChangesetCapture : util::Logger {
+    std::mutex mutex;
+    std::string received;
+    std::atomic<bool> capturing{false};
+
+    void do_log(const util::LogCategory&, Level, const std::string& message) override
+    {
+        if (capturing && message.find("Changeset") != std::string::npos) {
+            std::lock_guard lock(mutex);
+            received += message;
+            received += '\n';
+        }
+    }
+};
+
+std::string as_logged_hex(const std::string& s)
+{
+    return util::hex_dump(s.data(), s.size());
 }
 
 } // namespace
@@ -120,7 +146,14 @@ TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table",
          {{"_id", PropertyType::String, Property::IsPrimary{true}}, {"detail", PropertyType::String}}},
         {"note", {{"_id", PropertyType::String, Property::IsPrimary{true}}, {"text", PropertyType::String}}},
     };
-    TestSyncManager tsm;
+    TestSyncManager::Config tsm_config;
+    tsm_config.start_sync_client = false;
+    TestSyncManager tsm(tsm_config);
+    auto capture = std::make_shared<ChangesetCapture>();
+    capture->set_level_threshold(util::Logger::Level::trace);
+    tsm.sync_manager()->set_logger_factory([capture](util::Logger::Level) {
+        return capture;
+    });
     SyncTestFile writer_config(tsm, "partition", mixed);
     auto writer = Realm::get_shared_realm(writer_config);
     writer->begin_transaction();
@@ -133,6 +166,7 @@ TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table",
     REQUIRE_FALSE(wait_for_upload(*writer));
     REQUIRE(objects_on_server(tsm, "partition", "class_event") == 1);
 
+    capture->capturing = true;
     SyncTestFile reader_config(tsm, "partition", mixed);
     auto reader = Realm::get_shared_realm(reader_config);
     REQUIRE_FALSE(wait_for_download(*reader));
@@ -143,4 +177,11 @@ TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table",
     CHECK(note->get_primary_key().get_string() == "hello");
     CHECK(note->get<String>("text") == "world");
     CHECK(reader->read_group().get_table("class_event")->size() == 0);
+
+    // And the bytes it received hold the ordinary object's key and none of
+    // the asymmetric object's strings.
+    std::lock_guard lock(capture->mutex);
+    REQUIRE(capture->received.find(as_logged_hex("hello")) != std::string::npos);
+    CHECK(capture->received.find(as_logged_hex("secret-device-id")) == std::string::npos);
+    CHECK(capture->received.find(as_logged_hex("secret detail")) == std::string::npos);
 }

@@ -54,8 +54,11 @@ only the strings the remaining instructions use, renumbered.
 `ChangesetEncoding_WithoutUnreferencedStrings` checks that the removed
 strings are absent from the bytes, that `encode_changeset` would have kept
 them, and that what remains decodes unchanged. An object-store test writes both
-kinds of object in one transaction and checks that the ordinary one arrives
-intact through the renumbering.
+kinds of object in one transaction, checks that the ordinary one arrives
+intact through the renumbering, and searches the hex the client logs for each
+changeset it downloads: the ordinary object's key is there, the asymmetric
+object's `_id` is not. With the server switched back to `encode_single`, that
+search fails.
 
 Asymmetric tables are now accepted under `SchemaValidationMode::SyncPBS` and
 still refused in a local realm. Tests in
