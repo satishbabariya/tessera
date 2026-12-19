@@ -24,7 +24,6 @@
 #include <tessera/object-store/sync/generic_network_transport.hpp>
 #include <tessera/sync/client_base.hpp>
 #include <tessera/sync/config.hpp>
-#include <tessera/sync/subscriptions.hpp>
 
 #include <tessera/util/checked_mutex.hpp>
 #include <tessera/util/future.hpp>
@@ -41,7 +40,6 @@ class SyncUser;
 
 namespace sync {
 class Session;
-class MigrationStore;
 } // namespace sync
 
 namespace _impl {
@@ -294,8 +292,6 @@ public:
         return m_server_url_verified;
     }
 
-    std::shared_ptr<sync::SubscriptionStore> get_flx_subscription_store() REQUIRES(!m_state_mutex);
-
     // Create an external reference to this session. The sync session attempts to remain active
     // as long as an external reference to the session exists.
     std::shared_ptr<SyncSession> external_reference() REQUIRES(!m_external_reference_mutex);
@@ -320,11 +316,6 @@ public:
         static std::shared_ptr<DB> get_db(SyncSession& session)
         {
             return session.m_db;
-        }
-
-        static void migrate_schema(SyncSession& session, util::UniqueFunction<void(Status)>&& callback)
-        {
-            session.migrate_schema(std::move(callback));
         }
     };
 
@@ -355,11 +346,6 @@ public:
         static util::Future<std::string> send_test_command(SyncSession& session, std::string request)
         {
             return session.send_test_command(std::move(request));
-        }
-
-        static std::shared_ptr<sync::SubscriptionStore> get_subscription_store_base(SyncSession& session)
-        {
-            return session.get_subscription_store_base();
         }
 
         static util::Future<void> pause_async(SyncSession& session);
@@ -404,32 +390,19 @@ private:
     static util::UniqueFunction<void(std::optional<app::AppError>)>
     handle_refresh(const std::shared_ptr<SyncSession>&, bool);
 
-    // Initialize or tear down the subscription store based on whether or not flx_sync_requested is true
-    void update_subscription_store(bool flx_sync_requested, std::optional<sync::SubscriptionSet> new_subs)
-        REQUIRES(!m_state_mutex);
-    void create_subscription_store() REQUIRES(m_state_mutex);
-    void set_write_validator_factory(std::weak_ptr<sync::SubscriptionStore> weak_sub_mgr);
-    // Update the sync config after a PBS->FLX migration or FLX->PBS rollback occurs
-    void apply_sync_config_after_migration_or_rollback() REQUIRES(!m_config_mutex, !m_state_mutex);
-    void save_sync_config_after_migration_or_rollback() REQUIRES(!m_config_mutex);
-
     void download_fresh_realm(const sync::SessionErrorInfo& error_info)
         REQUIRES(!m_config_mutex, !m_state_mutex, !m_connection_state_mutex);
-    void handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info,
-                                       std::optional<sync::SubscriptionSet> new_subs = std::nullopt)
+    void handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
         REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void handle_error(sync::SessionErrorInfo) REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void handle_bad_auth(const std::shared_ptr<SyncUser>& user, Status status)
         REQUIRES(!m_state_mutex, !m_config_mutex);
     void handle_location_update_failed(Status status)
         REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
-    // If sub_notify_error is set (including Status::OK()), then the pending subscription waiters will
-    // also be called with the sub_notify_error status value.
     void cancel_pending_waits(util::CheckedUniqueLock, Status) RELEASE(m_state_mutex);
     enum class ShouldBackup { yes, no };
     void update_error_and_mark_file_for_deletion(SyncError&, ShouldBackup) REQUIRES(m_state_mutex, !m_config_mutex);
     void handle_progress_update(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, int64_t);
-    void handle_new_flx_sync_query(int64_t version);
 
     void nonsync_transact_notify(VersionID::version_type) REQUIRES(!m_state_mutex);
 
@@ -440,7 +413,7 @@ private:
 
     void become_active() REQUIRES(m_state_mutex, !m_config_mutex);
     void become_dying(util::CheckedUniqueLock) RELEASE(m_state_mutex) REQUIRES(!m_connection_state_mutex);
-    void become_inactive(util::CheckedUniqueLock, Status = Status::OK(), bool = true) RELEASE(m_state_mutex)
+    void become_inactive(util::CheckedUniqueLock, Status = Status::OK()) RELEASE(m_state_mutex)
         REQUIRES(!m_connection_state_mutex);
     void become_paused(util::CheckedUniqueLock) RELEASE(m_state_mutex) REQUIRES(!m_connection_state_mutex);
     void become_waiting_for_access_token() REQUIRES(m_state_mutex);
@@ -452,7 +425,7 @@ private:
 
     // do_become_inactive is called from both become_paused()/become_inactive() and does all the steps to
     // shutdown and cleanup the sync session besides setting m_state.
-    void do_become_inactive(util::CheckedUniqueLock, Status, bool) RELEASE(m_state_mutex)
+    void do_become_inactive(util::CheckedUniqueLock, Status) RELEASE(m_state_mutex)
         REQUIRES(!m_connection_state_mutex);
     // do_revive is called from both revive_if_needed() and resume(). It does all the steps to transition
     // from a state that is not Active to Active.
@@ -465,9 +438,6 @@ private:
 
     util::Future<std::string> send_test_command(std::string body) REQUIRES(!m_state_mutex);
 
-    void migrate_schema(util::UniqueFunction<void(Status)>&& callback)
-        REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
-
     std::function<TransactionCallback> m_sync_transact_callback GUARDED_BY(m_state_mutex);
 
     template <typename Field>
@@ -478,9 +448,6 @@ private:
     }
 
     void assert_mutex_unlocked() ASSERT_CAPABILITY(!m_state_mutex) ASSERT_CAPABILITY(!m_config_mutex) {}
-
-    // Return the subscription_store_base - to be used only for testing
-    std::shared_ptr<sync::SubscriptionStore> get_subscription_store_base() REQUIRES(!m_state_mutex);
 
     // Updates the connection state for this SyncSession and notify any registered callbacks if changed.
     // Also ensures server_url_verified is set if the connection state is updated to connected.
@@ -500,16 +467,6 @@ private:
     util::CheckedMutex m_config_mutex;
     RealmConfig m_config GUARDED_BY(m_config_mutex);
     const std::shared_ptr<DB> m_db;
-    // The subscription store base is lazily created when needed, but never destroyed
-    std::shared_ptr<sync::SubscriptionStore> m_subscription_store_base GUARDED_BY(m_state_mutex);
-    // m_flx_subscription_store will either point to m_subscription_store_base if currently using FLX
-    // or set to nullptr if currently using PBS (mutable for client PBS->FLX migration)
-    std::shared_ptr<sync::SubscriptionStore> m_flx_subscription_store GUARDED_BY(m_state_mutex);
-    // Original sync config for reverting back to PBS if FLX migration is rolled back
-    const std::shared_ptr<SyncConfig> m_original_sync_config; // does not change after construction
-    std::shared_ptr<SyncConfig> m_migrated_sync_config GUARDED_BY(m_config_mutex);
-    const std::shared_ptr<sync::MigrationStore> m_migration_store;
-    std::optional<int64_t> m_migration_sentinel_query_version GUARDED_BY(m_state_mutex);
     std::optional<sync::SessionErrorInfo> m_client_reset_error GUARDED_BY(m_state_mutex);
     DBRef m_client_reset_fresh_copy GUARDED_BY(m_state_mutex);
     _impl::SyncClient& m_client;
@@ -535,10 +492,6 @@ private:
     util::CheckedMutex m_external_reference_mutex;
     class ExternalReference;
     std::weak_ptr<ExternalReference> m_external_reference GUARDED_BY(m_external_reference_mutex);
-
-    // Set if ProtocolError::schema_version_changed error is received from the server.
-    std::optional<uint64_t> m_previous_schema_version GUARDED_BY(m_state_mutex);
-    bool m_schema_migration_in_progress GUARDED_BY(m_state_mutex) = false;
 };
 
 } // namespace tessera

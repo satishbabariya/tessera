@@ -7,7 +7,6 @@
 #include <tessera/sync/network/websocket.hpp>
 #include <tessera/sync/noinst/client_history_impl.hpp>
 #include <tessera/sync/noinst/client_reset_operation.hpp>
-#include <tessera/sync/noinst/sync_schema_migration.hpp>
 #include <tessera/sync/protocol.hpp>
 #include <tessera/util/assert.hpp>
 #include <tessera/util/basic_system_errors.hpp>
@@ -457,8 +456,7 @@ void Connection::force_close()
 void Connection::websocket_connected_handler(const std::string& protocol)
 {
     if (!protocol.empty()) {
-        std::string_view expected_prefix =
-            is_flx_sync_connection() ? get_flx_websocket_protocol_prefix() : get_pbs_websocket_protocol_prefix();
+        std::string_view expected_prefix = get_pbs_websocket_protocol_prefix();
         // FIXME: Use std::string_view::begins_with() in C++20.
         auto prefix_matches = [&](std::string_view other) {
             return protocol.size() >= other.size() && (protocol.substr(0, other.size()) == other);
@@ -766,8 +764,7 @@ void Connection::initiate_reconnect()
 
     std::vector<std::string> sec_websocket_protocol;
     {
-        auto protocol_prefix =
-            is_flx_sync_connection() ? get_flx_websocket_protocol_prefix() : get_pbs_websocket_protocol_prefix();
+        auto protocol_prefix = get_pbs_websocket_protocol_prefix();
         int min = get_oldest_supported_protocol_version();
         int max = get_current_protocol_version();
         TESSERA_ASSERT_3(min, <=, max);
@@ -1234,11 +1231,6 @@ void Connection::disconnect(const SessionErrorInfo& info)
     initiate_reconnect_wait();                                           // Throws
 }
 
-bool Connection::is_flx_sync_connection() const noexcept
-{
-    return m_server_endpoint.server_mode != SyncServerMode::PBS;
-}
-
 void Connection::receive_pong(milliseconds_type timestamp)
 {
     logger.debug("Received: PONG(timestamp=%1)", timestamp);
@@ -1345,25 +1337,6 @@ void Connection::receive_error_message(const ProtocolErrorInfo& info, session_id
         close_due_to_protocol_error(
             {ErrorCodes::SyncProtocolInvariantFailed,
              util::format("Received ERROR message with unknown error code %1", info.raw_error_code)});
-    }
-}
-
-
-void Connection::receive_query_error_message(int raw_error_code, std::string_view message, int64_t query_version,
-                                             session_ident_type session_ident)
-{
-    if (session_ident == 0) {
-        return close_due_to_protocol_error(
-            {ErrorCodes::SyncProtocolInvariantFailed, "Received query error message for session ident 0"});
-    }
-
-    if (!is_flx_sync_connection()) {
-        return close_due_to_protocol_error({ErrorCodes::SyncProtocolInvariantFailed,
-                                            "Received a FLX query error message on a non-FLX sync connection"});
-    }
-
-    if (Session* sess = find_and_validate_session(session_ident, "QUERY_ERROR")) {
-        sess->receive_query_error_message(raw_error_code, message, query_version);
     }
 }
 
@@ -1513,16 +1486,6 @@ void Session::cancel_resumption_delay()
     if (unbind_process_complete())
         initiate_rebind(); // Throws
 
-    try {
-        process_pending_flx_bootstrap(); // throws
-    }
-    catch (const IntegrationException& error) {
-        on_integration_failure(error);
-    }
-    catch (...) {
-        on_integration_failure(IntegrationException(exception_to_status()));
-    }
-
     m_conn.one_more_active_unsuspended_session(); // Throws
     if (m_try_again_activation_timer) {
         m_try_again_activation_timer.reset();
@@ -1645,12 +1608,6 @@ void Session::on_changesets_integrated(version_type client_version, const SyncPr
 
     check_for_download_completion(); // Throws
 
-    // If the client migrated from PBS to FLX, create subscriptions when new tables are received from server.
-    if (auto migration_store = get_migration_store(); migration_store && m_is_flx_sync_session) {
-        auto& flx_subscription_store = *get_flx_subscription_store();
-        get_migration_store()->create_subscriptions(flx_subscription_store);
-    }
-
     // Since the deactivation process has not been initiated, the UNBIND
     // message cannot have been sent unless an ERROR message was received.
     TESSERA_ASSERT(m_suspended || m_error_message_received || !m_unbind_message_sent);
@@ -1708,16 +1665,6 @@ void Session::activate()
 
     TESSERA_ASSERT(!m_suspended);
     m_conn.one_more_active_unsuspended_session(); // Throws
-
-    try {
-        process_pending_flx_bootstrap(); // throws
-    }
-    catch (const IntegrationException& error) {
-        on_integration_failure(error);
-    }
-    catch (...) {
-        on_integration_failure(IntegrationException(exception_to_status()));
-    }
 
     // Checks if there is a pending client reset
     handle_pending_client_reset_acknowledgement();
@@ -1819,60 +1766,13 @@ void Session::send_message()
     if (m_error_to_send)
         return send_json_error_message(); // Throws
 
-    // Stop sending upload, mark and query messages when the client detects an error.
+    // Stop sending upload and mark messages when the client detects an error.
     if (m_client_error) {
         return;
     }
 
     if (m_target_download_mark > m_last_download_mark_sent)
         return send_mark_message(); // Throws
-
-    auto is_upload_allowed = [&]() -> bool {
-        if (!m_is_flx_sync_session) {
-            return true;
-        }
-
-        auto migration_store = get_migration_store();
-        if (!migration_store) {
-            return true;
-        }
-
-        auto sentinel_query_version = migration_store->get_sentinel_subscription_set_version();
-        if (!sentinel_query_version) {
-            return true;
-        }
-
-        // Do not allow upload if the last query sent is the sentinel one used by the migration store.
-        return m_last_sent_flx_query_version != *sentinel_query_version;
-    };
-
-    if (!is_upload_allowed()) {
-        return;
-    }
-
-    auto check_pending_flx_version = [&]() -> bool {
-        if (!m_is_flx_sync_session) {
-            return false;
-        }
-
-        if (m_delay_uploads) {
-            return false;
-        }
-
-        m_pending_flx_sub_set = get_flx_subscription_store()->get_next_pending_version(m_last_sent_flx_query_version);
-
-        if (!m_pending_flx_sub_set) {
-            return false;
-        }
-
-        // Send QUERY messages when the upload progress client version reaches the snapshot version
-        // of a pending subscription
-        return m_upload_progress.client_version >= m_pending_flx_sub_set->snapshot_version;
-    };
-
-    if (check_pending_flx_version()) {
-        return send_query_change_message(); // throws
-    }
 
     if (!m_delay_uploads && (m_last_version_available > m_upload_progress.client_version)) {
         return send_upload_message(); // Throws
@@ -1887,7 +1787,7 @@ void Session::send_bind_message()
     session_ident_type session_ident = m_ident;
     // Request an ident if we don't already have one and there isn't a pending client reset diff
     // The file ident can be 0 when a client reset is being performed if a brand new local realm
-    // has been opened (or using Async open) and a FLX/PBS migration occurs when first connecting
+    // has been opened (or using Async open) and a client reset occurs when first connecting
     // to the server.
     bool need_client_file_ident = !have_client_file_ident() && !get_client_reset_config();
     const bool is_subserver = false;
@@ -1906,34 +1806,11 @@ void Session::send_bind_message()
     // docs/findings/0b-auth-belongs-at-the-handshake.md -- and it put a second
     // copy of the credential on the wire once per session.
     const std::string empty_access_token;
-    if (m_is_flx_sync_session) {
-        nlohmann::json bind_json_data;
-        if (auto migrated_partition = get_migration_store()->get_migrated_partition()) {
-            bind_json_data["migratedPartition"] = *migrated_partition;
-        }
-        bind_json_data["sessionReason"] = static_cast<uint64_t>(get_session_reason());
-        auto schema_version = get_schema_version();
-        // Send 0 if schema is not versioned.
-        bind_json_data["schemaVersion"] = schema_version != uint64_t(-1) ? schema_version : 0;
-        if (logger.would_log(util::Logger::Level::debug)) {
-            std::string json_data_dump;
-            if (!bind_json_data.empty()) {
-                json_data_dump = bind_json_data.dump();
-            }
-            logger.debug(
-                "Sending: BIND(session_ident=%1, need_client_file_ident=%2, is_subserver=%3, json_data=\"%4\")",
-                session_ident, need_client_file_ident, is_subserver, json_data_dump);
-        }
-        protocol.make_flx_bind_message(protocol_version, out, session_ident, bind_json_data, empty_access_token,
-                                       need_client_file_ident, is_subserver); // Throws
-    }
-    else {
-        std::string server_path = get_virt_path();
-        logger.debug("Sending: BIND(session_ident=%1, need_client_file_ident=%2, is_subserver=%3, server_path=%4)",
-                     session_ident, need_client_file_ident, is_subserver, server_path);
-        protocol.make_pbs_bind_message(protocol_version, out, session_ident, server_path, empty_access_token,
-                                       need_client_file_ident, is_subserver); // Throws
-    }
+    std::string server_path = get_virt_path();
+    logger.debug("Sending: BIND(session_ident=%1, need_client_file_ident=%2, is_subserver=%3, server_path=%4)",
+                 session_ident, need_client_file_ident, is_subserver, server_path);
+    protocol.make_pbs_bind_message(protocol_version, out, session_ident, server_path, empty_access_token,
+                                   need_client_file_ident, is_subserver); // Throws
     m_conn.initiate_write_message(out, this); // Throws
 
     m_bind_message_sent = true;
@@ -1958,29 +1835,13 @@ void Session::send_ident_message()
     OutputBuffer& out = m_conn.get_output_buffer();
     session_ident_type session_ident = m_ident;
 
-    if (m_is_flx_sync_session) {
-        const auto active_query_set = get_flx_subscription_store()->get_active();
-        const auto active_query_body = active_query_set.to_ext_json();
-        logger.debug("Sending: IDENT(client_file_ident=%1, client_file_ident_salt=%2, "
-                     "scan_server_version=%3, scan_client_version=%4, latest_server_version=%5, "
-                     "latest_server_version_salt=%6, query_version=%7, query_size=%8, query=\"%9\")",
-                     m_client_file_ident.ident, m_client_file_ident.salt, m_progress.download.server_version,
-                     m_progress.download.last_integrated_client_version, m_progress.latest_server_version.version,
-                     m_progress.latest_server_version.salt, active_query_set.version(), active_query_body.size(),
-                     active_query_body); // Throws
-        protocol.make_flx_ident_message(out, session_ident, m_client_file_ident, m_progress,
-                                        active_query_set.version(), active_query_body); // Throws
-        m_last_sent_flx_query_version = active_query_set.version();
-    }
-    else {
-        logger.debug("Sending: IDENT(client_file_ident=%1, client_file_ident_salt=%2, "
-                     "scan_server_version=%3, scan_client_version=%4, latest_server_version=%5, "
-                     "latest_server_version_salt=%6)",
-                     m_client_file_ident.ident, m_client_file_ident.salt, m_progress.download.server_version,
-                     m_progress.download.last_integrated_client_version, m_progress.latest_server_version.version,
-                     m_progress.latest_server_version.salt);                                  // Throws
-        protocol.make_pbs_ident_message(out, session_ident, m_client_file_ident, m_progress); // Throws
-    }
+    logger.debug("Sending: IDENT(client_file_ident=%1, client_file_ident_salt=%2, "
+                 "scan_server_version=%3, scan_client_version=%4, latest_server_version=%5, "
+                 "latest_server_version_salt=%6)",
+                 m_client_file_ident.ident, m_client_file_ident.salt, m_progress.download.server_version,
+                 m_progress.download.last_integrated_client_version, m_progress.latest_server_version.version,
+                 m_progress.latest_server_version.salt);                                  // Throws
+    protocol.make_pbs_ident_message(out, session_ident, m_client_file_ident, m_progress); // Throws
     m_conn.initiate_write_message(out, this); // Throws
 
     m_ident_message_sent = true;
@@ -1988,35 +1849,6 @@ void Session::send_ident_message()
 
     // Other messages may be waiting to be sent
     enlist_to_send(); // Throws
-}
-
-void Session::send_query_change_message()
-{
-    TESSERA_ASSERT_EX(m_state == Active, m_state);
-    TESSERA_ASSERT(m_ident_message_sent);
-    TESSERA_ASSERT(!m_unbind_message_sent);
-    TESSERA_ASSERT(m_pending_flx_sub_set);
-    TESSERA_ASSERT_3(m_pending_flx_sub_set->query_version, >, m_last_sent_flx_query_version);
-
-    if (TESSERA_UNLIKELY(get_client().is_dry_run())) {
-        return;
-    }
-
-    auto sub_store = get_flx_subscription_store();
-    auto latest_sub_set = sub_store->get_by_version(m_pending_flx_sub_set->query_version);
-    auto latest_queries = latest_sub_set.to_ext_json();
-    logger.debug("Sending: QUERY(query_version=%1, query_size=%2, query=\"%3\", snapshot_version=%4)",
-                 latest_sub_set.version(), latest_queries.size(), latest_queries, latest_sub_set.snapshot_version());
-
-    OutputBuffer& out = m_conn.get_output_buffer();
-    session_ident_type session_ident = get_ident();
-    ClientProtocol& protocol = m_conn.get_client_protocol();
-    protocol.make_query_change_message(out, session_ident, latest_sub_set.version(), latest_queries);
-    m_conn.initiate_write_message(out, this);
-
-    m_last_sent_flx_query_version = latest_sub_set.version();
-
-    request_download_completion_notification();
 }
 
 void Session::send_upload_message()
@@ -2029,10 +1861,6 @@ void Session::send_upload_message()
         return;
 
     version_type target_upload_version = m_last_version_available;
-    if (m_pending_flx_sub_set) {
-        TESSERA_ASSERT(m_is_flx_sync_session);
-        target_upload_version = m_pending_flx_sub_set->snapshot_version;
-    }
 
     bool server_version_to_ack =
         m_upload_progress.last_integrated_server_version < m_download_progress.server_version;
@@ -2043,21 +1871,14 @@ void Session::send_upload_message()
                                              locked_server_version); // Throws
 
     if (uploadable_changesets.empty()) {
-        // Nothing more to upload right now if:
-        //  1. We need to limit upload up to some version other than the last client version
-        //     available and there are no changes to upload
-        //  2. There are no changes to upload and no server version(s) to acknowledge
-        if (m_pending_flx_sub_set || !server_version_to_ack) {
+        // Nothing more to upload right now if there are no changes to upload and
+        // no server version(s) to acknowledge.
+        if (!server_version_to_ack) {
             logger.trace("Empty UPLOAD was skipped (progress_client_version=%1, progress_server_version=%2)",
                          m_upload_progress.client_version, m_upload_progress.last_integrated_server_version);
             // Other messages may be waiting to be sent
             return enlist_to_send(); // Throws
         }
-    }
-
-    if (m_pending_flx_sub_set && target_upload_version < m_last_version_available) {
-        logger.trace("Limiting UPLOAD message up to version %1 to send QUERY version %2",
-                     m_pending_flx_sub_set->snapshot_version, m_pending_flx_sub_set->query_version);
     }
 
     version_type progress_client_version = m_upload_progress.client_version;
@@ -2242,8 +2063,7 @@ bool Session::client_reset_if_needed()
 
     try {
         // The file ident from the fresh realm will be copied over to the local realm
-        bool did_reset = client_reset::perform_client_reset(logger, *get_db(), std::move(*client_reset_config),
-                                                            get_flx_subscription_store());
+        bool did_reset = client_reset::perform_client_reset(logger, *get_db(), std::move(*client_reset_config));
 
         call_debug_hook(SyncClientHookEvent::ClientResetMergeComplete);
         if (!did_reset) {
@@ -2283,17 +2103,11 @@ bool Session::client_reset_if_needed()
     m_download_progress = m_progress.download;
     init_progress_handler();
     // In recovery mode, there may be new changesets to upload and nothing left to download.
-    // In FLX DiscardLocal mode, there may be new commits due to subscription handling.
-    // For both, we want to allow uploads again without needing external changes to download first.
+    // We want to allow uploads again without needing external changes to download first.
     m_delay_uploads = false;
 
     // Checks if there is a pending client reset
     handle_pending_client_reset_acknowledgement();
-
-    // If a migration or rollback is in progress, mark it complete when client reset is completed.
-    if (auto migration_store = get_migration_store()) {
-        migration_store->complete_migration_or_rollback();
-    }
 
     return true;
 }
@@ -2347,34 +2161,18 @@ Status Session::receive_download_message(const DownloadMessage& message)
     if (m_state != Active)
         return Status::OK();
 
-    bool is_flx = m_conn.is_flx_sync_connection();
-    int64_t query_version = is_flx ? *message.query_version : 0;
-
-    if (!is_flx || query_version > 0)
-        enable_progress_notifications();
+    const int64_t query_version = 0;
+    enable_progress_notifications();
 
     auto&& progress = message.progress;
-    if (is_flx) {
-        logger.debug("Received: DOWNLOAD(download_server_version=%1, download_client_version=%2, "
-                     "latest_server_version=%3, latest_server_version_salt=%4, "
-                     "upload_client_version=%5, upload_server_version=%6, progress_estimate=%7, "
-                     "batch_state=%8, query_version=%9, num_changesets=%10, ...)",
-                     progress.download.server_version, progress.download.last_integrated_client_version,
-                     progress.latest_server_version.version, progress.latest_server_version.salt,
-                     progress.upload.client_version, progress.upload.last_integrated_server_version,
-                     message.downloadable.as_estimate(), message.batch_state, query_version,
-                     message.changesets.size()); // Throws
-    }
-    else {
-        logger.debug("Received: DOWNLOAD(download_server_version=%1, download_client_version=%2, "
-                     "latest_server_version=%3, latest_server_version_salt=%4, "
-                     "upload_client_version=%5, upload_server_version=%6, "
-                     "downloadable_bytes=%7, num_changesets=%8, ...)",
-                     progress.download.server_version, progress.download.last_integrated_client_version,
-                     progress.latest_server_version.version, progress.latest_server_version.salt,
-                     progress.upload.client_version, progress.upload.last_integrated_server_version,
-                     message.downloadable.as_bytes(), message.changesets.size()); // Throws
-    }
+    logger.debug("Received: DOWNLOAD(download_server_version=%1, download_client_version=%2, "
+                 "latest_server_version=%3, latest_server_version_salt=%4, "
+                 "upload_client_version=%5, upload_server_version=%6, "
+                 "downloadable_bytes=%7, num_changesets=%8, ...)",
+                 progress.download.server_version, progress.download.last_integrated_client_version,
+                 progress.latest_server_version.version, progress.latest_server_version.salt,
+                 progress.upload.client_version, progress.upload.last_integrated_server_version,
+                 message.downloadable.as_bytes(), message.changesets.size()); // Throws
 
     // Ignore download messages when the client detects an error. This is to prevent transforming the same bad
     // changeset over and over again.
@@ -2395,10 +2193,8 @@ Status Session::receive_download_message(const DownloadMessage& message)
     version_type server_version = m_progress.download.server_version;
     version_type last_integrated_client_version = m_progress.download.last_integrated_client_version;
     for (const RemoteChangeset& changeset : message.changesets) {
-        // Check that per-changeset server version is strictly increasing, except in FLX sync where the server
-        // version must be increasing, but can stay the same during bootstraps.
-        bool good_server_version = m_is_flx_sync_session ? (changeset.remote_version >= server_version)
-                                                         : (changeset.remote_version > server_version);
+        // Check that per-changeset server version is strictly increasing.
+        bool good_server_version = changeset.remote_version > server_version;
         // Each server version cannot be greater than the one in the header of the download message.
         good_server_version = good_server_version && (changeset.remote_version <= progress.download.server_version);
         if (!good_server_version) {
@@ -2438,11 +2234,6 @@ Status Session::receive_download_message(const DownloadMessage& message)
         return Status::OK();
     }
     TESSERA_ASSERT_EX(hook_action == SyncClientHookAction::NoAction, hook_action);
-
-    if (process_flx_bootstrap_message(message)) {
-        clear_resumption_delay_state();
-        return Status::OK();
-    }
 
     initiate_integrate_changesets(message.downloadable.as_bytes(), message.batch_state, progress,
                                   message.changesets); // Throws
@@ -2523,12 +2314,6 @@ Status Session::receive_unbound_message()
 }
 
 
-void Session::receive_query_error_message(int error_code, std::string_view message, int64_t query_version)
-{
-    logger.info("Received QUERY_ERROR \"%1\" (error_code=%2, query_version=%3)", message, error_code, query_version);
-    on_flx_sync_error(query_version, message); // throws
-}
-
 // The caller (Connection) must discard the session if the session has become
 // deactivated upon return.
 Status Session::receive_error_message(const ProtocolErrorInfo& info)
@@ -2567,19 +2352,6 @@ Status Session::receive_error_message(const ProtocolErrorInfo& info)
             TESSERA_ASSERT(info.compensating_write_server_version.has_value());
             m_pending_compensating_write_errors.push_back(info);
         }
-        return Status::OK();
-    }
-
-    if (protocol_error == ProtocolError::schema_version_changed) {
-        // Enable upload immediately if the session is still active.
-        if (m_state == Active) {
-            auto wt = get_db()->start_write();
-            _impl::sync_schema_migration::track_sync_schema_migration(*wt, *info.previous_schema_version);
-            wt->commit();
-            // Notify SyncSession a schema migration is required.
-            on_connection_state_changed(m_conn.get_state(), SessionErrorInfo{info});
-        }
-        // Keep the session active to upload any unsynced changes.
         return Status::OK();
     }
 
@@ -2652,8 +2424,8 @@ void Session::begin_resumption_delay(const ProtocolErrorInfo& error_info)
                                   error_info.resumption_delay_interval);
     auto try_again_interval = m_try_again_delay_info.delay_interval();
     if (ProtocolError(error_info.raw_error_code) == ProtocolError::session_closed) {
-        // FIXME With compensating writes the server sends this error after completing a bootstrap. Doing the
-        // normal backoff behavior would result in waiting up to 5 minutes in between each query change which is
+        // FIXME With compensating writes the server sends this error after completing a write. Doing the
+        // normal backoff behavior would result in waiting up to 5 minutes before resuming, which is
         // not acceptable latency. So for this error code alone, we hard-code a 1 second retry interval.
         try_again_interval = std::chrono::milliseconds{1000};
     }

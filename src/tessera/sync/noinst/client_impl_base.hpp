@@ -9,10 +9,8 @@
 #include <tessera/sync/network/default_socket.hpp>
 #include <tessera/sync/network/network_ssl.hpp>
 #include <tessera/sync/noinst/client_history_impl.hpp>
-#include <tessera/sync/noinst/migration_store.hpp>
 #include <tessera/sync/noinst/protocol_codec.hpp>
 #include <tessera/sync/protocol.hpp>
-#include <tessera/sync/subscriptions.hpp>
 #include <tessera/sync/trigger.hpp>
 #include <tessera/util/buffer_stream.hpp>
 #include <tessera/util/checked_mutex.hpp>
@@ -40,15 +38,13 @@ struct ServerEndpoint {
     std::string address;
     network::Endpoint::port_type port;
     std::string user_id;
-    SyncServerMode server_mode = SyncServerMode::PBS;
     bool is_verified = false;
 
 private:
     auto to_tuple() const
     {
-        // Does not include server_mode because all endpoints for a single Client
-        // must have the same mode. is_verified is not part of an endpoint's identity.
-        return std::make_tuple(server_mode, envelope, std::ref(address), port, std::ref(user_id));
+        // is_verified is not part of an endpoint's identity.
+        return std::make_tuple(envelope, std::ref(address), port, std::ref(user_id));
     }
 
 public:
@@ -482,8 +478,6 @@ public:
     connection_ident_type get_ident() const noexcept;
     const ServerEndpoint& get_server_endpoint() const noexcept;
     ConnectionState get_state() const noexcept;
-    SyncServerMode get_sync_server_mode() const noexcept;
-    bool is_flx_sync_connection() const noexcept;
 
     void update_connect_info(const std::string& http_request_path_prefix, const std::string& signed_access_token);
 
@@ -564,8 +558,6 @@ private:
     // These are only called from ClientProtocol class.
     void receive_pong(milliseconds_type timestamp);
     void receive_error_message(const ProtocolErrorInfo& info, session_ident_type);
-    void receive_query_error_message(int error_code, std::string_view message, int64_t query_version,
-                                     session_ident_type);
     void receive_ident_message(session_ident_type, SaltedFileIdent);
     void receive_download_message(session_ident_type, const DownloadMessage& message);
 
@@ -778,12 +770,6 @@ public:
     /// or after initiation of deactivation.
     void request_download_completion_notification();
 
-    /// \brief Gets the subscription store associated with this Session.
-    SubscriptionStore* get_flx_subscription_store();
-
-    /// \brief Gets the migration store associated with this Session.
-    MigrationStore* get_migration_store();
-
     /// If this session is currently suspended, resume it immediately.
     ///
     /// It is an error to call this function before activation of the session,
@@ -853,9 +839,6 @@ private:
     // - Client reset state means the session is going to be used to download a fresh realm.
     SessionReason get_session_reason() noexcept;
 
-    /// Returns the schema version the synchronization session connects with to the server.
-    uint64_t get_schema_version() noexcept;
-
     // Returns false if this session is not allowed to send UPLOAD messages to the server to
     // update the cursor info, such as during a client reset fresh realm download
     bool upload_messages_allowed() noexcept;
@@ -923,16 +906,6 @@ private:
     void on_resumed();
     //@}
 
-    void on_flx_sync_error(int64_t version, std::string_view err_msg);
-
-    // Processes an FLX download message, if it's a bootstrap message. If it's not a bootstrap
-    // message then this is a noop and will return false. Otherwise this will return true
-    // and no further processing of the download message should take place.
-    bool process_flx_bootstrap_message(const DownloadMessage& message);
-
-    // Processes any pending FLX bootstraps, if one exists. Otherwise this is a noop.
-    void process_pending_flx_bootstrap();
-
     bool client_reset_if_needed();
     void handle_pending_client_reset_acknowledgement();
 
@@ -959,12 +932,10 @@ private:
     ErrorBackoffState<sync::ProtocolError, RandomEngine> m_try_again_delay_info;
 
     // Set to false when download completion is reached. Set to true after a
-    // slow reconnect, such that UPLOAD and QUERY messages will not be sent until
+    // slow reconnect, such that UPLOAD messages will not be sent until
     // download completion is reached again. This feature can be disabled (always
     // false) if ClientConfig::disable_upload_activation_delay is true.
     bool m_delay_uploads = true;
-
-    bool m_is_flx_sync_session = false;
 
     bool m_fix_up_object_ids = false;
 
@@ -978,10 +949,6 @@ private:
     bool m_error_message_received;       // Session specific ERROR message received
     bool m_unbound_message_received;     // UNBOUND message received
     bool m_error_to_send;
-
-    // True when there is a new FLX sync query we need to send to the server.
-    util::Optional<SubscriptionStore::PendingSubscription> m_pending_flx_sub_set;
-    int64_t m_last_sent_flx_query_version = 0;
 
     std::deque<ProtocolErrorInfo> m_pending_compensating_write_errors;
 
@@ -1100,7 +1067,6 @@ private:
     void send_mark_message();
     void send_alloc_message();
     void send_unbind_message();
-    void send_query_change_message();
     void send_json_error_message();
     void send_test_command_message();
     Status receive_ident_message(SaltedFileIdent);
@@ -1108,7 +1074,6 @@ private:
     Status receive_mark_message(request_ident_type);
     Status receive_unbound_message();
     Status receive_error_message(const ProtocolErrorInfo& info);
-    void receive_query_error_message(int error_code, std::string_view message, int64_t query_version);
     Status receive_test_command_response(request_ident_type, std::string_view body);
 
     void initiate_rebind();
@@ -1174,11 +1139,6 @@ inline ClientImpl::ServerSlot::ServerSlot(ReconnectInfo reconnect_info)
 }
 
 inline ClientImpl::ServerSlot::~ServerSlot() = default;
-
-inline SyncServerMode ClientImpl::Connection::get_sync_server_mode() const noexcept
-{
-    return m_server_endpoint.server_mode;
-}
 
 inline auto ClientImpl::Connection::get_reconnect_info() const noexcept -> ReconnectInfo
 {
@@ -1352,7 +1312,6 @@ inline ClientImpl::Session::Session(SessionWrapper& wrapper, Connection& conn, s
     , m_conn{conn}
     , m_ident{ident}
     , m_try_again_delay_info(conn.get_client().m_reconnect_backoff_info, conn.get_client().get_random())
-    , m_is_flx_sync_session(conn.is_flx_sync_connection())
     , m_fix_up_object_ids(get_client().m_fix_up_object_ids)
     , m_wrapper{wrapper}
 {

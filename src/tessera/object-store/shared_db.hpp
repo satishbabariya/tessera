@@ -50,10 +50,6 @@ struct SyncConfig;
 typedef std::shared_ptr<Realm> SharedRealm;
 typedef std::weak_ptr<Realm> WeakRealm;
 
-namespace sync {
-class SubscriptionSet;
-}
-
 namespace util {
 class Scheduler;
 }
@@ -212,11 +208,6 @@ public:
     static std::shared_ptr<AsyncOpenTask> get_synchronized_realm(Config config);
 
     std::shared_ptr<SyncSession> sync_session() const;
-
-    // Returns the latest/active subscription set for a FLX-sync enabled realm.
-    // Throws an exception for a non-FLX realm
-    sync::SubscriptionSet get_latest_subscription_set();
-    sync::SubscriptionSet get_active_subscription_set();
 #endif
 
     // Returns a frozen Realm for the given Realm. This Realm can be accessed from any thread.

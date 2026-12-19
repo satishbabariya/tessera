@@ -39,12 +39,11 @@ struct DownloadMessage {
     tessera::sync::SaltedVersion latest_server_version;
     uint64_t downloadable_bytes;
     tessera::sync::DownloadBatchState batch_state;
-    int64_t query_version;
 
     Buffer<char> uncompressed_body_buffer;
     std::vector<tessera::sync::RemoteChangeset> changesets;
 
-    static DownloadMessage parse(HeaderLineParser& msg, Logger& logger, bool is_flx_sync);
+    static DownloadMessage parse(HeaderLineParser& msg, Logger& logger);
 };
 
 struct UploadMessage {
@@ -60,11 +59,11 @@ struct UploadMessage {
 
 using Message = mpark::variant<ServerIdentMessage, DownloadMessage, UploadMessage>;
 
-Message parse_message(HeaderLineParser& msg, Logger& logger, bool is_flx_sync)
+Message parse_message(HeaderLineParser& msg, Logger& logger)
 {
     auto message_type = msg.read_next<std::string_view>();
     if (message_type == "download") {
-        return DownloadMessage::parse(msg, logger, is_flx_sync);
+        return DownloadMessage::parse(msg, logger);
     }
     else if (message_type == "upload") {
         return UploadMessage::parse(msg, logger);
@@ -85,7 +84,7 @@ ServerIdentMessage ServerIdentMessage::parse(HeaderLineParser& msg)
     return ret;
 }
 
-DownloadMessage DownloadMessage::parse(HeaderLineParser& msg, Logger& logger, bool is_flx_sync)
+DownloadMessage DownloadMessage::parse(HeaderLineParser& msg, Logger& logger)
 {
     DownloadMessage ret;
 
@@ -96,14 +95,7 @@ DownloadMessage DownloadMessage::parse(HeaderLineParser& msg, Logger& logger, bo
     ret.progress.latest_server_version.salt = msg.read_next<sync::salt_type>();
     ret.progress.upload.client_version = msg.read_next<sync::version_type>();
     ret.progress.upload.last_integrated_server_version = msg.read_next<sync::version_type>();
-    if (is_flx_sync) {
-        ret.query_version = msg.read_next<int64_t>();
-        ret.batch_state = static_cast<sync::DownloadBatchState>(msg.read_next<int>());
-    }
-    else {
-        ret.query_version = 0;
-        ret.batch_state = sync::DownloadBatchState::SteadyState;
-    }
+    ret.batch_state = sync::DownloadBatchState::SteadyState;
     ret.downloadable_bytes = msg.read_next<int64_t>();
     auto is_body_compressed = msg.read_next<bool>();
     auto uncompressed_body_size = msg.read_next<size_t>();
@@ -229,7 +221,6 @@ void print_usage(std::string_view program_name)
                  "                       state applied to.\n"
                  "  -i, --input          The file-system path a file containing UPLOAD, DOWNLOAD,\n"
                  "                       and IDENT messages to apply to the realm state\n"
-                 "  -f, --flx-sync       Flexible sync session\n"
                  "  --verbose            Print all messages including trace messages to stderr\n"
                  "  -v, --version        Show the version of the Tessera Sync release that this\n"
                  "                       command belongs to."
@@ -246,7 +237,6 @@ int main(int argc, const char** argv)
     CliArgument encryption_key_arg(arg_parser, "encryption-key", 'e');
     CliArgument input_arg(arg_parser, "input", 'i');
     CliFlag verbose_arg(arg_parser, "verbose");
-    CliFlag flx_sync_arg(arg_parser, "flx-sync", 'f');
     auto arg_results = arg_parser.parse(argc, argv);
 
     std::unique_ptr<Logger> logger =
@@ -284,7 +274,7 @@ int main(int argc, const char** argv)
     while (!msg.at_end()) {
         Message message;
         try {
-            message = parse_message(msg, *logger, bool(flx_sync_arg));
+            message = parse_message(msg, *logger);
         }
         catch (const ProtocolCodecException& e) {
             logger->error("Error parsing input message file: %1", e.what());
@@ -294,7 +284,7 @@ int main(int argc, const char** argv)
         mpark::visit(tessera::util::overload{
                          [&](const DownloadMessage& download_message) {
                              tessera::sync::VersionInfo version_info;
-                             auto transact = bool(flx_sync_arg) ? local_db->start_write() : local_db->start_read();
+                             auto transact = local_db->start_read();
                              history.integrate_server_changesets(download_message.progress,
                                                                  download_message.downloadable_bytes,
                                                                  download_message.changesets, version_info,

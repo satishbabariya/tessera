@@ -164,7 +164,6 @@ tessera/sync/server/clock.hpp
 tessera/sync/server/crypto_server.hpp
 tessera/sync/server/server.hpp
 tessera/sync/socket_provider.hpp
-tessera/sync/subscriptions.hpp
 tessera/table.hpp
 tessera/table_ref.hpp
 tessera/table_view.hpp

@@ -233,7 +233,6 @@ struct SyncTestFile : TestFile {
                  tessera::util::Optional<tessera::Schema> schema,
                  std::function<tessera::SyncSessionErrorHandler>&& error_handler);
     SyncTestFile(TestSyncManager&, tessera::bson::Bson partition, tessera::Schema schema);
-    SyncTestFile(std::shared_ptr<tessera::SyncUser> user, tessera::Schema schema, tessera::SyncConfig::FLXSyncEnabled);
 };
 
 class TestSyncManager {

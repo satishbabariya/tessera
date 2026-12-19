@@ -201,28 +201,6 @@ std::shared_ptr<SyncSession> Realm::sync_session() const
 {
     return m_coordinator ? m_coordinator->sync_session() : nullptr;
 }
-
-sync::SubscriptionSet Realm::get_latest_subscription_set()
-{
-    if (!m_config.sync_config || !m_config.sync_config->flx_sync_requested) {
-        throw IllegalOperation("Flexible sync is not enabled");
-    }
-    // If there is a subscription store, then return the active set
-    auto flx_sub_store = m_coordinator->sync_session()->get_flx_subscription_store();
-    TESSERA_ASSERT(flx_sub_store);
-    return flx_sub_store->get_latest();
-}
-
-sync::SubscriptionSet Realm::get_active_subscription_set()
-{
-    if (!m_config.sync_config || !m_config.sync_config->flx_sync_requested) {
-        throw IllegalOperation("Flexible sync is not enabled");
-    }
-    // If there is a subscription store, then return the active set
-    auto flx_sub_store = m_coordinator->sync_session()->get_flx_subscription_store();
-    TESSERA_ASSERT(flx_sub_store);
-    return flx_sub_store->get_active();
-}
 #endif
 
 void Realm::set_schema(Schema const& reference, Schema schema)
@@ -338,13 +316,9 @@ bool Realm::schema_change_needs_write_transaction(Schema& schema, std::vector<Sc
     TESSERA_COMPILER_HINT_UNREACHABLE();
 }
 
-// Schema version is not allowed to decrease for local and pbs realms.
+// Schema version is not allowed to decrease.
 void Realm::verify_schema_version_not_decreasing(uint64_t version)
 {
-#if TESSERA_ENABLE_SYNC
-    if (m_config.sync_config && m_config.sync_config->flx_sync_requested)
-        return;
-#endif
     if (version < m_schema_version && m_schema_version != ObjectStore::NotVersioned)
         throw InvalidSchemaVersionException(m_schema_version, version, false);
 }
@@ -433,9 +407,8 @@ void Realm::update_schema(Schema schema, uint64_t version, MigrationFunction mig
 {
     uint64_t validation_mode = SchemaValidationMode::Basic;
 #if TESSERA_ENABLE_SYNC
-    if (auto sync_config = m_config.sync_config) {
-        validation_mode |=
-            sync_config->flx_sync_requested ? SchemaValidationMode::SyncFLX : SchemaValidationMode::SyncPBS;
+    if (m_config.sync_config) {
+        validation_mode |= SchemaValidationMode::SyncPBS;
     }
 #endif
     if (m_config.schema_mode == SchemaMode::AdditiveExplicit) {
@@ -1161,21 +1134,6 @@ void Realm::convert(const Config& config, bool merge_into_existing)
     verify_thread();
     verify_open();
 
-#if TESSERA_ENABLE_SYNC
-    auto src_is_flx_sync = m_config.sync_config && m_config.sync_config->flx_sync_requested;
-    auto dst_is_flx_sync = config.sync_config && config.sync_config->flx_sync_requested;
-    auto dst_is_pbs_sync = config.sync_config && !config.sync_config->flx_sync_requested;
-
-    if (dst_is_flx_sync && !src_is_flx_sync) {
-        throw IllegalOperation(
-            "database cannot be converted to a flexible sync realm unless flexible sync is already enabled");
-    }
-    if (dst_is_pbs_sync && src_is_flx_sync) {
-        throw IllegalOperation(
-            "database cannot be converted from a flexible sync realm to a partition based sync realm");
-    }
-
-#endif
 
     if (merge_into_existing && util::File::exists(config.path)) {
         auto destination_realm = Realm::get_shared_realm(config);

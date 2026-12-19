@@ -34,8 +34,6 @@
 #include <tessera/sync/network/websocket_error.hpp>
 #include <tessera/sync/noinst/client_history_impl.hpp>
 #include <tessera/sync/noinst/client_reset_operation.hpp>
-#include <tessera/sync/noinst/migration_store.hpp>
-#include <tessera/sync/noinst/sync_schema_migration.hpp>
 #include <tessera/sync/protocol.hpp>
 
 using namespace tessera;
@@ -88,24 +86,6 @@ void SyncSession::become_active()
     TESSERA_ASSERT(m_state != State::Active);
     m_state = State::Active;
 
-    // First time the session becomes active, register a notification on the sentinel subscription set to restart the
-    // session and update to native FLX.
-    if (m_migration_sentinel_query_version) {
-        m_flx_subscription_store->get_by_version(*m_migration_sentinel_query_version)
-            .get_state_change_notification(sync::SubscriptionSet::State::Complete)
-            .get_async([=, weak_self = weak_from_this()](StatusWith<sync::SubscriptionSet::State> s) {
-                if (!s.is_ok()) {
-                    return;
-                }
-                TESSERA_ASSERT(s.get_value() == sync::SubscriptionSet::State::Complete);
-                if (auto strong_self = weak_self.lock()) {
-                    strong_self->m_migration_store->cancel_migration();
-                    strong_self->restart_session();
-                }
-            });
-        m_migration_sentinel_query_version.reset();
-    }
-
     // when entering from the Dying state the session will still be bound
     create_sync_session();
 
@@ -143,12 +123,12 @@ void SyncSession::become_dying(util::CheckedUniqueLock lock)
     m_state_mutex.unlock(lock);
 }
 
-void SyncSession::become_inactive(util::CheckedUniqueLock lock, Status status, bool cancel_subscription_notifications)
+void SyncSession::become_inactive(util::CheckedUniqueLock lock, Status status)
 {
     TESSERA_ASSERT(m_state != State::Inactive);
     m_state = State::Inactive;
 
-    do_become_inactive(std::move(lock), status, cancel_subscription_notifications);
+    do_become_inactive(std::move(lock), status);
 }
 
 void SyncSession::become_paused(util::CheckedUniqueLock lock)
@@ -163,7 +143,7 @@ void SyncSession::become_paused(util::CheckedUniqueLock lock)
         return;
     }
 
-    do_become_inactive(std::move(lock), Status::OK(), true);
+    do_become_inactive(std::move(lock), Status::OK());
 }
 
 void SyncSession::restart_session()
@@ -199,8 +179,7 @@ void SyncSession::do_restart_session(util::CheckedUniqueLock)
     become_active();
 }
 
-void SyncSession::do_become_inactive(util::CheckedUniqueLock lock, Status status,
-                                     bool cancel_subscription_notifications)
+void SyncSession::do_become_inactive(util::CheckedUniqueLock lock, Status status)
 {
     // Manually set the disconnected state. Sync would also do this, but
     // since the underlying SyncSession object already have been destroyed,
@@ -218,7 +197,6 @@ void SyncSession::do_become_inactive(util::CheckedUniqueLock lock, Status status
         m_sync_manager->unregister_session(m_db->get_path());
     }
 
-    auto subscription_store = m_flx_subscription_store;
     m_state_mutex.unlock(lock);
 
     // Send notifications after releasing the lock to prevent deadlocks in the callback.
@@ -228,10 +206,6 @@ void SyncSession::do_become_inactive(util::CheckedUniqueLock lock, Status status
 
     if (status.is_ok())
         status = Status(ErrorCodes::OperationAborted, "Sync session became inactive");
-
-    if (subscription_store && cancel_subscription_notifications) {
-        subscription_store->notify_all_state_change_notifications(status);
-    }
 
     // Inform any queued-up completion handlers that they were cancelled.
     for (auto& [id, callback] : waits)
@@ -372,8 +346,6 @@ SyncSession::SyncSession(Private, SyncClient& client, std::shared_ptr<DB> db, co
                          SyncManager* sync_manager)
     : m_config{config}
     , m_db{std::move(db)}
-    , m_original_sync_config{m_config.sync_config}
-    , m_migration_store{sync::MigrationStore::create(m_db)}
     , m_client(client)
     , m_sync_manager(sync_manager)
 {
@@ -381,28 +353,6 @@ SyncSession::SyncSession(Private, SyncClient& client, std::shared_ptr<DB> db, co
     // we don't want the following configs enabled during a client reset
     m_config.scheduler = nullptr;
     m_config.audit_config = nullptr;
-
-    // Adjust the sync_config if using PBS sync and already in the migrated or rollback state
-    if (m_migration_store->is_migrated() || m_migration_store->is_rollback_in_progress()) {
-        m_config.sync_config = sync::MigrationStore::convert_sync_config_to_flx(m_original_sync_config);
-    }
-
-    // If using FLX, set up m_flx_subscription_store and the history_write_validator
-    if (m_config.sync_config->flx_sync_requested) {
-        create_subscription_store();
-        std::weak_ptr<sync::SubscriptionStore> weak_sub_mgr(m_flx_subscription_store);
-        set_write_validator_factory(weak_sub_mgr);
-    }
-
-    // After a migration to FLX, if the user opens the realm with a flexible sync configuration, we need to first
-    // upload any unsynced changes before updating to native FLX.
-    // A subscription set is used as sentinel so we know when to stop uploading.
-    // Note: Currently, a sentinel subscription set is always created even if there is nothing to upload.
-    if (m_migration_store->is_migrated() && m_original_sync_config->flx_sync_requested) {
-        m_migration_store->create_sentinel_subscription_set(*m_flx_subscription_store);
-        m_migration_sentinel_query_version = m_migration_store->get_sentinel_subscription_set_version();
-        TESSERA_ASSERT(m_migration_sentinel_query_version);
-    }
 }
 
 void SyncSession::detach_from_sync_manager()
@@ -487,12 +437,9 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
         util::CheckedLockGuard config_lock(m_config_mutex);
         fresh_config = m_config;
         fresh_config.path = fresh_path;
-        // in case of migrations use the migrated config
-        auto fresh_sync_config = m_migrated_sync_config ? *m_migrated_sync_config : *m_config.sync_config;
         // deep copy the sync config so we don't modify the live session's config
-        fresh_config.sync_config = std::make_shared<SyncConfig>(fresh_sync_config);
+        fresh_config.sync_config = std::make_shared<SyncConfig>(*m_config.sync_config);
         fresh_config.sync_config->client_resync_mode = ClientResyncMode::Manual;
-        fresh_config.schema_version = m_previous_schema_version.value_or(m_config.schema_version);
     }
 
     auto fresh_sync_session = m_sync_manager->get_session(db, fresh_config);
@@ -502,72 +449,23 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
     history.set_write_validator_factory({});
 
     fresh_sync_session->assert_mutex_unlocked();
-    // The fresh realm uses flexible sync.
-    if (auto fresh_sub_store = fresh_sync_session->get_flx_subscription_store()) {
-        auto fresh_sub = fresh_sub_store->get_latest();
-        // The local realm uses flexible sync as well so copy the active subscription set to the fresh realm.
-        if (auto local_subs_store = m_flx_subscription_store) {
-            auto fresh_mut_sub = fresh_sub.make_mutable_copy();
-            fresh_mut_sub.import(local_subs_store->get_active());
-            fresh_sub = fresh_mut_sub.commit();
-        }
-
-        auto self = shared_from_this();
-        using SubscriptionState = sync::SubscriptionSet::State;
-        fresh_sub.get_state_change_notification(SubscriptionState::Complete)
-            .then([=](SubscriptionState) -> util::Future<sync::SubscriptionSet> {
-                if (error_info.server_requests_action != sync::ProtocolErrorInfo::Action::MigrateToFLX) {
-                    return fresh_sub;
-                }
-                if (!self->m_migration_store->is_migration_in_progress()) {
-                    return fresh_sub;
-                }
-
-                // fresh_sync_session is using a new realm file that doesn't have the migration_store info
-                // so the query string from the local migration store will need to be provided
-                auto query_string = self->m_migration_store->get_query_string();
-                TESSERA_ASSERT(query_string);
-                // Create subscriptions in the fresh realm based on the schema instructions received in the bootstrap
-                // message.
-                fresh_sync_session->m_migration_store->create_subscriptions(*fresh_sub_store, *query_string);
-                return fresh_sub_store->get_latest()
-                    .get_state_change_notification(SubscriptionState::Complete)
-                    .then([fresh_sub_store](SubscriptionState) {
-                        return fresh_sub_store->get_latest();
-                    });
-            })
-            .get_async([=](StatusWith<sync::SubscriptionSet>&& subs) {
-                // Keep the sync session alive while it's downloading, but then close
-                // it immediately
-                fresh_sync_session->force_close();
-                if (subs.is_ok()) {
-                    self->handle_fresh_realm_downloaded(db, Status::OK(), error_info, std::move(subs.get_value()));
-                }
-                else {
-                    self->handle_fresh_realm_downloaded(nullptr, std::move(subs.get_status()), error_info);
-                }
-            });
-    }
-    else { // pbs
-        fresh_sync_session->wait_for_download_completion([=, weak_self = weak_from_this()](Status status) {
-            // Keep the sync session alive while it's downloading, but then close
-            // it immediately
-            fresh_sync_session->force_close();
-            if (auto strong_self = weak_self.lock()) {
-                if (status.is_ok()) {
-                    strong_self->handle_fresh_realm_downloaded(db, Status::OK(), error_info);
-                }
-                else {
-                    strong_self->handle_fresh_realm_downloaded(nullptr, std::move(status), error_info);
-                }
+    fresh_sync_session->wait_for_download_completion([=, weak_self = weak_from_this()](Status status) {
+        // Keep the sync session alive while it's downloading, but then close
+        // it immediately
+        fresh_sync_session->force_close();
+        if (auto strong_self = weak_self.lock()) {
+            if (status.is_ok()) {
+                strong_self->handle_fresh_realm_downloaded(db, Status::OK(), error_info);
             }
-        });
-    }
+            else {
+                strong_self->handle_fresh_realm_downloaded(nullptr, std::move(status), error_info);
+            }
+        }
+    });
     fresh_sync_session->revive_if_needed();
 }
 
-void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info,
-                                                std::optional<sync::SubscriptionSet> new_subs)
+void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
 {
     util::CheckedUniqueLock lock(m_state_mutex);
     if (m_state != State::Active) {
@@ -576,7 +474,6 @@ void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const s
     // The download can fail for many reasons. For example:
     // - unable to write the fresh copy to the file system
     // - during download of the fresh copy, the fresh copy itself is reset
-    // - in FLX mode there was a problem fulfilling the previously active subscription
     if (!result.is_ok()) {
         if (result == ErrorCodes::OperationAborted) {
             return;
@@ -616,19 +513,7 @@ void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const s
             else
                 m_completion_callbacks.merge(std::move(callbacks));
         });
-        // Do not cancel the notifications on subscriptions.
-        bool cancel_subscription_notifications = false;
-        bool is_migration =
-            m_client_reset_error->server_requests_action == sync::ProtocolErrorInfo::Action::MigrateToFLX ||
-            m_client_reset_error->server_requests_action == sync::ProtocolErrorInfo::Action::RevertToPBS;
-        become_inactive(std::move(lock), Status::OK(), cancel_subscription_notifications); // unlocks the lock
-
-        // Once the session is inactive, update sync config and subscription store after migration.
-        if (is_migration) {
-            apply_sync_config_after_migration_or_rollback();
-            auto flx_sync_requested = config(&SyncConfig::flx_sync_requested);
-            update_subscription_store(flx_sync_requested, std::move(new_subs));
-        }
+        become_inactive(std::move(lock), Status::OK()); // unlocks the lock
     }
     revive_if_needed();
 }
@@ -712,30 +597,6 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
                         return; // do not propagate the error to the user at this point
                 }
                 break;
-            case sync::ProtocolErrorInfo::Action::MigrateToFLX:
-                // Should not receive this error if original sync config is FLX
-                TESSERA_ASSERT(!m_original_sync_config->flx_sync_requested);
-                TESSERA_ASSERT(error.migration_query_string && !error.migration_query_string->empty());
-                // Original config was PBS, migrating to FLX
-                m_migration_store->migrate_to_flx(*error.migration_query_string,
-                                                  m_original_sync_config->partition_value);
-                save_sync_config_after_migration_or_rollback();
-                download_fresh_realm(error);
-                return;
-            case sync::ProtocolErrorInfo::Action::RevertToPBS:
-                // If the client was updated to use FLX natively, but the server was rolled back to PBS,
-                // the server should be sending switch_to_flx_sync; throw exception if this error is not
-                // received.
-                if (m_original_sync_config->flx_sync_requested) {
-                    throw LogicError(ErrorCodes::InvalidServerResponse,
-                                     "Received 'RevertToPBS' from server after rollback while client is natively "
-                                     "using FLX - expected 'SwitchToPBS'");
-                }
-                // Original config was PBS, rollback the migration
-                m_migration_store->rollback_to_pbs();
-                save_sync_config_after_migration_or_rollback();
-                download_fresh_realm(error);
-                return;
             case sync::ProtocolErrorInfo::Action::RefreshUser:
                 if (auto u = user()) {
                     u->request_access_token(handle_refresh(shared_from_this(), false));
@@ -750,12 +611,6 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
                 next_state = NextStateAfterError::inactive;
                 log_out_user = true;
                 break;
-            case sync::ProtocolErrorInfo::Action::MigrateSchema:
-                util::CheckedUniqueLock lock(m_state_mutex);
-                // Should only be received for FLX sync.
-                TESSERA_ASSERT(m_original_sync_config->flx_sync_requested);
-                m_previous_schema_version = error.previous_schema_version;
-                return; // do not propagate the error to the user at this point
         }
     }
     else {
@@ -814,15 +669,7 @@ void SyncSession::cancel_pending_waits(util::CheckedUniqueLock lock, Status erro
     CompletionCallbacks callbacks;
     std::swap(callbacks, m_completion_callbacks);
 
-    // Inform any waiters on pending subscription states that they were cancelled
-    if (m_flx_subscription_store) {
-        auto subscription_store = m_flx_subscription_store;
-        m_state_mutex.unlock(lock);
-        subscription_store->notify_all_state_change_notifications(error);
-    }
-    else {
-        m_state_mutex.unlock(lock);
-    }
+    m_state_mutex.unlock(lock);
 
     // Inform any queued-up completion handlers that they were cancelled.
     for (auto& [id, callback] : callbacks)
@@ -838,9 +685,10 @@ void SyncSession::handle_progress_update(uint64_t downloaded, uint64_t downloada
 }
 
 
-static sync::Session::Config::ClientReset
-make_client_reset_config(const RealmConfig& base_config, const std::shared_ptr<SyncConfig>& sync_config,
-                         DBRef&& fresh_copy, sync::SessionErrorInfo&& error_info, bool schema_migration_detected)
+static sync::Session::Config::ClientReset make_client_reset_config(const RealmConfig& base_config,
+                                                                   const std::shared_ptr<SyncConfig>& sync_config,
+                                                                   DBRef&& fresh_copy,
+                                                                   sync::SessionErrorInfo&& error_info)
 {
     TESSERA_ASSERT(sync_config->client_resync_mode != ClientResyncMode::Manual);
 
@@ -851,12 +699,6 @@ make_client_reset_config(const RealmConfig& base_config, const std::shared_ptr<S
     // or after callback we need to make sure to initialize the local schema
     // before the client reset happens.
     if (!sync_config->notify_before_client_reset && !sync_config->notify_after_client_reset)
-        return config;
-
-    // We cannot initialize the local schema in case of a sync schema migration.
-    // Currently, a schema migration involves breaking changes so opening the realm
-    // with the new schema results in a crash.
-    if (schema_migration_detected)
         return config;
 
     RealmConfig realm_config = base_config;
@@ -915,9 +757,7 @@ void SyncSession::create_sync_session()
     session_config.ssl_verify_callback = sync_config.ssl_verify_callback;
     session_config.proxy_config = sync_config.proxy_config;
     session_config.simulate_integration_error = sync_config.simulate_integration_error;
-    session_config.flx_bootstrap_batch_size_bytes = sync_config.flx_bootstrap_batch_size_bytes;
     session_config.fresh_realm_download = client_reset::is_fresh_path(m_config.path);
-    session_config.schema_version = m_config.schema_version;
 
     if (sync_config.on_sync_client_event_hook) {
         session_config.on_sync_client_event_hook = [hook = sync_config.on_sync_client_event_hook,
@@ -953,11 +793,8 @@ void SyncSession::create_sync_session()
     if (m_client_reset_error) {
         auto client_reset_error = std::exchange(m_client_reset_error, std::nullopt);
         if (client_reset_error->server_requests_action != sync::ProtocolErrorInfo::Action::NoAction) {
-            // Use the original sync config, not the updated one from the migration store
-            session_config.client_reset_config =
-                make_client_reset_config(m_config, m_original_sync_config, std::move(m_client_reset_fresh_copy),
-                                         std::move(*client_reset_error), m_previous_schema_version.has_value());
-            session_config.schema_version = m_previous_schema_version.value_or(m_config.schema_version);
+            session_config.client_reset_config = make_client_reset_config(
+                m_config, m_config.sync_config, std::move(m_client_reset_fresh_copy), std::move(*client_reset_error));
         }
     }
 
@@ -995,7 +832,7 @@ void SyncSession::create_sync_session()
         }
     };
 
-    m_session = m_client.make_session(m_db, m_flx_subscription_store, m_migration_store, std::move(session_config));
+    m_session = m_client.make_session(m_db, std::move(session_config));
 }
 
 void SyncSession::update_connection_state(ConnectionState new_state)
@@ -1269,11 +1106,7 @@ void SyncSession::wait_for_download_completion(util::UniqueFunction<void(Status)
 uint64_t SyncSession::register_progress_notifier(std::function<ProgressNotifierCallback>&& notifier,
                                                  ProgressDirection direction, bool is_streaming)
 {
-    int64_t pending_query_version = 0;
-    if (auto sub_store = get_flx_subscription_store()) {
-        pending_query_version = sub_store->get_version_info().latest;
-    }
-    return m_progress_notifier.register_callback(std::move(notifier), direction, is_streaming, pending_query_version);
+    return m_progress_notifier.register_callback(std::move(notifier), direction, is_streaming, 0);
 }
 
 void SyncSession::unregister_progress_notifier(uint64_t token)
@@ -1308,18 +1141,6 @@ SyncSession::ConnectionState SyncSession::connection_state() const
 std::string const& SyncSession::path() const
 {
     return m_db->get_path();
-}
-
-std::shared_ptr<sync::SubscriptionStore> SyncSession::get_flx_subscription_store()
-{
-    util::CheckedLockGuard lock(m_state_mutex);
-    return m_flx_subscription_store;
-}
-
-std::shared_ptr<sync::SubscriptionStore> SyncSession::get_subscription_store_base()
-{
-    util::CheckedLockGuard lock(m_state_mutex);
-    return m_subscription_store_base;
 }
 
 sync::SaltedFileIdent SyncSession::get_file_ident() const
@@ -1367,107 +1188,6 @@ void SyncSession::update_configuration(SyncConfig new_config)
         break;
     }
     revive_if_needed();
-}
-
-void SyncSession::apply_sync_config_after_migration_or_rollback()
-{
-    // Migration state changed - Update the configuration to
-    // match the new sync mode.
-    util::CheckedLockGuard cfg_lock(m_config_mutex);
-    if (!m_migrated_sync_config)
-        return;
-
-    m_config.sync_config = m_migrated_sync_config;
-    m_migrated_sync_config.reset();
-}
-
-void SyncSession::save_sync_config_after_migration_or_rollback()
-{
-    util::CheckedLockGuard cfg_lock(m_config_mutex);
-    m_migrated_sync_config = m_migration_store->convert_sync_config(m_original_sync_config);
-}
-
-void SyncSession::update_subscription_store(bool flx_sync_requested, std::optional<sync::SubscriptionSet> new_subs)
-{
-    util::CheckedUniqueLock lock(m_state_mutex);
-
-    // The session should be closed before updating the FLX subscription store
-    TESSERA_ASSERT(!m_session);
-
-    // If the subscription store exists and switching to PBS, then clear the store
-    auto& history = static_cast<sync::ClientReplication&>(*m_db->get_replication());
-    if (!flx_sync_requested) {
-        if (m_flx_subscription_store) {
-            // Empty the subscription store and cancel any pending subscription notification
-            // waiters
-            auto subscription_store = std::move(m_flx_subscription_store);
-            lock.unlock();
-            auto tr = m_db->start_write();
-            subscription_store->reset(*tr);
-            history.set_write_validator_factory(nullptr);
-            tr->commit();
-        }
-        return;
-    }
-
-    if (m_flx_subscription_store)
-        return; // Using FLX and subscription store already exists
-
-    // Going from PBS -> FLX (or one doesn't exist yet), create a new subscription store
-    create_subscription_store();
-
-    std::weak_ptr<sync::SubscriptionStore> weak_sub_mgr(m_flx_subscription_store);
-
-    // If migrated to FLX, create subscriptions in the local realm to cover the existing data.
-    // This needs to be done before setting the write validator to avoid NoSubscriptionForWrite errors.
-    if (new_subs) {
-        auto active_mut_sub = m_flx_subscription_store->get_active().make_mutable_copy();
-        active_mut_sub.import(std::move(*new_subs));
-        active_mut_sub.set_state(sync::SubscriptionSet::State::Complete);
-        active_mut_sub.commit();
-    }
-
-    auto tr = m_db->start_write();
-    set_write_validator_factory(weak_sub_mgr);
-    tr->rollback();
-}
-
-void SyncSession::create_subscription_store()
-{
-    TESSERA_ASSERT(!m_flx_subscription_store);
-
-    // Create the main subscription store instance when this is first called - this will
-    // remain valid afterwards for the life of the SyncSession, but m_flx_subscription_store
-    // will be reset when rolling back to PBS after a client FLX migration
-    if (!m_subscription_store_base) {
-        m_subscription_store_base = sync::SubscriptionStore::create(m_db);
-    }
-
-    // m_subscription_store_base is always around for the life of SyncSession, but the
-    // m_flx_subscription_store is set when using FLX.
-    m_flx_subscription_store = m_subscription_store_base;
-}
-
-void SyncSession::set_write_validator_factory(std::weak_ptr<sync::SubscriptionStore> weak_sub_mgr)
-{
-    auto& history = static_cast<sync::ClientReplication&>(*m_db->get_replication());
-    history.set_write_validator_factory(
-        [weak_sub_mgr](Transaction& tr) -> util::UniqueFunction<sync::SyncReplication::WriteValidator> {
-            auto sub_mgr = weak_sub_mgr.lock();
-            TESSERA_ASSERT_RELEASE(sub_mgr);
-            auto latest_sub_tables = sub_mgr->get_tables_for_latest(tr);
-            return [tables = std::move(latest_sub_tables)](const Table& table) {
-                if (table.get_table_type() != Table::Type::TopLevel) {
-                    return;
-                }
-                auto object_class_name = Group::table_name_to_class_name(table.get_name());
-                if (tables.find(object_class_name) == tables.end()) {
-                    throw NoSubscriptionForWrite(
-                        util::format("Cannot write to class %1 when no flexible sync subscription has been created.",
-                                     object_class_name));
-                }
-            };
-        });
 }
 
 // Represents a reference to the SyncSession from outside of the sync subsystem.
@@ -1689,60 +1409,4 @@ util::Future<std::string> SyncSession::send_test_command(std::string body)
     }
 
     return m_session->send_test_command(std::move(body));
-}
-
-void SyncSession::migrate_schema(util::UniqueFunction<void(Status)>&& callback)
-{
-    util::CheckedUniqueLock lock(m_state_mutex);
-    // If the schema migration is already in progress, just wait to complete.
-    if (m_schema_migration_in_progress) {
-        add_completion_callback(std::move(callback), ProgressDirection::download);
-        return;
-    }
-    m_schema_migration_in_progress = true;
-
-    // Perform the migration:
-    //  1. Pause the sync session
-    //  2. Once the sync client releases the realm file:
-    //      a. Delete all tables (private and public)
-    //      b. Reset the subscription store
-    //      d. Empty the sync history and adjust cursors
-    //      e. Reset file ident (the server flags the old ident as in the case of a client reset)
-    // 3. Resume the session (the client asks for a new file ident)
-    // See `sync_schema_migration::perform_schema_migration` for more details.
-
-    CompletionCallbacks callbacks;
-    std::swap(m_completion_callbacks, callbacks);
-    auto guard = util::make_scope_exit([&]() noexcept {
-        util::CheckedUniqueLock lock(m_state_mutex);
-        if (m_completion_callbacks.empty())
-            std::swap(callbacks, m_completion_callbacks);
-        else
-            m_completion_callbacks.merge(std::move(callbacks));
-    });
-    m_state_mutex.unlock(lock);
-
-    auto future = pause_async();
-    std::move(future).get_async(
-        [callback = std::move(callback), weak_session = weak_from_this()](Status status) mutable {
-            if (!status.is_ok())
-                return callback(status);
-
-            auto session = weak_session.lock();
-            if (!session) {
-                status = Status(ErrorCodes::InvalidSession, "Sync session was destroyed during schema migration");
-                return callback(status);
-            }
-            sync_schema_migration::perform_schema_migration(*session->m_db);
-            {
-                util::CheckedUniqueLock lock(session->m_state_mutex);
-                session->m_previous_schema_version.reset();
-                session->m_schema_migration_in_progress = false;
-                session->m_subscription_store_base.reset();
-                session->m_flx_subscription_store.reset();
-            }
-            session->update_subscription_store(true, {});
-            session->wait_for_download_completion(std::move(callback));
-            session->resume();
-        });
 }

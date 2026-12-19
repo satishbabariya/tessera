@@ -163,22 +163,6 @@ SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, bson::Bson partition,
     schema_mode = SchemaMode::AdditiveExplicit;
 }
 
-SyncTestFile::SyncTestFile(std::shared_ptr<tessera::SyncUser> user, tessera::Schema _schema, SyncConfig::FLXSyncEnabled)
-{
-    TESSERA_ASSERT(user);
-    sync_config = std::make_shared<tessera::SyncConfig>(user, SyncConfig::FLXSyncEnabled{});
-    sync_config->stop_policy = SyncSessionStopPolicy::Immediately;
-    sync_config->error_handler = [](std::shared_ptr<SyncSession> session, SyncError error) {
-        util::format(std::cerr,
-                     "An unexpected sync error was caught by the default SyncTestFile handler: '%1' for '%2'",
-                     error.status, session->path());
-        abort();
-    };
-    schema_version = 0;
-    schema = _schema;
-    schema_mode = SchemaMode::AdditiveExplicit;
-}
-
 SyncTestFile::SyncTestFile(TestSyncManager& tsm, bson::Bson partition, Schema schema)
     : SyncTestFile(tsm.fake_user("test"), std::move(partition), std::move(schema))
 {

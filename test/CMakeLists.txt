@@ -214,9 +214,8 @@ if(TESSERA_ENABLE_SYNC)
         test_sync.cpp
         test_sync_auth.cpp
         test_sync_history_migration.cpp
+        test_sync_metadata_schema.cpp
         test_sync_protocol_codec.cpp
-        test_sync_subscriptions.cpp
-        test_sync_pending_bootstraps.cpp
         test_sync_error_backoff.cpp
         test_transform_collections_mixed.cpp
         test_transform.cpp
@@ -243,8 +242,7 @@ if(TESSERA_ENABLE_SYNC)
         ../certificate-authority/certs/*
         ../certificate-authority/root-ca/*.pem
         resources/*.tess
-        resources/history_migration/*.tess
-        test_flx_metadata_tables_v1.tess)
+        resources/history_migration/*.tess)
 
     if(${CMAKE_SYSTEM_NAME} STREQUAL "Windows")
         # Embed the manifest on Windows. The manifest allows very long paths (>255).

@@ -149,7 +149,7 @@ int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
 
         // Constructing the session binds it: the config carries the path, the
         // endpoint and the token, and there is no separate bind() to call.
-        sync::Session session{client, db, nullptr, nullptr, std::move(session_config)};
+        sync::Session session{client, db, std::move(session_config)};
 
         int committed = 0;
         for (int i = 0; i < opt.transactions; ++i) {

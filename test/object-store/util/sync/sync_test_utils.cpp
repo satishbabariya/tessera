@@ -172,30 +172,6 @@ std::string unquote_string(std::string_view possibly_quoted_string)
 
 #if TESSERA_ENABLE_SYNC
 
-sync::SubscriptionSet subscribe_to_all(Realm& realm)
-{
-    auto mut_subs = realm.get_latest_subscription_set().make_mutable_copy();
-    auto& group = realm.read_group();
-    for (auto key : group.get_table_keys()) {
-        if (group.table_is_public(key)) {
-            auto table = group.get_table(key);
-            if (table->get_table_type() == Table::Type::TopLevel) {
-                mut_subs.insert_or_assign(table->where());
-            }
-        }
-    }
-    return std::move(mut_subs).commit();
-}
-
-void subscribe_to_all_and_bootstrap(Realm& realm)
-{
-    auto subs = subscribe_to_all(realm);
-    subs.get_state_change_notification(sync::SubscriptionSet::State::Complete).get();
-    wait_for_download(realm);
-}
-
-
-
 void wait_for_advance(Realm& realm)
 {
     struct Context : BindingContext {
@@ -369,7 +345,7 @@ struct FakeLocalClientReset : public TestClientReset {
                                            {ErrorCodes::SyncClientResetRequired, "Bad client file ident"}};
 
             using _impl::client_reset::perform_client_reset_diff;
-            perform_client_reset_diff(*local_db, reset_config, *logger, nullptr);
+            perform_client_reset_diff(*local_db, reset_config, *logger);
 
             remote_realm->close();
             if (m_on_post_reset) {

@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Removed
+
+* **Flexible sync (FLX) is gone.** It was the client half of a protocol only
+  MongoDB Atlas spoke; Tessera's server never implemented it, so none of it
+  could run. Removed: `tessera/sync/subscriptions.hpp` (`SubscriptionStore`,
+  `SubscriptionSet`), the PBS-to-FLX migration store, the pending bootstrap
+  store, server-driven schema migration, `SyncConfig::FLXSyncEnabled` and the
+  `flx_sync_requested`, `flx_bootstrap_batch_size_bytes`,
+  `subscription_initializer` and `rerun_init_subscription_on_open` fields,
+  `Realm::get_latest_subscription_set` and `get_active_subscription_set`, the
+  `MigrateToFLX`, `RevertToPBS` and `MigrateSchema` server actions, and the
+  `io.tessera.query-sync#` WebSocket subprotocol with its QUERY and QUERY_ERROR
+  messages.
+
+  This breaks source compatibility. `sync::Session` is now
+  `Session(Client&, DBRef, Config&&)`, without the two store pointers every
+  caller passed as `nullptr`. The installed package is 200 headers and
+  `tools/api-entry-points.txt` declares 35.
+
+  Asymmetric tables were accepted only under FLX schema validation, so a
+  synchronized realm can no longer declare one.
+
+  Protocol error codes and the protocol version number are untouched: settling
+  those is a protocol decision, and is the next piece of work. See
+  `docs/findings/1-flx-removed.md` for everything deliberately left, and why.
+
+### Fixed
+
+* The Linux CI jobs run on `ubuntu-24.04` rather than `ubuntu-latest`.
+  GitHub moved `ubuntu-latest` to 26.04, which carries no clang-18, so the
+  required `ubuntu-latest clang Debug` check failed at configure on every pull
+  request. The job names still say `ubuntu-latest`, because the required checks
+  are matched by name; the nightly sanitizer and fuzzer jobs are pinned too.
+
+* Three tests of the sync metadata schema versions table lived in the
+  subscription store's test file, though the table is used by every client
+  reset. They are in `test/test_sync_metadata_schema.cpp` now, rather than
+  deleted with the file they were in.
+
 ## 0.5.0 (2026-09-04)
 
 ### What 0.5.0 changes for you
