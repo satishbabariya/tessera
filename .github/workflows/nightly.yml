@@ -108,22 +108,54 @@ jobs:
 
   # Tier 2: Windows is supported but does not gate merges. Deleting working
   # platform support and re-adding it later costs far more than keeping it
-  # compiling.
+  # compiling. Until 0.7 this job only built the library, so nothing said
+  # whether it worked there; it now builds and runs the three test suites.
   windows:
     runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { submodules: recursive }
       # Windows runners ship neither zlib nor OpenSSL, and both are needed for
       # sync. vcpkg is preinstalled on these images.
       - name: Install dependencies
+        timeout-minutes: 30
         run: vcpkg install zlib:x64-windows openssl:x64-windows
       - name: Configure
+        timeout-minutes: 10
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Debug -DTESSERA_NO_TESTS=ON `
-                -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
                 -DVCPKG_TARGET_TRIPLET=x64-windows
-      - run: cmake --build build --config Debug --parallel
+      - name: Build
+        timeout-minutes: 60
+        run: cmake --build build --config Debug --parallel
+      # Each suite gets its own fresh temporary directory, as on the other
+      # platforms. Windows reads TMP and TEMP rather than TMPDIR.
+      - name: CoreTests
+        timeout-minutes: 30
+        run: |
+          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-tests)"
+        env:
+          UNITTEST_THREADS: 2
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+      - name: SyncTests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
+        env:
+          UNITTEST_THREADS: 2
 
   # tools/verify/clean-clone-test.sh was written after the first genuine clean
   # clone failed to configure -- a submodule the README did not mention. It was
