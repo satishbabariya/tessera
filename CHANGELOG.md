@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.6.0 (2026-12-19)
+
+### What 0.6.0 changes for you
+
+**Sync is now Tessera's own protocol, version 1, and it does not talk to
+0.5.0.** The handshake carries the access token as `?access_token=` where
+0.5.0 sent `?baas_at=`, so a 0.6.0 client and a 0.5.0 server (or the reverse)
+refuse each other. Upgrade the server and its clients together. Data does not
+change: the file format and the history format are what they were.
+`docs/protocol.md` now describes what is actually on the wire.
+
+**The object store has a user you can use.** `TokenUser` takes a user id and
+an access token from your own login, and refreshes the token through a
+function you give it. Before this, object-store sync meant writing your own
+`SyncUser` against an interface written for Atlas. README's "Connecting a
+client" shows the whole setup.
+
+**A token that expires while connected no longer stops sync for good.** The
+client reconnects with a fresh token instead of failing the session.
+
+**Flexible sync is gone,** with everything that existed only for it:
+subscriptions, its config fields, its server actions, its error codes and its
+WebSocket dialect. None of it could run against a Tessera server. Code that
+named any of it stops compiling, and the entries below say what went.
+
+### What 0.6.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64) and Linux x86-64 (gcc-13 and
+  clang-18), in Debug and Release. Windows, Linux on ARM, iOS, Android and WASM
+  are not verified.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors, and this release uses that.
+- 201 headers install and all of them are reachable from the 36 declared entry
+  points, which is a statement about reachability, not about stability.
+- Protocol version 1 is the first version, not a frozen one. The next version
+  will be negotiated, but there is no promise yet about how long version 1 will
+  be accepted.
+
 ### Added
 
 * **`TokenUser`** (`tessera/object-store/sync/token_user.hpp`), the first
@@ -63,14 +101,13 @@
 
   This breaks source compatibility. `sync::Session` is now
   `Session(Client&, DBRef, Config&&)`, without the two store pointers every
-  caller passed as `nullptr`. The installed package is 200 headers and
-  `tools/api-entry-points.txt` declares 35.
+  caller passed as `nullptr`. One installed header went with it.
 
   Asymmetric tables were accepted only under FLX schema validation, so a
   synchronized realm can no longer declare one.
 
-  Protocol error codes are untouched (see "Changed" for the version). See
-  `docs/findings/1-flx-removed.md` for everything deliberately left, and why.
+  See `docs/findings/1-flx-removed.md` for what was deliberately left, and
+  why.
 
 ### Fixed
 
@@ -85,12 +122,6 @@
   required `ubuntu-latest clang Debug` check failed at configure on every pull
   request. The job names still say `ubuntu-latest`, because the required checks
   are matched by name; the nightly sanitizer and fuzzer jobs are pinned too.
-
-* Three tests of the sync metadata schema versions table lived in the
-  subscription store's test file. They are in
-  `test/test_sync_metadata_schema.cpp` now, rather than deleted with the file
-  they were in. (An earlier version of this entry said client resets use that
-  table. They do not; with FLX gone, nothing does.)
 
 ## 0.5.0 (2026-09-04)
 
