@@ -1798,7 +1798,7 @@ void Session::send_bind_message()
     // BIND carries no token. Upstream emptied this field deliberately in
     // realm-core #5151 (af504f10d, January 2022, "Discard token from bind and
     // refresh messages"), moving authentication to the transport: the client
-    // sends its credential as ?baas_at= on the WebSocket handshake URL, which
+    // sends its credential as ?access_token= on the WebSocket handshake URL, which
     // get_http_request_path() builds.
     //
     // #23 briefly sent the connection's token here as well, on the belief that

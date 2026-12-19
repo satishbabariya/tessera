@@ -1,5 +1,50 @@
-Network protocol (version 1)
-=============================
+Tessera sync protocol (version 1)
+=================================
+
+This is the wire protocol spoken between the Tessera sync client
+(`tessera/sync/client.hpp`) and the Tessera sync server
+(`tessera-sync-server`). It covers partition-based ("full") sync only: Tessera
+does not carry flexible sync, and nothing in this document describes it.
+
+Version 1 is Tessera's first protocol version. Tessera restarted the numbering
+because no peer from before the fork can connect anyway (see
+[Protocol version](#protocol-version) below). In upstream realm-sync's terms,
+version 1 is realm-sync's version 14 with everything that only flexible sync
+used taken out. The version history in `src/tessera/sync/protocol.hpp` lists
+what that means change by change, and `docs/findings/1-protocol-v1.md` records
+how this document was reconciled with the code.
+
+The codec that implements this document is `src/tessera/sync/noinst/protocol_codec.{hpp,cpp}`.
+Where the two disagree, the codec is what peers actually speak, and the
+disagreement is a bug in this document.
+
+
+Message framing
+---------------
+
+Every message is carried in one binary WebSocket message. A message is a head
+of ASCII tokens separated by single spaces, ending with a newline (`\n`),
+followed by a body of zero or more bytes. The first token names the message.
+Integers in the head are written in decimal. A body's size is always given in
+the head, so the body can hold arbitrary bytes. A peer must reject a message
+with bytes left over after its declared body.
+
+
+Protocol version
+----------------
+
+The client lists the protocol versions it supports in the
+`Sec-WebSocket-Protocol` header of its WebSocket handshake, as tokens of the
+form `io.tessera.sync#<version>` or `io.tessera.sync#<from>-<to>`. The server
+picks the newest version both sides support and names it in its handshake
+response as `io.tessera.sync#<version>`. If there is none, or the client named
+no version, the server refuses the handshake with `400 Bad Request`.
+
+Version 1 is currently the only version, so both peers send and accept
+`io.tessera.sync#1`. Tokens with any other prefix are ignored. Upstream's
+`com.mongodb.realm-sync#` prefix is not recognised, which is deliberate: a
+realm-sync peer cannot speak this protocol, and a mismatch should fail at the
+handshake rather than in the middle of a session.
 
 
 Example
@@ -44,12 +89,11 @@ Client --> server
 
 ### HTTP REQUEST
 
-    GET /realm-sync/<url encoded realm path> HTTP/1.1
-    Authorization: Realm-Access-Token version=1 token="<realm access token>"
+    GET <service path>?access_token=<access token> HTTP/1.1
     Connection: Upgrade
     Host: <host name>
     Sec-WebSocket-Key: <websocket key>
-    Sec-WebSocket-Protocol: com.mongodb.realm-sync#<protocol version>
+    Sec-WebSocket-Protocol: io.tessera.sync#<protocol version>
     Sec-WebSocket-Version: 13
     Upgrade: websocket
 
@@ -62,34 +106,32 @@ to have additional headers.
 
 The HTTP request must also be a valid WebSocket client handshake.
 
-The rules for the value of `Sec-WebSocket-Protocol` are more complex than shown.
-The value is generally a comma separated list of tokens (see HTTP
-specification). The client specifies a range of supported protocol versions by
-adding `com.mongodb.realm-sync#<from>-<to>` to that list, or just
-`com.mongodb.realm-sync#<from>` if `<from>` and `<to>` are equal. Clients are
-allowed to add multiple overlapping or nonoverlapping ranges.
+The value of `Sec-WebSocket-Protocol` is a comma separated list of tokens, as
+described under [Protocol version](#protocol-version). A client may list
+several versions or ranges, and they may overlap.
 
-If at least one of the protocol versions requested by the client, is also
-supported by the server, the server will choose one of those versions to be used
-for the duration of the connection, and add `Sec-WebSocket-Protocol:
-com.mongodb.realm-sync#<protocol version>` to the HTTP response, where
-`<protocol version>` is the protocol version chosen by the server.
+Param: `<service path>` is the path the server serves sync on. The Tessera
+server accepts `/tessera-sync`, optionally followed by a query string or by
+`/` and a percent-encoded path. The client takes it from the sync server URL it
+was given (`Client::Config::service_identifier`).
 
-Note: Starting with the update to protocol version 8, the format of the
-`Sec-Websocket-Protocol` has been updated to use `#` instead of `/` to separate
-the protcol class name from the protocol version number.
-
-Param: `<url encoded realm path>` is the url percent encoded Realm
-       path.
+Param: `<access token>` is the user's access token. This is where a
+connection is authenticated: the server verifies the token before it accepts
+the WebSocket handshake, and refuses the handshake with `401 Unauthorized` if
+the token is missing, cannot be verified or has expired. A server that was
+given no public key verifies nothing and accepts any token, including an empty
+one. The token's format is the one `src/tessera/sync/server/access_token.cpp`
+parses: either a JWT, or a Base64 JSON document and a Base64 signature joined
+by `:`. If `<service path>` already has a query string, the client appends
+`&access_token=` instead. (Upstream called this parameter `baas_at`.)
 
 Param: `<host name>` is the host name of the server.
 
 Param: `<websocket key>` is a WebSocket Key as described in RFC 6455.
 
-Param: `<realm access token>` is a signed user token as described in
-the BIND message.
-
-Param: `<realm path>` is the server path as described in docs/server_path.md
+When the server refuses the handshake, the client sees an HTTP error status or,
+once the WebSocket is open, a WebSocket close code. Either way it is reported
+to the application as a connection error.
 
 
 ### BIND
@@ -126,13 +168,12 @@ Param: (`<server path size>`, `<server path>`) is a string specifying the
 virtual path by which the server identifies the Realm. The syntax of the
 server path is described in docs/server_path.md
 
-Param: (`<signed user token size>`, `<signed user token>`) is a string that
-consists of two concatenated base64 strings, separated by `:`. The first part is
-a Base64-encoded JSON document describing the identity and rights of the user
-(the user token). The second part is a Base64-encoded binary cryptographic
-signature, verifying that the JSON part was issued by a trusted party. The full
-token is generally obtained through a third-party (an admin server or other
-holder of the private key).
+Param: (`<signed user token size>`, `<signed user token>`) is always empty
+(size `0`) in version 1. The connection was already authenticated at the
+handshake, by the token in the request URL, and the server authorises each
+BIND against that token and `<server path>`. The field is kept so that the
+message keeps its shape. (Upstream sent a token here too until realm-core
+#5151; see `docs/findings/0b-auth-belongs-at-the-handshake.md`.)
 
 Param: `<is subserver>` is an indication of whether the client acts as a
 subserver in a star topology cluster. If the client acts as a subserver with
@@ -142,9 +183,10 @@ purposes. The server might place restrictions on which clients are allowed to
 declare themselves as subservers. From the point of view of this protocol
 specification, a client is allowed to behave as a subserver even though it does
 not declare itself as a subserver. That includes the use of delegated client
-file identifier allocation (see [ALLOC](#alloc) message). On the other hand,
-a particular implementation of the server might choose to grant more rights
-to subservers than to regular clients. The client is required to be consistent
+file identifier allocation. On the other hand, a particular implementation of
+the server might choose to grant more rights to subservers than to regular
+clients. (Delegated allocation used a pair of ALLOC messages that version 1
+does not have.) The client is required to be consistent
 in its specification of `<is subserver>`. That is, it is a violation of the
 protocol if a client passes `1` in place of `<is subserver>` for a particular
 client-side file at one time, and `0` at another time.
@@ -155,25 +197,14 @@ connection. However, a session identifier used in session A may be reused for a
 new session associated with the same network connection after the client
 receives an [UNBOUND](#unbound) message for A.
 
-The JSON document encoded in `<signed user token>` must be a JSON object
-containing at least the following key/value pairs:
-
-- `app_id`: A string indicating the ID of the app that "owns" this Realm file,
-  e.g. `io.realm.Example`. The app ID must contain at least one period, where
-  the part before the period is considered the "vendor" (`io.realm` in this
-  example).
-- `access`: An array of strings indicating the access rights of the user.
-  Example: `["download", "upload"]`.
-- `expires`: (optional) An integer representing the number of seconds since Jan
-  1 00:00:00 UTC 1970 (UNIX epoch) according to the Gregorian calendar, and
-  while not taking leap seconds into account. This agrees with the definition of
-  UNIX time. For example, 1483257600 means Jan 1 00:00:00 PST 2017.
-- `path`: (optional) A string specifying which Realm path this access token
-  applies to.
-
-FIXME: If `path` is not specified in the access token, the token allows some
-level of access to all Realms on the server, but do the permissions specified in
-`access` still apply, or will they be completely ignored in that case?
+The server authorises each BIND against the token the connection was
+authenticated with. If that token has expired since the handshake, the session
+ends with error 202 (access token expired). If the token does not grant
+`download` access to `<server path>` (its `access` and `path` claims), the
+session ends with error 206 (permission denied). Upload access is checked the
+same way when an [UPLOAD](#upload) arrives, and an UPLOAD the token does not
+allow also ends the session with error 206. A server with no public key
+authorises every BIND and UPLOAD.
 
 
 ### IDENT
@@ -377,51 +408,13 @@ is allowed to trust its own real-time clock as a source of this information,
 even if that clock is badly synchronized. FIXME: This needs to be made more
 precise, especially with respect to the *temporal consistency fix*.
 
-Param: `<origin file ident>` must either be zero, to indicate a changeset of
-local origin, or one of the file identifiers allocated for subordinate clients
-via an ALLOC message. A changeset of local origin means, a changeset introduced
-by the connected client, and not one that was produced due to integration of a
-changeset received from a subordinate client.
+Param: `<origin file ident>` must be zero, to indicate a changeset of local
+origin, that is, one introduced by the connected client. Upstream also allowed
+file identifiers allocated for subordinate clients; version 1 has no way to
+allocate those (see [BIND](#bind)), so in practice the value is zero.
 
 The client is not allowed to send UPLOAD messages before it has sent an
 [IDENT](#ident) message for that session.
-
-
-### TRANSACT
-
-    head  =  'transact'  <session ident>  <client version>  <server version>  <changeset size>
-    body  =  <changeset>
-
-To perform a serialized transaction, the client must first produce a changeset
-using a local transaction but without committing that transaction (the server
-makes the final judgement on whenther it can be applied). The client then sends
-that changeset to the server in a TRANSACT request message.
-
-Param: `<client version>` is the client-side synchronization version on which
-the specified changeset is based.
-
-Param: `<server version>` is the last server-side synchronization version that
-was integrated by the client at `<client version>`.
-
-All uploaded changesets that precede `<client version>` (produced a version less
-than, or equal to `<client version>`) must be uploaded (via [UPLOAD](#upload)
-messages) prior to sending a particular TRANSACT request message. Likewise, all
-uploaded changesets that succeed `<client version>` (produced a version greater
-than `<client version>`) must be uploaded after sending that TRANSACT message.
-
-After sending a TRANSACT request message for a particular session, the client
-must be prepared to receive a [TRANSACT](#transact-1) response message from the
-server for that session.
-
-It is a violation of the protocol if the client sends a second TRANSACT request
-message for a session before receiving the response to the first request. On the
-other hand, two requests made on belaf of two different sessions can overlap.
-
-It is a violation of the protocol if the client sends a TRANSACT request message
-for a session before it has sent the [IDENT](#ident) message for that session, or
-after it has sent the [UNBIND](#unbind) message for that session. Also, the client
-is required to act as if it never sends a TRANSACT request message for a session
-after receiving a session specific [ERROR](#error) message for that session.
 
 
 ### MARK
@@ -446,106 +439,9 @@ The client is not allowed to send MARK messages before it has sent an
 [IDENT](#ident) message for that session.
 
 
-### ALLOC
-
-    head  =  'alloc'  <session ident>
-
-The client sends an ALLOC message when it wants to allocate a new file
-identifier on behalf of a subordinate client. In particular, a 2nd tier node in
-a star topology server cluster, which acts as a client of the root node, will
-send an ALLOC message to the root node when it needs to allocate a file
-identifier for a connected client.
-
-The server will eventually send back an [ALLOC](#alloc-1) response message
-containing the allocated file identifier.
-
-The client is not allowed to send additional ALLOC messages while waiting for an
-ALLOC response message. This is to avoid excessive loss of identifier space on
-abrupt disconnections.
-
-All ALLOC messages must be sent after the [IDENT](#ident) message has been sent.
-
-
-### STATE_REQUEST
-
-    head  =  'state_request'  <session ident>  <partial transfer server version>
-              <partial transfer server version salt>  <offset>  <need recent>
-              <min file format version>  <max file format version>
-              <min history schema version>  <max history schema version>
-
-A STATE_REQUEST message is a request for the server to send one or more
-[STATE](#state) messages containing the state of a Realm. The STATE_REQUEST message
-is sent after a [BIND](#bind) message in which server path is specified. After
-sending a STATE_REQUEST, the client will await [STATE](#state) messages.
-STATE_REQUESTs are used to perform "async open".
-
-Param: `<session ident>` is the session identifier. STATE_REQUEST messages
-belong to a session. After receipt of the [STATE](#state) message, the session
-can be used for sync.
-
-When the client requests a resumption of a previous download, the server will
-resume the download if possible. The server can choose to resume download or to
-initiate a new download.
-
-The partly downloaded state Realm is specified by `<partial transfer server
-version>` and `<partial transfer server version salt>`.  The position from which
-download should be resumed is specified in `<file offset>`.
-
-Param: (`<partial transfer server version>`, `<partial transfer server version
-salt>`) specifies the salted server version of a previously partly downloaded
-state Realm.  This field is used for resumption of state download. The fields
-are zero if there were no previously interrupted partial download.
-
-Param: `<offset>` is used to resume download of an interrupted session.
-<offset> must be either 0 for a request for a complete state Realm or a value
-received as end_offset by a previous [STATE](#state) message before interruption.
-
-Param: `<need recent>` is used to tell the server that the requested state Realm
-must be created by the server after the last backup recovery.
-
-Param: `<min file format version>` and `<max file format version>` specify the
-range of file format versions understood by the client. If the server cannot
-produce a Realm file whose file format version is in this range, it must revert
-to behaving as if the latest available state is the initial empty state, and
-then let the client proceed with incremental synchronization from there. It is a
-violation of the protocol if either of these values are negative or greateer
-than 2^32-1. If `<max file format version>` is less than `<min file format
-version>`, the server must behave as if `<max file format version>` had the same
-value as `<min file format version>`.
-
-Param: `<min history schema version>` and `<max history schema version>` specify
-the range of history schema versions understood by the client. If the server
-cannot produce a Realm file whose history schema version is in this range, it
-must revert to behaving as if the latest available state is the initial empty
-state, and then let the client proceed with incremental synchronization from
-there. It is a violation of the protocol if either of these values are negative
-or greateer than 2^32-1. If `<max history schema version>` is less than `<min
-history schema version>`, the server must behave as if `<max history schema
-version>` had the same value as `<min history schema version>`.
-
-
-### CLIENT_VERSION_REQUEST
-
-    head  =  'client_version_request'  <session_ident>
-             <client file ident>  <client file ident salt>
-
-A CLIENT_VERSION_REQUEST is sent by a session at any time between [BIND](#bind)
-and [UNBIND](#unbind).
-The message is a request for a client version whose value is sent in the
-[CLIENT_VERSION](#clientversion) message. The requested client version is
-the client version of the latest integrated changeset originating from the
-client with the supplied client file ident and salt. If the server does not
-recognize the client file ident or salt, the returned client version is 0.
-
-The request is general and the server does not care how the result is used.
-Typically, this message is used in a client reset. The resetting client needs
-to know how many of its own changesets that are already known by the server.
-Later changesets, still kept by the client, will then be used to recover
-local changes in the client reset.
-
 ### PING
 
-    head  =  <timestamp>  <rtt>
+    head  =  'ping'  <timestamp>  <rtt>
     body  =  none
 
 The client must send PING messages to the server at a regular interval. The
@@ -578,17 +474,21 @@ must be a nonnegative integer strictly less than 2^63.
 
 ### JSON_ERROR
 
-    head  =  'json_error' <error_code> <message size> <session ident>
+    head  =  'json_error'  <error code>  <message size>  <session ident>
     body  =  <message>
 
-Introduced in protocol version 7.
-When the client encounters an error that appears to be caused by the connected server,
-it will send an [JSON_ERROR](#json_error)  message to the server.
+When the client fails to integrate changesets it downloaded in a session, it
+sends a JSON_ERROR message for that session. After that it sends no further
+UPLOAD or MARK messages in the session; the session stays bound until it is
+unbound in the usual way. The client only sends JSON_ERROR after it has sent
+[IDENT](#ident).
 
-The body of the message will be in JSON format with the following keys currently supported:
-    - `message` is a detailed description of the error.
-The connection to the server is closed immediately after the [JSON_ERROR](#json_error) message is sent.
+Param: `<error code>` is one of the [error codes](#error-codes).
 
+Param: `<session ident>` is the session the error concerns.
+
+The body is a JSON object. The client always sets `message`, a human readable
+description of the error. The server logs the message; it does not reply.
 
 
 Server --> client
@@ -599,13 +499,16 @@ Server --> client
     HTTP/1.1 101 Switching Protocols
     Connection: Upgrade
     Sec-WebSocket-Accept: <websocket accept>
-    Sec-WebSocket-Protocol: com.mongodb.realm-sync#<protocol version>
+    Sec-WebSocket-Protocol: io.tessera.sync#<protocol version>
     Upgrade: websocket
 
 HTTP RESPONSE is sent in response to a [HTTP REQUEST](#http-request) received from the client.
 
 The server sends a 101 switching protocols HTTP response back to the client if
-the server accepts the request to start a Realm Sync connection with the client.
+the server accepts the request to start a sync connection with the client.
+
+Param: `<protocol version>` is the version the server chose; see
+[Protocol version](#protocol-version).
 
 Param: `<websocket accept>` is a WebSocket Accept as described in RFC 6455.
 
@@ -630,22 +533,6 @@ nonzero positive integer strictly less than 2^63. The client must store this
 salt persistently along with the associated client file identifier (`<client
 file ident>`) and present it to the server when initiating future
 synchronization sessions (see the client -> server [IDENT](#ident) message).
-
-
-### ALLOC
-
-    head  =  'alloc'  <session ident>  <client file ident>
-    body  =  none
-
-The server sends an ALLOC message to the client in response to an [ALLOC](#alloc)
-message sent by the client to the server.
-
-Param: `<client file ident>` is a server assigned file identifier. This
-identifier is allocated from the same pool of identifiers as the one sent by the
-server in an [IDENT](#ident-1) message, so also in this case, it is a nonzero
-positive integer strictly less than 2^63, and it is unique with respect to all
-other file identifiers generated by the server on behalf of a particular server-side
-file.
 
 
 ### DOWNLOAD
@@ -762,9 +649,7 @@ years).
 Param: `<origin file ident>` is the identifier of the file in the context of
 which the original (untransformed) changeset was produced. This will never be
 the file identifier of the connected client (i.e., it will never be `<client
-file ident>` as sent by the connected client in the [IDENT](#ident) message),
-nor will it ever be any of the file identifiers allocated by the connected
-client on behalf of its subordinate clients via [ALLOC](#alloc) messages.
+file ident>` as sent by the connected client in the [IDENT](#ident) message).
 The value is always a nonzero positive integer strictly less than 2^63.
 
 Param: `<original changeset size>` is the changeset size prior to log
@@ -773,71 +658,6 @@ on which other changesets were included in the same DOWNLOAD message, download
 progress is tracked using sizes prior to log compaction, which means that
 clients must use this number to calculate progress, even though the actual
 changeset is smaller.
-
-
-### TRANSACT
-
-    head  =  'transact'  <session ident>  <status>  <server version>  <server version salt>
-             <origin timestamp>  <origin file ident>  <substitutions size>
-    body  =  <substitutions>
-
-The server sends a TRANSACT response message to the client to inform it about
-the outcome of an attempt to perform a serialized transaction.
-
-For a particular session, the server is required to send precisely one TRANSACT
-response message for each [TRANSACT](#transact) request message that it receives.
-
-Param: `<status>` indicates the final status of the attempt at performing the
-serialized transaction. A value of 1 means that the transaction was accepted and
-successful. A value of 2 means that it was rejected because the servers history
-contained causally unrelated changes. The client should try again later. A value
-of 3 means that the server did not support serialized transactions at all, or on
-the targeted Realm in particular. No other values are allowed.
-
-Param: `<server version>` is the synchronization version produced by the
-application of the changeset that was provided by the client in the
-[TRANSACT](#transact) request message, or zero if `<status>` is different from 1.
-
-Param: `<server version salt>` is the server-assigned salt associated with
-`<server version>`.
-
-Param: `<origin timestamp` is the timestamp that the server assigned to the
-changeset of the serialized transaction as it was applied.
-
-Param: `<origin file ident>` is the file identifier representing the server's
-Realm file.
-
-Param: `<substitutions size>` is the size in bytes of the body of the TRANSACT
-response message.
-
-The body of a TRANSACT response message contains a number of object identifier
-substitutions. There will be one substitution for every object creation in the
-changeset that was provided by the client in the [TRANSACT](#transact) request
-message. This set of substitutions is encoded as follows:
-
-    <substitutions>          =  [<class entry>...]
-    <class entry>            =  <class name reference>  <num substitutions>  <substitution>...
-    <class name reference>   =  <integer>
-    <num substitutions>      =  <integer>
-    <substitution>           =  <old object identifier>  <new object identifier>
-    <old object identifier>  =  <object identifier>
-    <new object identifier>  =  <object identifier>
-    <object identifier>      =  <high order bits>  <low order bits>
-    <high order bits>        =  <integer>
-    <low order bits>         =  <integer>
-
-Here, `<class name reference>` is a reference to the string in the client
-provided changeset that is the name of a particular class (table).
-
-And, `<num substitutions>` is the number of substitutions that follow, and are
-part of the same surrounding `<class entry>`.
-
-And, `<integer>` is a 64-bit integer encoded in the same way as integers are
-encoded in changesets.
-
-Note that in the grammer above, `X...` means a sequence of one or more `X`es,
-`[X]` means optionally `X`, and in `<x> <y>` there are no bytes separating `<x>`
-and `<y>`.
 
 
 ### MARK
@@ -862,81 +682,6 @@ and it has not already sent a session specific [ERROR](#error) message for that
 session, it responds by sending an UNBOUND message. After the server has sent the
 UNBOUND message, and before the session is revived (if ever), the server promises
 to not send any further messages addressed to this session.
-
-
-### STATE
-
-    head = 'state' <session ident> <server version> <server version salt>
-            <begin offset> <end offset> <max offset> <body size>
-
-    body = [ <segment> ... ]
-
-    <segment> = <segment size> <segment data>
-
-    <segment data> = <zlib deflated part of a Realm consting of at most 64 4k blocks>
-
-The server downloads the state of a Realm to the client by sending one or more
-STATE messages in response to a [STATE_REQUEST](#staterequest) message from the
-client.
-
-Param: `<session ident>` is the session identifier. STATE messages belong to a
-session. After completion of STATE messages, the session can be used for regular
-synchronization.
-
-Param: (`<server version>`, `<server version salt>`) is the salted server
-version of the Realm whose state is downloaded in the STATE message.
-
-Param: `<begin offset>`, `<end offset>` and `<max offset>` are used for
-progress. They are logical progress numbers whose exact meaning is decided by
-the server. `<begin offset>` represents the range of the data contained in the
-body. `<max offset>` is the highest possible value of `<end offset>`. `<end
-offset>` is equal to `<max offset>` in the last STATE message for a Realm. The
-three offsets have the interpretation as a number of bytes and can be used for
-byte based progress by the client.
-
-Param: `<file size>` is the total size of the downloaded state file. The file
-size can be used for progress notifications by the client.
-
-Param: `<file offset>` is the offset in the state file corresponding to the
-beginning of the data in this STATE message. The file offset can be used for
-both resumption of state download and to deliver progress notifications.
-
-Param: `<body size>` is the size of the body.
-
-The body consists of one or more segments. A segment consists of a 4-byte header
-plus segment data. The 4 byte header specifies the size of the segment as an
-unsigned 32 bit integer in network byte order. See `noinst/compression.hpp` for
-a more detailed description of the compressed blocks.
-
-Segment data is a zlib deflated part of a Realm. The part of the Realm consists
-of between 1 and 64 4k blocks. Segments will generally contain 64 blocks, except
-for the last segment in the last STATE message which can be shorter.
-
-The client can build up the entire Realm by concatenating the segments. The
-client can also choose to encrypt the segments before persisting them. The block
-structure is compatible with the encryption structure of a Realm; a segment
-corresponds to a single block of encrypted metadata.
-
-The server will attempt to resume state download if possible. This is specified
-by using the same server version, salt, and offset as the client sent in the
-state request message. The server can always initiate a new state download
-by using a new server version and an offset of 0.
-
-
-### CLIENT_VERSION
-
-    head = 'client_version' <client version>
-
-The CLIENT_VERSION message returns a client version in response to the
-[CLIENT_VERSION_REQUEST](#clientversionrequest) message. See the description
-of the [CLIENT_VERSION_REQUEST](#clientversionrequest) message for the definition
-of the client version.
-
-The CLIENT_VERSION is sent as soon as possible after
-receiving the [CLIENT_VERSION_REQUEST](#clientversionrequest) message. If more
-than one [CLIENT_VERSION_REQUEST](#clientversionrequest) message arrives before
-sending the CLIENT_VERSION response, the parameters from the latest request will
-be used.
 
 
 ### ERROR
@@ -990,34 +735,45 @@ session.
 
 ### JSON_ERROR
 
-    head  =  'json_error' <error_code> <message size> <session ident>
+    head  =  'json_error'  <error code>  <message size>  <session ident>
     body  =  <message>
 
-Introduced in protocol version 4.
-When the server encounters an error that appears to be caused by the connected client,
-it will send an [JSON_ERROR](#json_error)  message to that client. Note that this error
-is different from a typical error in that the body of the error will be in JSON.
+A JSON_ERROR message carries the same information as an [ERROR](#error)
+message, plus instructions for the client, in a JSON body. `<error code>`,
+`<message size>` and `<session ident>` mean what they mean in ERROR, and the
+rules for what the client must do next are the same: after a session-specific
+JSON_ERROR, it sends [UNBIND](#unbind) and no other message for that session.
 
-The parameters `<error_code>`, `<session_ident>` and `<message_size>` have the same
-meaning as with the [ERROR](#error) message.
+The body is a JSON object with these keys. The first six are required; a
+JSON_ERROR without them is a protocol violation.
 
-The body of the message will be in JSON format with the following keys currently supported:
-    - `isRecoveryModeEnabled` is a boolean representing whether or not to use full recovery
-       mode when a client reset is hit.
-    - `message` is a detailed description of the error.
-    - `logURL` is a string indicating the URL of associated server logs. Previously this had
-      been appended to the message by the server, but it is broken out here for flexibility.
-    - `tryAgain` is boolean indicating the fatality of the error and is identical to the
-      <try again> field in the ERROR message header.
-    - `shouldClientReset` is a boolean indicating if the error requires a client reset.
-    - `action` is a string indicating the action the client should take as result of the
-      error.
-If a client received an [JSON_ERROR](#json_error) message, it must send an [UNBIND](#unbind)
-and no other messages back.
+- `message` (string): a human readable description of the error.
+- `tryAgain` (boolean): the same as `<try again>` in ERROR. `false` makes the
+  error fatal.
+- `isRecoveryModeDisabled` (boolean): if the error leads to a client reset,
+  `true` forbids the client from recovering local changes.
+- `shouldClientReset` (boolean): whether the error requires a client reset.
+- `logURL` (string): a URL for the server's logs about this error. May be
+  empty.
+- `action` (string): what the client must do. One of `ProtocolViolation`,
+  `ApplicationBug`, `Warning`, `Transient`, `DeleteRealm`, `ClientReset`,
+  `ClientResetNoRecovery`, `RefreshUser`, `RefreshLocation` and `LogOutUser`.
+  The client treats any other value as `ApplicationBug`.
+- `backoffIntervalSec`, `backoffMaxDelaySec`, `backoffMultiplier` (integers,
+  optional, all three or none): how long the client should wait before it
+  reconnects, overriding its own backoff.
+- `rejectedUpdates` (array, optional): for error 231 (compensating write), one
+  object per write the server undid, each with `reason` (string), `table`
+  (string) and `pk` (the Base64-encoded primary key). When it is present,
+  `rejectedClientVersion` (integer) is required, and
+  `compensatingWriteServerVersion` (integer) is optional.
+
+The Tessera server sends ERROR, not JSON_ERROR; JSON_ERROR is what a server
+uses when it needs the client to take a particular action.
 
 ### PONG
 
-    head  =  <timestamp>
+    head  =  'pong'  <timestamp>
     body  =  none
 
 The server sends a PONG message in response to each received [PING](#ping)
@@ -1042,10 +798,10 @@ log message. This value can be `0` if the log message applies to the connection.
 
 The body of the message is required and will be in JSON format with the following keys
 currently supported:
-    - `co_id` is a string value that provides the appservices request/connection id for the
-      connection that is sending the log message. This value is optional, but cannot be empty.
-      The client debug log will output the appservices request id when first received and in
-      every subsequent server log message output.
+    - `co_id` is a string value that identifies the connection on the server, so that
+      client and server logs can be matched up. This value is optional, but cannot be empty.
+      The client puts it in its log when first received and in every subsequent server log
+      message output.
     - `level` is a string value that indicates the debug log level for outputting the log
       message by the client. Valid values are: `fatal`, `error`, `warn`, `info`, `detail`,
       `debug`, and `trace`. This value is optional and will default to `debug` if empty or not
@@ -1054,73 +810,83 @@ currently supported:
       debug log. This value is optional and nothing will be added to the client debug log if
       empty or not provided.
 
-NOTE: The `co_id` value replaces the `X-Appservices-Request-Id` value included in the
-websocket ACCEPT response HTTP headers, which is used to display the appservices request id
-in the debug log for correlating the client connection to the connection in the server logs.
+The Tessera server sends `co_id` in its first LOG_MESSAGE on a connection.
 
 Error codes
 -----------
 
-The list of errors passed in [ERROR](#error) messages.
+The codes carried by [ERROR](#error) and [JSON_ERROR](#json_error) messages.
+They are also `realm_sync_errno_connection` and `realm_sync_errno_session` in
+`src/tessera/error_codes.h`, and `ProtocolError` in
+`src/tessera/sync/protocol.hpp`.
+
+Some codes are not part of version 1. A server speaking version 1 must not send
+them, and the numbers will not be reused for anything else. They are marked
+below: *flexible sync* for codes that only flexible sync used, and *obsolete*
+for codes whose message or feature no longer exists.
 
 ### Connection level and protocol errors
 
-| Code | Description
-|------|------------------------------------------------------------------
-| 100  | Connection closed (no error)
-| 101  | Other connection level error
-| 102  | Unknown type of input message
-| 103  | Bad syntax in input message head
-| 104  | Limits exceeded in input message
-| 105  | Wrong protocol version (CLIENT)
-| 106  | Bad session identifier in input message
-| 107  | Overlapping reuse of session identifier (BIND)
-| 108  | Client file bound in other session (IDENT)
-| 109  | Bad input message order
-| 110  | Error in decompression (UPLOAD)
-| 111  | Bad syntax in a changeset header (UPLOAD)
-| 112  | Bad size specified in changeset header (UPLOAD)
-| 113  | Connected with wrong wire protocol - should switch to FLX sync
-| 114  | Connected with wrong wire protocol - should switch to PBS
+| Code | Description | Version 1
+|------|-------------|----------
+| 100  | Connection closed (no error) |
+| 101  | Other connection level error |
+| 102  | Unknown type of input message |
+| 103  | Bad syntax in input message head |
+| 104  | Limits exceeded in input message |
+| 105  | Wrong protocol version | obsolete: versions are negotiated at the handshake
+| 106  | Bad session identifier in input message |
+| 107  | Overlapping reuse of session identifier (BIND) |
+| 108  | Client file bound in other session (IDENT) |
+| 109  | Bad input message order |
+| 110  | Error in decompression (UPLOAD) |
+| 111  | Bad syntax in a changeset header (UPLOAD) |
+| 112  | Bad size specified in changeset header (UPLOAD) |
+| 113  | Connected with wrong wire protocol, should switch to FLX sync | flexible sync
+| 114  | Connected with wrong wire protocol, should switch to PBS | flexible sync
+
+Code 199 is reserved as an "unknown connection error" in tests.
 
 ### Session level errors
 
-| Code | Description
-|------|------------------------------------------------------------------
-| 200  | Session closed (no error)
-| 201  | Other session level error
-| 202  | Access token expired
-| 203  | Bad user authentication (BIND)
-| 204  | Illegal Realm path (BIND)
-| 205  | No such Realm (BIND)
-| 206  | Permission denied (BIND)
-| 207  | Bad server file identifier (IDENT) (obsolete)
-| 208  | Bad client file identifier (IDENT)
-| 209  | Bad server version (IDENT, UPLOAD)
-| 210  | Bad client version (IDENT, UPLOAD)
-| 211  | Diverging histories (IDENT)
-| 212  | Bad changeset (UPLOAD)
-| 213  | Disabled session (BIND, IDENT, UPLOAD, MARK)
-| 214  | Partial sync disabled (BIND)
-| 215  | Unsupported session-level feature
-| 216  | Bad origin file identifier (UPLOAD)
-| 217  | Synchronization no longer possible for client-side file
-| 218  | Server file was deleted while session was bound to it
-| 219  | Client file has been blacklisted (IDENT)
-| 220  | User has been blacklisted (BIND)
-| 221  | Serialized transaction before upload completion
-| 222  | Client file has expired
-| 223  | User mismatch for client file identifier (IDENT)
-| 224  | Too many sessions in connection (BIND)
-| 225  | Invalid schema change (UPLOAD)
-| 226  | Client query is invalid/malformed (IDENT, QUERY)
-| 227  | Client tried to create an object that already exists outside their view (UPLOAD)
-| 228  | Server permissions for this file ident have changed since the last time it was used (IDENT)
-| 229  | Client tried to open a session before initial sync is complete (BIND)
-| 230  | Client attempted a write that is disallowed by permissions, or modifies an \
-object outside the current query - requires client reset (UPLOAD)
-| 231  | Client attempted a write that is disallowed by permissions, or modifies an \
-object outside the current query, and the server undid the modification (UPLOAD)
-| 232  | Server migrated from PBS to FLX - migrate client to FLX (BIND)
-| 233  | Bad progress information (ERROR)
-| 234  | Server rolled back to PBS after FLX migration - revert FLX client migration (BIND)
+| Code | Description | Version 1
+|------|-------------|----------
+| 200  | Session closed (no error) |
+| 201  | Other session level error |
+| 202  | Access token expired |
+| 203  | Bad user authentication (BIND) |
+| 204  | Illegal Realm path (BIND) |
+| 205  | No such Realm (BIND) |
+| 206  | Permission denied (BIND, UPLOAD) |
+| 207  | Bad server file identifier (IDENT) | obsolete
+| 208  | Bad client file identifier (IDENT) |
+| 209  | Bad server version (IDENT, UPLOAD) |
+| 210  | Bad client version (IDENT, UPLOAD) |
+| 211  | Diverging histories (IDENT) |
+| 212  | Bad changeset (UPLOAD) |
+| 214  | Partial sync disabled (BIND) | obsolete: query-based sync was removed upstream
+| 215  | Unsupported session-level feature |
+| 216  | Bad origin file identifier (UPLOAD) |
+| 217  | Synchronization no longer possible for client-side file |
+| 218  | Server file was deleted while session was bound to it |
+| 219  | Client file has been blacklisted (IDENT) |
+| 220  | User has been blacklisted (BIND) |
+| 221  | Serialized transaction before upload completion | obsolete: there is no TRANSACT message
+| 222  | Client file has expired |
+| 223  | User mismatch for client file identifier (IDENT) |
+| 224  | Too many sessions in connection (BIND) |
+| 225  | Invalid schema change (UPLOAD) |
+| 226  | Client query is invalid or malformed | flexible sync
+| 227  | Client tried to create an object that already exists outside their view (UPLOAD) |
+| 228  | Server permissions for this file ident have changed since the last time it was used (IDENT) |
+| 229  | Client tried to open a session before initial sync is complete (BIND) |
+| 230  | Client attempted a write that is disallowed by permissions; requires client reset (UPLOAD) |
+| 231  | Client attempted a write that is disallowed by permissions, and the server undid it; see `rejectedUpdates` in [JSON_ERROR](#json_error) (UPLOAD) |
+| 232  | Server migrated from PBS to FLX | flexible sync
+| 233  | Bad progress information (ERROR) |
+| 234  | Server rolled back to PBS after FLX migration | flexible sync
+| 235  | Client opened a session with an invalid schema version | flexible sync
+| 236  | Client opened a session with a new schema version | flexible sync
+
+Code 213 is unassigned. Code 299 is reserved as an "unknown session error" in
+tests.

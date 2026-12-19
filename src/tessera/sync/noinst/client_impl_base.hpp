@@ -359,7 +359,7 @@ constexpr int ClientImpl::get_oldest_supported_protocol_version() noexcept
 {
     // See get_current_protocol_version() for information about the
     // individual protocol versions.
-    return 2;
+    return 1;
 }
 
 static_assert(ClientImpl::get_oldest_supported_protocol_version() >= 1, "");

@@ -2,7 +2,7 @@
 
 Date: 2026-08-29
 Task: Phase 1 de-risking, done during Phase 0b
-Status: qualifies a Phase 0a claim
+Status: qualifies a Phase 0a claim. Resolved in Phase 1 by `1-protocol-v1.md`
 
 ## The claim being corrected
 

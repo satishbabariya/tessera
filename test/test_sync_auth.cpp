@@ -320,7 +320,7 @@ TEST(Sync_Auth_AReadOnlyTokenMayStillBindAndDownload)
 // A server given no public key can verify nothing, so it authenticates nobody.
 // It must therefore not demand a token either -- and the case that matters is
 // not an unsigned token but *no* token, because a client whose access token is
-// being refreshed sends `?baas_at=` with an empty value.
+// being refreshed sends `?access_token=` with an empty value.
 //
 // This is the shape that hung ObjectStoreTests. The keyless branch used to be
 // reached by way of the invalid_signature that verify_access_token reports when
@@ -339,7 +339,7 @@ TEST(Sync_Auth_AKeylessServerAcceptsAClientWithNoToken)
         fixtures::ClientServerFixture::Config config;
         config.server_public_key_path = {}; // keyless
         fixtures::ClientServerFixture fixture(dir, test_context, std::move(config));
-        fixture.default_the_user_token = false; // send `?baas_at=` with nothing after it
+        fixture.default_the_user_token = false; // send `?access_token=` with nothing after it
         fixture.set_client_side_error_handler([&](Status, bool) {
             did_fail = true;
             fixture.stop();

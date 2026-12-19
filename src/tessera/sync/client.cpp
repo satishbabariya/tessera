@@ -1541,7 +1541,8 @@ void ClientImpl::Connection::on_idle()
 std::string ClientImpl::Connection::get_http_request_path() const
 {
     using namespace std::string_view_literals;
-    const auto param = m_http_request_path_prefix.find('?') == std::string::npos ? "?baas_at="sv : "&baas_at="sv;
+    const auto param =
+        m_http_request_path_prefix.find('?') == std::string::npos ? "?access_token="sv : "&access_token="sv;
 
     std::string path;
     path.reserve(m_http_request_path_prefix.size() + param.size() + m_signed_access_token.size());

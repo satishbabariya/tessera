@@ -161,7 +161,7 @@ int main(int argc, char** argv)
     const bool tls = !tls_cert_path.empty();
 
     // The second decision, and the same shape as the first. A client sends its
-    // access token in the WebSocket URL -- `?baas_at=<token>`, which is how the
+    // access token in the WebSocket URL -- `?access_token=<token>`, which is how the
     // server authenticates it at all -- so a connection without TLS carries the
     // credential across the network in the clear. On loopback that is between a
     // process and itself; on any other interface it is on the wire.
