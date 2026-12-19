@@ -105,13 +105,6 @@ namespace {
 
 enum class SchedStatus { done = 0, pending, in_progress };
 
-// Only used by the Sync Server to support older pbs sync clients (prior to protocol v8)
-constexpr std::string_view get_old_pbs_websocket_protocol_prefix() noexcept
-{
-    // Tessera: the pre-websocket-subprotocol form, kept for the URL-path
-    // compatibility route below. Renamed with the rest; no deployed peer uses it.
-    return "io.tessera.sync/";
-}
 
 std::string short_token_fmt(const std::string& str, size_t cutoff = 30)
 {
@@ -1074,11 +1067,6 @@ public:
     const std::shared_ptr<util::Logger> logger_ptr;
     util::Logger& logger;
 
-    // Clients with sync protocol version 8 or greater support pbs->flx migration
-    static constexpr int PBS_FLX_MIGRATION_PROTOCOL_VERSION = 8;
-    // Clients with sync protocol version less than 10 do not support log messages
-    static constexpr int SERVER_LOG_PROTOCOL_VERSION = 10;
-
     SyncConnection(ServerImpl& serv, std::int_fast64_t id, std::unique_ptr<network::Socket>&& socket,
                    std::unique_ptr<network::ssl::Stream>&& ssl_stream,
                    std::unique_ptr<network::ReadAheadBuffer>&& read_ahead_buffer, int client_protocol_version,
@@ -1718,17 +1706,17 @@ util::Optional<AccessToken> m_access_token;
     }
 
     /// The credential the client carries on the WebSocket handshake, as
-    /// `?baas_at=<token>` appended by ClientImpl::Connection::get_http_request_path.
+    /// `?access_token=<token>` appended by ClientImpl::Connection::get_http_request_path.
     /// Returns an empty string when the parameter is absent, which is what a
     /// client with no token produces.
     static std::string extract_handshake_token(StringData path)
     {
-        constexpr std::string_view key = "baas_at=";
+        constexpr std::string_view key = "access_token=";
         std::string_view p{path.data(), path.size()};
         std::size_t pos = p.find(key);
         while (pos != std::string_view::npos) {
-            // Only a value introduced by ? or & is a parameter; "xbaas_at=" is
-            // not one.
+            // Only a value introduced by ? or & is a parameter;
+            // "xaccess_token=" is not one.
             if (pos == 0 || p[pos - 1] == '?' || p[pos - 1] == '&') {
                 std::string_view rest = p.substr(pos + key.size());
                 std::size_t end = rest.find('&');
@@ -1750,7 +1738,7 @@ util::Optional<AccessToken> m_access_token;
         }
 
         // Authenticate the connection before upgrading it. This is where the
-        // credential is: the client appends ?baas_at=<token> to the handshake
+        // credential is: the client appends ?access_token=<token> to the handshake
         // URL. BIND carries no token -- upstream emptied that field in
         // realm-core #5151 and moved authentication to the transport -- so
         // checking here rather than per session is both correct and cheaper.
@@ -1766,7 +1754,7 @@ util::Optional<AccessToken> m_access_token;
             // parsing, by way of the invalid_signature that verify_access_token
             // reports when it has no key. That works for a token that parses
             // and not otherwise, and a client with no token yet sends
-            // `?baas_at=` with an empty value -- which is exactly what one does
+            // `?access_token=` with an empty value -- which is exactly what one does
             // while its token is being refreshed. Parsing an empty string
             // fails, so the keyless branch was never reached and the server
             // answered 401 to a connection it was never meant to authenticate.
@@ -1820,8 +1808,6 @@ util::Optional<AccessToken> m_access_token;
                 std::string_view prefix;
                 if (protocol.begins_with(get_pbs_websocket_protocol_prefix()))
                     prefix = get_pbs_websocket_protocol_prefix();
-                else if (protocol.begins_with(get_old_pbs_websocket_protocol_prefix()))
-                    prefix = get_old_pbs_websocket_protocol_prefix();
                 if (!prefix.empty()) {
                     auto parse_version = [&](std::string_view str) {
                         in.set_buffer(str.data(), str.data() + str.size());
@@ -1931,10 +1917,7 @@ util::Optional<AccessToken> m_access_token;
 
         std::string sec_websocket_protocol_2;
         {
-            std::string_view prefix =
-                m_negotiated_protocol_version < SyncConnection::PBS_FLX_MIGRATION_PROTOCOL_VERSION
-                    ? get_old_pbs_websocket_protocol_prefix()
-                    : get_pbs_websocket_protocol_prefix();
+            std::string_view prefix = get_pbs_websocket_protocol_prefix();
             std::ostringstream out;
             out.imbue(std::locale::classic());
             out << prefix << m_negotiated_protocol_version; // Throws
@@ -2051,10 +2034,6 @@ util::Optional<AccessToken> m_access_token;
     void add_common_http_response_headers(HTTPResponse& response)
     {
         response.headers["Server"] = "TesseraSync/" TESSERA_VERSION_STRING; // Throws
-        if (m_negotiated_protocol_version < SyncConnection::SERVER_LOG_PROTOCOL_VERSION) {
-            // This isn't a real X-Appservices-Request-Id, but it should be enough to test with
-            response.headers["X-Appservices-Request-Id"] = get_appservices_request_id();
-        }
     }
 
     void read_error(std::error_code ec)
@@ -3269,10 +3248,6 @@ private:
 
     void send_log_message(util::Logger::Level level, const std::string&& message)
     {
-        if (m_connection.get_client_protocol_version() < SyncConnection::SERVER_LOG_PROTOCOL_VERSION) {
-            return logger.log(level, message.c_str());
-        }
-
         m_connection.send_log_message(level, std::move(message), m_session_ident);
     }
 
@@ -4594,10 +4569,6 @@ void SyncConnection::receive_error_message(session_ident_type session_ident, int
 void SyncConnection::send_log_message(util::Logger::Level level, const std::string&& message,
                                       session_ident_type sess_ident, std::optional<std::string> co_id)
 {
-    if (get_client_protocol_version() < SyncConnection::SERVER_LOG_PROTOCOL_VERSION) {
-        return logger.log(level, message.c_str());
-    }
-
     LogMessage log_msg{sess_ident, level, std::move(message), std::move(co_id)};
     {
         std::lock_guard lock(m_log_mutex);

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+* **The sync protocol is version 1.** It was upstream's version 14; Tessera
+  restarted the numbering because the `io.tessera.sync#` prefix already ruled
+  out talking to any realm-sync peer. Client and server both support exactly
+  version 1. The server no longer accepts the old `io.tessera.sync/` prefix
+  (nothing sent it), and no longer sends the `X-Appservices-Request-Id`
+  handshake header, which only clients older than upstream's version 10 used;
+  LOG_MESSAGE's `co_id` replaces it. The handshake carries the access token
+  as `?access_token=` instead of upstream's `?baas_at=`.
+
+* `docs/protocol.md` now describes version 1 as the code speaks it. Seven
+  messages no peer parses are gone, and errors that were wrong even for
+  version 14 are fixed: the handshake path and where the token goes, BIND's
+  empty token field, the `ping` and `pong` tokens, and `isRecoveryModeDisabled`
+  in JSON_ERROR. See `docs/findings/1-protocol-v1.md`.
+
 ### Removed
 
 * **Flexible sync (FLX) is gone.** It was the client half of a protocol only
@@ -24,8 +41,7 @@
   Asymmetric tables were accepted only under FLX schema validation, so a
   synchronized realm can no longer declare one.
 
-  Protocol error codes and the protocol version number are untouched: settling
-  those is a protocol decision, and is the next piece of work. See
+  Protocol error codes are untouched (see "Changed" for the version). See
   `docs/findings/1-flx-removed.md` for everything deliberately left, and why.
 
 ### Fixed
@@ -37,9 +53,10 @@
   are matched by name; the nightly sanitizer and fuzzer jobs are pinned too.
 
 * Three tests of the sync metadata schema versions table lived in the
-  subscription store's test file, though the table is used by every client
-  reset. They are in `test/test_sync_metadata_schema.cpp` now, rather than
-  deleted with the file they were in.
+  subscription store's test file. They are in
+  `test/test_sync_metadata_schema.cpp` now, rather than deleted with the file
+  they were in. (An earlier version of this entry said client resets use that
+  table. They do not; with FLX gone, nothing does.)
 
 ## 0.5.0 (2026-09-04)
 

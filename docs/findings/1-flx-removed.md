@@ -40,13 +40,24 @@ after a reset.
 `test_sync_subscriptions.cpp` held three tests that were not about
 subscriptions: `Sync_SyncMetadataSchemaVersionsReader`,
 `Sync_SyncMetadataSchemaVersions` and `Sync_SyncMetadataSchemaVersions_LegacyTable`.
-They cover the metadata schema versions table, which `PendingResetStore` -- and
-so every client reset -- still uses. Deleting the file deleted them, and the
-suite still passed, because nothing else covers that table.
+They cover the `SyncMetadataSchemaVersions` table. Deleting the file deleted
+them, and the suite still passed, because nothing else covers that table.
 
 They were found by listing every removed test name rather than by counting, and
 now live in `test/test_sync_metadata_schema.cpp`. A file named for the feature
 being removed is not evidence that everything in it belongs to that feature.
+
+**Correction (made after this PR merged, from review).** This section first
+said the versions table was used by `PendingResetStore` and so by every client
+reset. It is not. `PendingResetStore` uses the generic schema helpers in
+`sync_metadata_schema.cpp` (`create_sync_metadata_schema`,
+`try_load_sync_metadata_schema`) for its own table, and never touches
+`SyncMetadataSchemaVersions`. With the subscription, bootstrap and migration
+stores gone, nothing outside its own file and its tests uses that class, and
+the `c_flx_subscription_store`, `c_pending_bootstraps` and
+`c_flx_migration_store` names beside it are unused too. Keeping the tests did
+no harm, but they protect code with no caller. Removing the class, its tests
+and those names is a follow-up.
 
 ## Deliberately left
 

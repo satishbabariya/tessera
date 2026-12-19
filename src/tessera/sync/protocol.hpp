@@ -18,59 +18,35 @@ namespace sync {
 
 // Protocol versions:
 //
-//   1 Initial version, matching io.realm.sync-30, but not including query-based
-//     sync, serialized transactions, and state realms (async open).
-//
-//   2 Restored erase-always-wins OT behavior.
-//
-//   3 Support for Mixed, TypeLinks, Set, and Dictionary columns.
-//
-//   4 Error messaging format accepts a flexible JSON field in JSON_ERROR.
-//     JSONErrorMessage.IsClientReset controls recovery mode.
-//
-//   5 Introduces compensating write errors.
-//
-//   6 Support for asymmetric tables.
-//
-//   7 Client takes the 'action' specified in the JSON_ERROR messages received
-//     from server. Client sends JSON_ERROR messages to the server.
-//
-//   8 Websocket http errors are now sent as websocket close codes
-//     FLX sync BIND message can include JSON data in place of server path string
-//     Updated format for Sec-Websocket-Protocol strings
-//
-//   9 Support for PBS->FLX client migration
-//     Client reset updated to not provide the local schema when creating frozen
-//     realms - this informs the server to not send the schema before sending the
-//     migrate to FLX server action
-//
-//   10 Update BIND message to send information to the server about the reason a
-//      synchronization session is used for; add support for server log messages
-//
-//   11 Support for FLX schema migrations
-//      Update BIND message to send information to the server about the schema
-//      version a synchronized realm is opened with
-//      Update JSON_ERROR message to read the previous schema version sent by
-//      the server
-//
-//   12 Support for estimated progress in DOWNLOAD message for FLX
-//      Server replaces 'downloadable_bytes' (which was always zero prior this version)
-//      with an estimated progress value (double from 0.0 to 1.0) for flx sessions
-//
-//   13 Support for syncing collections (lists and dictionaries) in Mixed columns and
-//      collections of Mixed
-//
-//   14 Support for server initiated bootstraps, including bootstraps for role/
-//      permissions changes instead of performing a client reset when changed.
+//   1 Tessera's first protocol (Phase 1). Tessera restarted the numbering, as
+//     it restarted the file format, because no peer from before the fork can
+//     connect anyway: the WebSocket subprotocol identifier changed to
+//     "io.tessera.sync#". Version 1 is upstream realm-sync's version 14 with
+//     everything that only flexible sync used removed. In upstream's terms it
+//     includes:
+//       - erase-always-wins OT (upstream 2)
+//       - Mixed, TypeLinks, Set and Dictionary columns (upstream 3)
+//       - the JSON_ERROR message, whose JSON body carries the client-reset
+//         mode and the 'action' the client must take, and which the client
+//         also sends (upstream 4 and 7)
+//       - compensating write errors (upstream 5)
+//       - websocket HTTP errors reported as websocket close codes, and the
+//         "<prefix><version>" form of Sec-WebSocket-Protocol (upstream 8)
+//       - LOG_MESSAGE from the server (upstream 10; the session reason that
+//         version added to BIND went only in the FLX form of BIND)
+//       - collections in Mixed columns and collections of Mixed (upstream 13)
+//     It leaves out PBS->FLX migration (upstream 9), FLX schema migrations
+//     (11), FLX estimated download progress (12) and FLX server-initiated
+//     bootstraps (14). Upstream 6 (asymmetric tables) needed no wire change
+//     and upstream only allowed those tables with flexible sync; nothing in
+//     the sync code refers to them. The specification is `/docs/protocol.md`.
 //
 //  XX Changes:
 //     - TBD
 //
 constexpr int get_current_protocol_version() noexcept
 {
-    // Also update the "flx: verify websocket protocol number and prefixes" test
-    // in flx_sync.cpp when updating this value
-    return 14;
+    return 1;
 }
 
 constexpr std::string_view get_pbs_websocket_protocol_prefix() noexcept
