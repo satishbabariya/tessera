@@ -109,3 +109,38 @@ TEST_CASE("asymmetric tables: no client downloads them", "[sync][asymmetric]") {
     // The objects are on the server, and nothing more is sent.
     CHECK(changesets_a_new_client_downloads() == schema_only);
 }
+
+TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table", "[sync][asymmetric]") {
+    // The server removes the asymmetric half and keeps the rest, renumbering
+    // the strings the changeset interned; the ordinary half must still arrive
+    // intact.
+    const Schema mixed{
+        {"event",
+         ObjectSchema::ObjectType::TopLevelAsymmetric,
+         {{"_id", PropertyType::String, Property::IsPrimary{true}}, {"detail", PropertyType::String}}},
+        {"note", {{"_id", PropertyType::String, Property::IsPrimary{true}}, {"text", PropertyType::String}}},
+    };
+    TestSyncManager tsm;
+    SyncTestFile writer_config(tsm, "partition", mixed);
+    auto writer = Realm::get_shared_realm(writer_config);
+    writer->begin_transaction();
+    writer->read_group()
+        .get_table("class_event")
+        ->create_object_with_primary_key("secret-device-id")
+        .set("detail", "secret detail");
+    writer->read_group().get_table("class_note")->create_object_with_primary_key("hello").set("text", "world");
+    writer->commit_transaction();
+    REQUIRE_FALSE(wait_for_upload(*writer));
+    REQUIRE(objects_on_server(tsm, "partition", "class_event") == 1);
+
+    SyncTestFile reader_config(tsm, "partition", mixed);
+    auto reader = Realm::get_shared_realm(reader_config);
+    REQUIRE_FALSE(wait_for_download(*reader));
+    reader->refresh();
+    auto notes = reader->read_group().get_table("class_note");
+    REQUIRE(notes->size() == 1);
+    auto note = notes->begin();
+    CHECK(note->get_primary_key().get_string() == "hello");
+    CHECK(note->get<String>("text") == "world");
+    CHECK(reader->read_group().get_table("class_event")->size() == 0);
+}

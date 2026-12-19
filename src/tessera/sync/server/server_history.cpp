@@ -232,9 +232,10 @@ constexpr ServerHistory::file_ident_type g_root_node_file_ident = 1;
 //
 // It goes by the table's type in the server's file, after the changeset has
 // been applied, so the table exists and an AddTable that created it is
-// recognised too.
-void remove_asymmetric_instructions(Changeset& changeset, const Group& group)
+// recognised too. Returns whether it removed anything.
+bool remove_asymmetric_instructions(Changeset& changeset, const Group& group)
 {
+    bool removed = false;
     Group::TableNameBuffer buffer;
     for (auto it = changeset.begin(); it != changeset.end();) {
         sync::Instruction* instruction = *it;
@@ -244,6 +245,7 @@ void remove_asymmetric_instructions(Changeset& changeset, const Group& group)
                     ConstTableRef table = group.get_table(Group::class_name_to_table_name(*class_name, buffer));
                     if (table && table->is_asymmetric()) {
                         it = changeset.erase_stable(it);
+                        removed = true;
                         continue;
                     }
                 }
@@ -251,6 +253,7 @@ void remove_asymmetric_instructions(Changeset& changeset, const Group& group)
         }
         ++it;
     }
+    return removed;
 }
 
 
@@ -1205,11 +1208,18 @@ bool ServerHistory::integrate_remote_changesets(file_ident_type remote_file_iden
             entry.origin_file_ident = changeset.origin_file_ident;
             entry.remote_version = changeset.version;
 
-            remove_asymmetric_instructions(parsed_transformed_changesets[i], group);
-
             ChangesetEncoder::Buffer changeset_buffer;
-
-            encode_changeset(parsed_transformed_changesets[i], changeset_buffer); // Throws
+            if (remove_asymmetric_instructions(parsed_transformed_changesets[i], group)) {
+                // The changeset still holds the strings the removed
+                // instructions interned -- a string primary key, a dictionary
+                // key -- and encode_changeset() would send every one of them.
+                ChangesetEncoder encoder;
+                encoder.encode_single_without_unreferenced_strings(parsed_transformed_changesets[i]); // Throws
+                changeset_buffer = encoder.release();
+            }
+            else {
+                encode_changeset(parsed_transformed_changesets[i], changeset_buffer); // Throws
+            }
             entry.changeset = BinaryData{changeset_buffer.data(), changeset_buffer.size()};
 
             add_sync_history_entry(entry); // Throws

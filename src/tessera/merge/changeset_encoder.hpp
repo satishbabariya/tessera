@@ -28,6 +28,13 @@ struct ChangesetEncoder {
 
     void encode_single(const Changeset& log);
 
+    /// Like encode_single(), but emits only the interned strings that the
+    /// remaining instructions refer to, renumbered. encode_single() emits every
+    /// string the changeset ever interned, so a changeset that had
+    /// instructions erased would still carry their table names, field names,
+    /// string primary keys and dictionary keys.
+    void encode_single_without_unreferenced_strings(const Changeset& log);
+
 protected:
     template <class E>
     static void encode(E& encoder, const Instruction&);
@@ -69,6 +76,12 @@ private:
     Buffer m_buffer;
     std::map<std::string, uint32_t, std::less<>> m_intern_strings_rev;
     std::string_view m_string_range;
+
+    // Used only by encode_single_without_unreferenced_strings(). When
+    // m_referenced is non-empty, append_value(InternString) marks the string as
+    // referenced. When m_renumbered is non-empty, it writes the new number.
+    std::vector<bool> m_referenced;
+    std::vector<uint32_t> m_renumbered;
 };
 
 // Implementation

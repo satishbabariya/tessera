@@ -360,6 +360,16 @@ void ChangesetEncoder::append_value(double number)
 void ChangesetEncoder::append_value(InternString str)
 {
     TESSERA_ASSERT(str != InternString::npos);
+    if (!m_referenced.empty()) {
+        TESSERA_ASSERT(str.value < m_referenced.size());
+        m_referenced[str.value] = true;
+    }
+    if (!m_renumbered.empty()) {
+        TESSERA_ASSERT(str.value < m_renumbered.size());
+        TESSERA_ASSERT(m_renumbered[str.value] != InternString::npos.value);
+        append_value(m_renumbered[str.value]);
+        return;
+    }
     append_value(str.value);
 }
 
@@ -415,6 +425,43 @@ void ChangesetEncoder::reset() noexcept
 {
     m_intern_strings_rev.clear();
     m_buffer.clear();
+}
+
+void ChangesetEncoder::encode_single_without_unreferenced_strings(const Changeset& log)
+{
+    if (log.empty())
+        return;
+    const auto& strings = log.interned_strings();
+    if (strings.empty()) {
+        encode_single(log); // Throws
+        return;
+    }
+
+    // Find the strings the instructions refer to by encoding them once into a
+    // scratch encoder, which records each InternString it writes.
+    ChangesetEncoder scratch;
+    scratch.m_referenced.assign(strings.size(), false);
+    scratch.add_string_range(log.string_data());
+    for (auto instr : log) {
+        if (instr)
+            scratch(*instr); // Throws
+    }
+
+    add_string_range(log.string_data());
+    m_renumbered.assign(strings.size(), InternString::npos.value);
+    uint32_t next = 0;
+    for (size_t i = 0; i < strings.size(); ++i) {
+        if (scratch.m_referenced[i]) {
+            m_renumbered[i] = next;
+            set_intern_string(next, strings[i]); // Throws
+            ++next;
+        }
+    }
+    for (auto instr : log) {
+        if (instr)
+            (*this)(*instr); // Throws
+    }
+    m_renumbered.clear();
 }
 
 void ChangesetEncoder::encode_single(const Changeset& log)

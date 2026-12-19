@@ -43,8 +43,22 @@ history without the instructions that target asymmetric tables, judged by the
 table's type in the server's own file. A changeset left empty is skipped when
 downloads are served, as empty ones already were.
 
+Removing the instructions was not enough when the same transaction also wrote
+an ordinary table. `ChangesetEncoder::encode_single` emits every string the
+changeset interned, whether or not a remaining instruction uses it, and string
+primary keys and dictionary keys are interned. So an asymmetric object with a
+string `_id` written beside an ordinary object would have sent that `_id` to
+everyone. (CodeRabbit traced this one too.) When the server removes anything,
+it now encodes with `encode_single_without_unreferenced_strings`, which emits
+only the strings the remaining instructions use, renumbered.
+`ChangesetEncoding_WithoutUnreferencedStrings` checks that the removed
+strings are absent from the bytes, that `encode_changeset` would have kept
+them, and that what remains decodes unchanged. An object-store test writes both
+kinds of object in one transaction and checks that the ordinary one arrives
+intact through the renumbering.
+
 Asymmetric tables are now accepted under `SchemaValidationMode::SyncPBS` and
-still refused in a local realm. Two tests in
+still refused in a local realm. Tests in
 `test/object-store/sync/asymmetric.cpp` hold the behaviour: objects (with
 embedded objects) reach the server's file and leave the client's, and a fresh
 client downloads exactly as many changesets after the objects were written as
