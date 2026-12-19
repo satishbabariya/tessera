@@ -214,7 +214,6 @@ if(TESSERA_ENABLE_SYNC)
         test_sync.cpp
         test_sync_auth.cpp
         test_sync_history_migration.cpp
-        test_sync_metadata_schema.cpp
         test_sync_protocol_codec.cpp
         test_sync_error_backoff.cpp
         test_transform_collections_mixed.cpp

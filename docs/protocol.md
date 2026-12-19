@@ -825,7 +825,8 @@ They are also `realm_sync_errno_connection` and `realm_sync_errno_session` in
 Some codes are not part of version 1. A server speaking version 1 must not send
 them, and the numbers will not be reused for anything else. They are marked
 below: *flexible sync* for codes that only flexible sync used, and *obsolete*
-for codes whose message or feature no longer exists.
+for codes whose message or feature no longer exists. The flexible-sync codes
+are gone from the code as well, so a Tessera client does not recognise them.
 
 ### Connection level and protocol errors
 

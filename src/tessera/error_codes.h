@@ -224,8 +224,7 @@ typedef enum realm_sync_errno_connection {
     RLM_SYNC_ERR_CONNECTION_BAD_DECOMPRESSION = 110,
     RLM_SYNC_ERR_CONNECTION_BAD_CHANGESET_HEADER_SYNTAX = 111,
     RLM_SYNC_ERR_CONNECTION_BAD_CHANGESET_SIZE = 112,
-    RLM_SYNC_ERR_CONNECTION_SWITCH_TO_FLX_SYNC = 113,
-    RLM_SYNC_ERR_CONNECTION_SWITCH_TO_PBS = 114,
+    // 113 and 114 were flexible sync's; see docs/protocol.md. Not to be reused.
     // Error code 199 is reserved as an "unknown connection error" in tests
 } realm_sync_errno_connection_e;
 
@@ -255,17 +254,14 @@ typedef enum realm_sync_errno_session {
     RLM_SYNC_ERR_SESSION_USER_MISMATCH = 223,
     RLM_SYNC_ERR_SESSION_TOO_MANY_SESSIONS = 224,
     RLM_SYNC_ERR_SESSION_INVALID_SCHEMA_CHANGE = 225,
-    RLM_SYNC_ERR_SESSION_BAD_QUERY = 226,
     RLM_SYNC_ERR_SESSION_OBJECT_ALREADY_EXISTS = 227,
     RLM_SYNC_ERR_SESSION_SERVER_PERMISSIONS_CHANGED = 228,
     RLM_SYNC_ERR_SESSION_INITIAL_SYNC_NOT_COMPLETED = 229,
     RLM_SYNC_ERR_SESSION_WRITE_NOT_ALLOWED = 230,
     RLM_SYNC_ERR_SESSION_COMPENSATING_WRITE = 231,
-    RLM_SYNC_ERR_SESSION_MIGRATE_TO_FLX = 232,
     RLM_SYNC_ERR_SESSION_BAD_PROGRESS = 233,
-    RLM_SYNC_ERR_SESSION_REVERT_TO_PBS = 234,
-    RLM_SYNC_ERR_SESSION_BAD_SCHEMA_VERSION = 235,
-    RLM_SYNC_ERR_SESSION_SCHEMA_VERSION_CHANGED = 236,
+    // 226, 232, 234, 235 and 236 were flexible sync's; see docs/protocol.md.
+    // Not to be reused.
     // Error code 299 is reserved as an "unknown session error" in tests
 } realm_sync_errno_session_e;
 

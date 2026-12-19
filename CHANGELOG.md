@@ -37,6 +37,18 @@
 
 ### Removed
 
+* What flexible sync left behind, now that nothing can use it:
+  - the seven protocol error codes only flexible sync used (113, 114, 226,
+    232, 234, 235, 236), from `ProtocolError` and from the
+    `realm_sync_errno_*` enums in `error_codes.h`. The numbers stay reserved;
+  - `sync::Session::send_test_command`, `SyncSession::send_test_command` and
+    the TEST_COMMAND message, which only MongoDB's server answered and the
+    Tessera server cannot parse;
+  - `SyncMetadataSchemaVersions`, its reader and the schema group names
+    beside it, which only the subscription, bootstrap and migration stores
+    used. A file that an older client wrote may still hold its
+    `sync_internal_schemas` table; nothing reads it.
+
 * **Flexible sync (FLX) is gone.** It was the client half of a protocol only
   MongoDB Atlas spoke; Tessera's server never implemented it, so none of it
   could run. Removed: `tessera/sync/subscriptions.hpp` (`SubscriptionStore`,

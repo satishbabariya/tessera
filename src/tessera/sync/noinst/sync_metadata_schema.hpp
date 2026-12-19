@@ -34,13 +34,6 @@ using TransactionRef = std::shared_ptr<Transaction>;
 } // namespace tessera
 
 namespace tessera::sync {
-namespace internal_schema_groups {
-constexpr static std::string_view c_flx_subscription_store("flx_subscription_store");
-constexpr static std::string_view c_pending_bootstraps("pending_bootstraps");
-constexpr static std::string_view c_flx_migration_store("flx_migration_store");
-constexpr static std::string_view c_pending_reset_store("pending_reset_store");
-} // namespace internal_schema_groups
-
 /*
  * The types in this file represent the schema for tables used internally by the sync client. They are similar
  * to the Schema/ObjectSchema/Property types in object store, but are lighter weight and have no dependencies
@@ -126,29 +119,5 @@ struct SyncMetadataTable {
 void create_sync_metadata_schema(Group& g, std::vector<SyncMetadataTable>* tables);
 void load_sync_metadata_schema(const Group& g, std::vector<SyncMetadataTable>* tables);
 Status try_load_sync_metadata_schema(const Group& g, std::vector<SyncMetadataTable>* tables);
-
-class SyncMetadataSchemaVersionsReader {
-public:
-    explicit SyncMetadataSchemaVersionsReader(const TransactionRef& ref);
-
-    std::optional<int64_t> get_version_for(const TransactionRef& tr, std::string_view schema_group_name);
-
-    std::optional<int64_t> get_legacy_version(const TransactionRef& tr);
-
-protected:
-    TableKey m_table;
-    ColKey m_version_field;
-    ColKey m_schema_group_field;
-};
-
-
-// SyncMetadataSchemas manages the schema version numbers for different groups of internal tables used
-// within sync.
-class SyncMetadataSchemaVersions : public SyncMetadataSchemaVersionsReader {
-public:
-    explicit SyncMetadataSchemaVersions(const TransactionRef& ref);
-
-    void set_version_for(const TransactionRef& tr, std::string_view schema_group_name, int64_t version);
-};
 
 } // namespace tessera::sync
