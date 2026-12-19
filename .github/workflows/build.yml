@@ -114,8 +114,10 @@ jobs:
         timeout-minutes: 35
         run: cmake --build build --parallel
 
-      # A fresh TMPDIR per run: the suites leak temporary directories, and a
-      # large temp directory degrades some tests by four orders of magnitude.
+      # A fresh TMPDIR per run: a large temp directory degrades some tests by
+      # four orders of magnitude, so no run should depend on what an earlier
+      # one left. ObjectStoreTests used to leave 142 directories per run and
+      # now leaves none; its step below checks that.
       - name: CoreTests
         timeout-minutes: 20
         run: |
@@ -169,6 +171,15 @@ jobs:
         run: |
           export TMPDIR="$(mktemp -d)/"
           "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+          # The suite removes everything it made. A leak shows up here rather
+          # than as a slowdown months later. See
+          # docs/findings/2-test-temp-dirs.md.
+          left=$(ls -A "$TMPDIR" | wc -l | tr -d ' ')
+          if [ "$left" -ne 0 ]; then
+            echo "::error::ObjectStoreTests left $left entries in TMPDIR"
+            ls -A "$TMPDIR" | head -20
+            exit 1
+          fi
 
       # UNITTEST_THREADS=1, and deliberately left alone.
       #

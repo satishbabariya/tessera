@@ -139,6 +139,8 @@ public:
 
 private:
     std::string m_local_root_dir;
+    // True when the server made its own directory, and so removes it.
+    bool m_owns_root_dir;
     std::shared_ptr<tessera::util::Logger> m_logger;
     tessera::sync::Server m_server;
     std::thread m_thread;
