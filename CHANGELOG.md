@@ -13,6 +13,10 @@
   only under flexible sync, because only Atlas ingested them. A local realm
   still refuses them. See
   `docs/findings/2-asymmetric-tables-and-flx-leftovers.md`.
+* **Every pull request builds and tests on Linux ARM64.** A new
+  `ubuntu-24.04-arm gcc Debug` job runs the whole suite, with gcc and glibc, on
+  a 64-bit ARM host. Until now ARM was covered only by the macOS jobs (clang and
+  libc++) and by the Android cross-compile, which runs no tests.
 
 ### Removed
 
