@@ -678,10 +678,10 @@ void SyncSession::cancel_pending_waits(util::CheckedUniqueLock lock, Status erro
 
 void SyncSession::handle_progress_update(uint64_t downloaded, uint64_t downloadable, uint64_t uploaded,
                                          uint64_t uploadable, uint64_t snapshot_version, double download_estimate,
-                                         double upload_estimate, int64_t query_version)
+                                         double upload_estimate)
 {
     m_progress_notifier.update(downloaded, downloadable, uploaded, uploadable, snapshot_version, download_estimate,
-                               upload_estimate, query_version);
+                               upload_estimate);
 }
 
 
@@ -801,10 +801,10 @@ void SyncSession::create_sync_session()
     session_config.progress_handler = [weak_self](uint_fast64_t downloaded, uint_fast64_t downloadable,
                                                   uint_fast64_t uploaded, uint_fast64_t uploadable,
                                                   uint_fast64_t snapshot_version, double download_estimate,
-                                                  double upload_estimate, int64_t query_version) {
+                                                  double upload_estimate) {
         if (auto self = weak_self.lock()) {
             self->handle_progress_update(downloaded, downloadable, uploaded, uploadable, snapshot_version,
-                                         download_estimate, upload_estimate, query_version);
+                                         download_estimate, upload_estimate);
         }
     };
 
@@ -1106,7 +1106,7 @@ void SyncSession::wait_for_download_completion(util::UniqueFunction<void(Status)
 uint64_t SyncSession::register_progress_notifier(std::function<ProgressNotifierCallback>&& notifier,
                                                  ProgressDirection direction, bool is_streaming)
 {
-    return m_progress_notifier.register_callback(std::move(notifier), direction, is_streaming, 0);
+    return m_progress_notifier.register_callback(std::move(notifier), direction, is_streaming);
 }
 
 void SyncSession::unregister_progress_notifier(uint64_t token)
@@ -1245,8 +1245,7 @@ void SyncSession::did_drop_external_reference()
 }
 
 uint64_t SyncProgressNotifier::register_callback(std::function<ProgressNotifierCallback> notifier,
-                                                 NotifierType direction, bool is_streaming,
-                                                 int64_t pending_query_version)
+                                                 NotifierType direction, bool is_streaming)
 {
     util::UniqueFunction<void()> invocation;
     uint64_t token_value = 0;
@@ -1254,7 +1253,7 @@ uint64_t SyncProgressNotifier::register_callback(std::function<ProgressNotifierC
         std::lock_guard<std::mutex> lock(m_mutex);
         token_value = m_progress_notifier_token++;
         NotifierPackage package{std::move(notifier), m_local_transaction_version, is_streaming,
-                                direction == NotifierType::download, pending_query_version};
+                                direction == NotifierType::download};
         if (!m_current_progress) {
             // Simply register the package, since we have no data yet.
             m_packages.emplace(token_value, std::move(package));
@@ -1280,14 +1279,13 @@ void SyncProgressNotifier::unregister_callback(uint64_t token)
 }
 
 void SyncProgressNotifier::update(uint64_t downloaded, uint64_t downloadable, uint64_t uploaded, uint64_t uploadable,
-                                  uint64_t snapshot_version, double download_estimate, double upload_estimate,
-                                  int64_t query_version)
+                                  uint64_t snapshot_version, double download_estimate, double upload_estimate)
 {
     std::vector<util::UniqueFunction<void()>> invocations;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_current_progress = Progress{uploadable,      downloadable,      uploaded,         downloaded,
-                                      upload_estimate, download_estimate, snapshot_version, query_version};
+        m_current_progress = Progress{uploadable,      downloadable,      uploaded,        downloaded,
+                                      upload_estimate, download_estimate, snapshot_version};
 
         for (auto it = m_packages.begin(); it != m_packages.end();) {
             bool should_delete = false;
@@ -1320,14 +1318,6 @@ SyncProgressNotifier::NotifierPackage::create_invocation(Progress const& current
         if (!is_download && snapshot_version > current_progress.snapshot_version)
             return [] {};
 
-        // If this is a non-streaming download progress update and this notifier was
-        // created for a later query version (e.g. we're currently downloading
-        // subscription set version zero, but subscription set version 1 existed
-        // when the notifier was registered), then we want to skip this callback.
-        if (is_download && current_progress.query_version < pending_query_version) {
-            return [] {};
-        }
-
         // The initial download size we get from the server is the uncompacted
         // size, and so the download may complete before we actually receive
         // that much data. When that happens, transferrable will drop and we
@@ -1347,8 +1337,7 @@ SyncProgressNotifier::NotifierPackage::create_invocation(Progress const& current
 
     // A notifier is expired if at least as many bytes have been transferred
     // as were originally considered transferrable.
-    is_expired =
-        !is_streaming && (transfered >= transferable && (!is_download || !pending_query_version || estimate >= 1.0));
+    is_expired = !is_streaming && transfered >= transferable;
     return [=, notifier = notifier] {
         notifier(transfered, transferable, estimate);
     };

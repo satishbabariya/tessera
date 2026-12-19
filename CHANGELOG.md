@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Added
+
+* **Asymmetric tables work over partition-based sync.** Objects written to a
+  `TopLevelAsymmetric` table are uploaded to the server and removed from the
+  client, so the server collects them and no client downloads them: write-only
+  ingest, for telemetry, logs and the like. The server keeps the objects in its
+  own file and leaves them out of the history other clients download, so they
+  never cross the wire to anyone but the server. Upstream accepted these tables
+  only under flexible sync, because only Atlas ingested them. A local realm
+  still refuses them. See
+  `docs/findings/2-asymmetric-tables-and-flx-leftovers.md`.
+
+### Removed
+
+* The rest of flexible sync's public API, none of which anything used:
+  - `SchemaValidationMode::SyncFLX`. Use `SyncPBS`, which now accepts
+    asymmetric tables;
+  - `ErrorCodes::SubscriptionFailed`, `NoSubscriptionForWrite`,
+    `InvalidSubscriptionQuery` and `SyncSchemaMigrationError`, their
+    `RLM_ERR_*` values (1016, 1026, 1031, 1046, which stay reserved) and the
+    `NoSubscriptionForWrite` and `SyncSchemaMigrationFailed` exceptions;
+  - `SyncClientHookEvent::BootstrapMessageProcessed`, `BootstrapProcessed`
+    and `BootstrapBatchAboutToProcess`;
+  - the `query_version` argument, always 0, from
+    `sync::Session::ProgressHandler` (which now takes seven arguments), from
+    `SyncClientHookData` and from `SyncProgressNotifier`.
+
+  This breaks source compatibility for code that named any of them.
+
 ## 0.6.0 (2026-12-19)
 
 ### What 0.6.0 changes for you

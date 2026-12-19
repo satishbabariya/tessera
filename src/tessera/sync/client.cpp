@@ -136,15 +136,13 @@ private:
         uint64_t uploadable;
         uint64_t downloaded;
         uint64_t downloadable;
-        int64_t query_version = 0;
         double download_estimate;
 
         // Does not check snapshot
         bool operator==(const ReportedProgress& p) const noexcept
         {
             return uploaded == p.uploaded && uploadable == p.uploadable && downloaded == p.downloaded &&
-                   downloadable == p.downloadable && query_version == p.query_version &&
-                   download_estimate == p.download_estimate;
+                   downloadable == p.downloadable && download_estimate == p.download_estimate;
         }
     };
     std::optional<ReportedProgress> m_reported_progress;
@@ -796,8 +794,7 @@ SyncClientHookAction SessionImpl::call_debug_hook(const SyncClientHookData& data
 }
 
 SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, const SyncProgress& progress,
-                                                  int64_t query_version, DownloadBatchState batch_state,
-                                                  size_t num_changesets)
+                                                  DownloadBatchState batch_state, size_t num_changesets)
 {
     if (TESSERA_LIKELY(!m_wrapper.m_debug_hook)) {
         return SyncClientHookAction::NoAction;
@@ -811,7 +808,6 @@ SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, con
     data.batch_state = batch_state;
     data.progress = progress;
     data.num_changesets = num_changesets;
-    data.query_version = query_version;
 
     return call_debug_hook(data);
 }
@@ -830,7 +826,6 @@ SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, con
     data.batch_state = DownloadBatchState::SteadyState;
     data.progress = m_progress;
     data.num_changesets = 0;
-    data.query_version = 0;
     data.error_info = error_info;
 
     return call_debug_hook(data);
@@ -1346,15 +1341,14 @@ void SessionWrapper::report_progress(ReportedProgress& p, DownloadableProgress d
             ss << std::fixed << std::setprecision(4) << d;
             return ss.str();
         };
-        m_sess->logger.debug(
-            "Progress handler called, downloaded = %1, downloadable = %2, estimate = %3, "
-            "uploaded = %4, uploadable = %5, estimate = %6, snapshot version = %7, query_version = %8",
-            p.downloaded, p.downloadable, to_str(p.download_estimate), p.uploaded, p.uploadable,
-            to_str(upload_estimate), p.snapshot, p.query_version);
+        m_sess->logger.debug("Progress handler called, downloaded = %1, downloadable = %2, estimate = %3, "
+                             "uploaded = %4, uploadable = %5, estimate = %6, snapshot version = %7",
+                             p.downloaded, p.downloadable, to_str(p.download_estimate), p.uploaded, p.uploadable,
+                             to_str(upload_estimate), p.snapshot);
     }
 
     m_progress_handler(p.downloaded, p.downloadable, p.uploaded, p.uploadable, p.snapshot, p.download_estimate,
-                       upload_estimate, p.query_version);
+                       upload_estimate);
 }
 
 void SessionWrapper::handle_pending_client_reset_acknowledgement()

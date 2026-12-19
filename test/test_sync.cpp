@@ -3010,7 +3010,7 @@ TEST(Sync_UploadDownloadProgress_1)
             return *ret;
         };
         config.progress_handler = [&](uint64_t downloaded, uint64_t downloadable, uint64_t uploaded,
-                                      uint64_t uploadable, uint64_t snapshot, double, double, int64_t) {
+                                      uint64_t uploadable, uint64_t snapshot, double, double) {
             std::lock_guard lk(progress_mutex);
             observed_progress = ProgressInfo{downloaded, downloadable, uploaded, uploadable, snapshot};
             progress_cv.notify_one();
@@ -3072,7 +3072,7 @@ TEST(Sync_UploadDownloadProgress_1)
         auto pf = util::make_promise_future<int>();
         Session::Config config;
         config.progress_handler = [&](uint64_t downloaded, uint64_t downloadable, uint64_t uploaded,
-                                      uint64_t uploadable, uint64_t snapshot, double, double, int64_t) {
+                                      uint64_t uploadable, uint64_t snapshot, double, double) {
             CHECK_EQUAL(downloaded, first_run_progress.downloaded_bytes);
             CHECK_EQUAL(downloadable, first_run_progress.downloadable_bytes);
             CHECK_EQUAL(uploaded, first_run_progress.uploaded_bytes);
@@ -3111,7 +3111,7 @@ TEST(Sync_UploadDownloadProgress_2)
 
     Session::Config config_1;
     config_1.progress_handler = [&](uint64_t downloaded_bytes, uint64_t downloadable_bytes, uint64_t uploaded_bytes,
-                                    uint64_t uploadable_bytes, uint64_t snapshot_version, double, double, int64_t) {
+                                    uint64_t uploadable_bytes, uint64_t snapshot_version, double, double) {
         downloaded_bytes_1 = downloaded_bytes;
         downloadable_bytes_1 = downloadable_bytes;
         uploaded_bytes_1 = uploaded_bytes;
@@ -3127,7 +3127,7 @@ TEST(Sync_UploadDownloadProgress_2)
 
     Session::Config config_2;
     config_2.progress_handler = [&](uint64_t downloaded_bytes, uint64_t downloadable_bytes, uint64_t uploaded_bytes,
-                                    uint64_t uploadable_bytes, uint64_t snapshot_version, double, double, int64_t) {
+                                    uint64_t uploadable_bytes, uint64_t snapshot_version, double, double) {
         downloaded_bytes_2 = downloaded_bytes;
         downloadable_bytes_2 = downloadable_bytes;
         uploaded_bytes_2 = uploaded_bytes;
@@ -3326,7 +3326,7 @@ TEST(Sync_UploadDownloadProgress_3)
     config.realm_identifier = "/test";
     config.progress_handler = [&, entry = 0](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                              uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                             uint_fast64_t snapshot_version, double, double, int64_t) mutable {
+                                             uint_fast64_t snapshot_version, double, double) mutable {
         downloaded_bytes_1 = downloaded_bytes;
         downloadable_bytes_1 = downloadable_bytes;
         uploaded_bytes_1 = uploaded_bytes;
@@ -3434,7 +3434,7 @@ TEST(Sync_UploadDownloadProgress_4)
     Session::Config config_1;
     config_1.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                     uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                    uint_fast64_t snapshot_version, double, double, int64_t) {
+                                    uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(downloaded_bytes, 0);
         CHECK_EQUAL(downloadable_bytes, 0);
         CHECK_NOT_EQUAL(uploadable_bytes, 0);
@@ -3476,7 +3476,7 @@ TEST(Sync_UploadDownloadProgress_4)
     Session::Config config_2;
     config_2.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                     uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                    uint_fast64_t snapshot_version, double, double, int64_t) {
+                                    uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(uploaded_bytes, 0);
         CHECK_EQUAL(uploadable_bytes, 0);
 
@@ -3524,7 +3524,7 @@ TEST(Sync_UploadDownloadProgress_5)
     Session::Config config;
     config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                   uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                  uint_fast64_t snapshot_version, double, double, int64_t) {
+                                  uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(downloaded_bytes, 0);
         CHECK_EQUAL(downloadable_bytes, 0);
         CHECK_EQUAL(uploaded_bytes, 0);
@@ -3588,7 +3588,7 @@ TEST(Sync_UploadDownloadProgress_6)
     session_config.signed_user_token = g_signed_test_user_token;
     session_config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                           uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                          uint_fast64_t snapshot_version, double, double, int64_t) {
+                                          uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(downloaded_bytes, 0);
         CHECK_EQUAL(downloadable_bytes, 0);
         CHECK_EQUAL(uploaded_bytes, 0);
@@ -3674,7 +3674,7 @@ TEST(Sync_UploadProgress_EmptyCommits)
     std::atomic<int> entry = 0;
     Session::Config config;
     config.progress_handler = [&](uint_fast64_t, uint_fast64_t, uint_fast64_t, uint_fast64_t, uint_fast64_t, double,
-                                  double, int64_t) {
+                                  double) {
         ++entry;
     };
 
@@ -3976,7 +3976,7 @@ TEST_IF(Sync_MergeLargeBinary, !(TESSERA_ARCHITECTURE_X86_32))
 
     auto progress_handler_1 = [&](std::uint_fast64_t downloaded_bytes, std::uint_fast64_t downloadable_bytes,
                                   std::uint_fast64_t uploaded_bytes, std::uint_fast64_t uploadable_bytes,
-                                  std::uint_fast64_t, double, double, int64_t) {
+                                  std::uint_fast64_t, double, double) {
         downloaded_bytes_1 = downloaded_bytes;
         downloadable_bytes_1 = downloadable_bytes;
         uploaded_bytes_1 = uploaded_bytes;
@@ -3990,7 +3990,7 @@ TEST_IF(Sync_MergeLargeBinary, !(TESSERA_ARCHITECTURE_X86_32))
 
     auto progress_handler_2 = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                   uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes, uint_fast64_t, double,
-                                  double, int64_t) {
+                                  double) {
         downloaded_bytes_2 = downloaded_bytes;
         downloadable_bytes_2 = downloadable_bytes;
         uploaded_bytes_2 = uploaded_bytes;
@@ -4130,7 +4130,7 @@ TEST(Sync_MergeLargeBinaryReducedMemory)
 
     auto progress_handler_1 = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                   uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                  uint_fast64_t /* snapshot_version */, double, double, int64_t) {
+                                  uint_fast64_t /* snapshot_version */, double, double) {
         downloaded_bytes_1 = downloaded_bytes;
         downloadable_bytes_1 = downloadable_bytes;
         uploaded_bytes_1 = uploaded_bytes;
@@ -4144,7 +4144,7 @@ TEST(Sync_MergeLargeBinaryReducedMemory)
 
     auto progress_handler_2 = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                   uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                  uint_fast64_t /* snapshot_version */, double, double, int64_t) {
+                                  uint_fast64_t /* snapshot_version */, double, double) {
         downloaded_bytes_2 = downloaded_bytes;
         downloadable_bytes_2 = downloadable_bytes;
         uploaded_bytes_2 = uploaded_bytes;
@@ -4559,7 +4559,7 @@ TEST(Sync_BatchedUploadMessages)
     auto pf = util::make_promise_future();
     config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                   uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes, uint_fast64_t, double,
-                                  double, int64_t) {
+                                  double) {
         CHECK_GREATER(uploadable_bytes, 1000);
 
         // This is the important check. If the changesets were not batched,
@@ -4611,7 +4611,7 @@ TEST(Sync_UploadLogCompactionEnabled)
     Session::Config session_config;
     session_config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                           uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                          uint_fast64_t snapshot_version, double, double, int64_t) {
+                                          uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(downloaded_bytes, downloadable_bytes);
         CHECK_EQUAL(0, uploaded_bytes);
         CHECK_EQUAL(0, uploadable_bytes);
@@ -4667,7 +4667,7 @@ TEST(Sync_UploadLogCompactionDisabled)
     Session::Config session_config;
     session_config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                           uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                          uint_fast64_t snapshot_version, double, double, int64_t) {
+                                          uint_fast64_t snapshot_version, double, double) {
         CHECK_EQUAL(downloaded_bytes, downloadable_bytes);
         CHECK_EQUAL(0, uploaded_bytes);
         CHECK_EQUAL(0, uploadable_bytes);

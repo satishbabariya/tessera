@@ -95,7 +95,6 @@ public:
         ObjectAlreadyExists = RLM_ERR_OBJECT_ALREADY_EXISTS,
         NotCloneable = RLM_ERR_NOT_CLONABLE,
         BadChangeset = RLM_ERR_BAD_CHANGESET,
-        SubscriptionFailed = RLM_ERR_SUBSCRIPTION_FAILED,
         FileOperationFailed = RLM_ERR_FILE_OPERATION_FAILED,
         PermissionDenied = RLM_ERR_FILE_PERMISSION_DENIED,
         FileNotFound = RLM_ERR_FILE_NOT_FOUND,
@@ -105,14 +104,12 @@ public:
         IncompatibleHistories = RLM_ERR_INCOMPATIBLE_HISTORIES,
         FileFormatUpgradeRequired = RLM_ERR_FILE_FORMAT_UPGRADE_REQUIRED,
         SchemaVersionMismatch = RLM_ERR_SCHEMA_VERSION_MISMATCH,
-        NoSubscriptionForWrite = RLM_ERR_NO_SUBSCRIPTION_FOR_WRITE,
         BadVersion = RLM_ERR_BAD_VERSION,
         OperationAborted = RLM_ERR_OPERATION_ABORTED,
 
         AutoClientResetFailed = RLM_ERR_AUTO_CLIENT_RESET_FAILED,
         BadSyncPartitionValue = RLM_ERR_BAD_SYNC_PARTITION_VALUE,
         ConnectionClosed = RLM_ERR_CONNECTION_CLOSED,
-        InvalidSubscriptionQuery = RLM_ERR_INVALID_SUBSCRIPTION_QUERY,
         SyncClientResetRequired = RLM_ERR_SYNC_CLIENT_RESET_REQUIRED,
         SyncCompensatingWrite = RLM_ERR_SYNC_COMPENSATING_WRITE,
         SyncConnectFailed = RLM_ERR_SYNC_CONNECT_FAILED,
@@ -127,7 +124,6 @@ public:
         WrongSyncType = RLM_ERR_WRONG_SYNC_TYPE,
         SyncWriteNotAllowed = RLM_ERR_SYNC_WRITE_NOT_ALLOWED,
         SyncLocalClockBeforeEpoch = RLM_ERR_SYNC_LOCAL_CLOCK_BEFORE_EPOCH,
-        SyncSchemaMigrationError = RLM_ERR_SYNC_SCHEMA_MIGRATION_ERROR,
 
         SystemError = RLM_ERR_SYSTEM_ERROR,
 

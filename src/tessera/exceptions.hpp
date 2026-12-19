@@ -257,14 +257,6 @@ struct IllegalOperation : LogicError {
     ~IllegalOperation() noexcept override;
 };
 
-struct NoSubscriptionForWrite : RuntimeError {
-    NoSubscriptionForWrite(std::string_view msg)
-        : RuntimeError(ErrorCodes::NoSubscriptionForWrite, msg)
-    {
-    }
-    ~NoSubscriptionForWrite() noexcept override;
-};
-
 
 struct WrongTransactionState : LogicError {
     WrongTransactionState(std::string_view msg)
@@ -304,14 +296,6 @@ struct MigrationFailed : LogicError {
     {
     }
     ~MigrationFailed() noexcept override;
-};
-
-struct SyncSchemaMigrationFailed : LogicError {
-    SyncSchemaMigrationFailed(std::string_view msg)
-        : LogicError(ErrorCodes::SyncSchemaMigrationError, msg)
-    {
-    }
-    ~SyncSchemaMigrationFailed() noexcept override;
 };
 
 struct ObjectAlreadyExists : RuntimeError {

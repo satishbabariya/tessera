@@ -62,6 +62,10 @@ names were removed in a follow-up, together with the now-unused
 
 ## Deliberately left
 
+The validation mode, asymmetric tables, `query_version`, the bootstrap hook
+events and the four error codes below were settled in Phase 2; see
+[2-asymmetric-tables-and-flx-leftovers.md](2-asymmetric-tables-and-flx-leftovers.md).
+
 | | Why |
 |---|---|
 | `ProtocolError` codes 113, 232, 234, 235, 236 and `get_current_protocol_version() == 14` | They are wire protocol, not client behaviour. Choosing Tessera's protocol version and pruning the codes is the next Phase 1 item, done once with `docs/protocol.md` |

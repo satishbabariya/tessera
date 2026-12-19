@@ -381,10 +381,7 @@ TEST_CASE("Schema") {
                  ObjectSchema::ObjectType::TopLevelAsymmetric,
                  {{"_id", PropertyType::Int, Property::IsPrimary{true}}, {"street", PropertyType::String}}},
             };
-            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncFLX));
-            REQUIRE_EXCEPTION(schema.validate(SchemaValidationMode::SyncPBS), SchemaValidationFailed,
-                              Catch::Matchers::ContainsSubstring(
-                                  "Asymmetric table 'location' not allowed in partition based sync"));
+            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncPBS));
         }
 
         SECTION("asymmetric tables not allowed in local realm") {
@@ -405,7 +402,7 @@ TEST_CASE("Schema") {
                  {{"_id", PropertyType::Int, Property::IsPrimary{true}}}},
             };
             REQUIRE_EXCEPTION(
-                schema.validate(SchemaValidationMode::SyncFLX), SchemaValidationFailed,
+                schema.validate(SchemaValidationMode::SyncPBS), SchemaValidationFailed,
                 ContainsSubstring(
                     "Property 'object.link' of type 'object' cannot be a link to an asymmetric object."));
         }
@@ -419,7 +416,7 @@ TEST_CASE("Schema") {
                 {"link target",
                  {{"_id", PropertyType::Int, Property::IsPrimary{true}}, {"value", PropertyType::Int}}},
             };
-            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncFLX));
+            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncPBS));
         }
 
         SECTION("allow embedded objects with asymmetric sync") {
@@ -430,7 +427,7 @@ TEST_CASE("Schema") {
                   {"link", PropertyType::Object | PropertyType::Nullable, "link target"}}},
                 {"link target", ObjectSchema::ObjectType::Embedded, {{"value", PropertyType::Int}}},
             };
-            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncFLX));
+            REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::SyncPBS));
         }
 
         SECTION("rejects array properties with no target object") {

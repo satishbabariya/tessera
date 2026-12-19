@@ -441,4 +441,50 @@ TEST(ChangesetParser_BadInternString_InvalidUse)
     CHECK_BADCHANGESET(buffer, "Invalid interned string");
 }
 
+// What the server records after removing an asymmetric table's instructions
+// from a changeset: the strings only those instructions used must not be in
+// the encoding, and the instructions that remain must decode unchanged.
+TEST(ChangesetEncoding_WithoutUnreferencedStrings)
+{
+    Changeset changeset;
+    CreateObject secret;
+    secret.table = changeset.intern_string("Reading");
+    secret.object = PrimaryKey{changeset.intern_string("secret-device-id")};
+    changeset.push_back(secret);
+
+    sync::instr::Update kept;
+    kept.table = changeset.intern_string("Foo");
+    kept.object = PrimaryKey{changeset.intern_string("visible-key")};
+    kept.field = changeset.intern_string("bar");
+    kept.value = Payload{changeset.append_string("visible value")};
+    changeset.push_back(kept);
+
+    changeset.erase_stable(changeset.begin());
+
+    sync::ChangesetEncoder encoder;
+    encoder.encode_single_without_unreferenced_strings(changeset);
+    auto buffer = encoder.release();
+    std::string bytes(buffer.data(), buffer.size());
+    CHECK(bytes.find("secret-device-id") == std::string::npos);
+    CHECK(bytes.find("Reading") == std::string::npos);
+
+    // encode_changeset() keeps them, which is why the server does not use it
+    // here.
+    sync::ChangesetEncoder::Buffer plain;
+    encode_changeset(changeset, plain);
+    CHECK(std::string(plain.data(), plain.size()).find("secret-device-id") != std::string::npos);
+
+    using tessera::util::SimpleInputStream;
+    SimpleInputStream stream{buffer};
+    Changeset parsed;
+    parse_changeset(stream, parsed);
+    CHECK_EQUAL(parsed.size(), 1);
+    auto& instr = (*parsed.begin())->get_as<sync::instr::Update>();
+    CHECK_EQUAL(parsed.get_string(instr.table), "Foo");
+    CHECK_EQUAL(parsed.get_string(instr.field), "bar");
+    CHECK_EQUAL(parsed.get_string(mpark::get<sync::InternString>(instr.object)), "visible-key");
+    CHECK_EQUAL(parsed.get_string(instr.value.data.str), "visible value");
+    CHECK_EQUAL(parsed.interned_strings().size(), 3);
+}
+
 } // namespace

@@ -52,13 +52,12 @@ public:
     using ProgressNotifierCallback = void(uint64_t transferred_bytes, uint64_t transferrable_bytes,
                                           double progress_estimate);
 
-    uint64_t register_callback(std::function<ProgressNotifierCallback>, NotifierType direction, bool is_streaming,
-                               int64_t pending_query_version);
+    uint64_t register_callback(std::function<ProgressNotifierCallback>, NotifierType direction, bool is_streaming);
     void unregister_callback(uint64_t);
 
     void set_local_version(uint64_t);
     void update(uint64_t downloaded, uint64_t downloadable, uint64_t uploaded, uint64_t uploadable,
-                uint64_t snapshot_version, double download_estimate, double upload_estimate, int64_t query_version);
+                uint64_t snapshot_version, double download_estimate, double upload_estimate);
 
 private:
     mutable std::mutex m_mutex;
@@ -72,7 +71,6 @@ private:
         double upload_estimate;
         double download_estimate;
         uint64_t snapshot_version;
-        int64_t query_version;
     };
 
     // A PODS encapsulating some information for progress notifier callbacks a binding
@@ -82,7 +80,6 @@ private:
         uint64_t snapshot_version;
         bool is_streaming;
         bool is_download;
-        int64_t pending_query_version = 0;
         std::optional<uint64_t> captured_transferable;
         util::UniqueFunction<void()> create_invocation(const Progress&, bool& is_expired);
     };
@@ -395,7 +392,7 @@ private:
     void cancel_pending_waits(util::CheckedUniqueLock, Status) RELEASE(m_state_mutex);
     enum class ShouldBackup { yes, no };
     void update_error_and_mark_file_for_deletion(SyncError&, ShouldBackup) REQUIRES(m_state_mutex, !m_config_mutex);
-    void handle_progress_update(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, int64_t);
+    void handle_progress_update(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double);
 
     void nonsync_transact_notify(VersionID::version_type) REQUIRES(!m_state_mutex);
 
