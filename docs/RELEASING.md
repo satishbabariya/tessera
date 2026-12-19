@@ -124,10 +124,11 @@ Expected counts, which differ legitimately between configurations:
 
 | Suite | Debug | Release |
 |---|---|---|
-| CoreTests | 1664 | 1659 |
-| SyncTests | 477 | 476 |
-| ObjectStoreTests | 343 | 343 |
-| Tests disabled by `TEST_IF` | 32 | 36 |
+| CoreTests | 1665 | 1660 |
+| SyncTests | 448 | 447 |
+| ObjectStoreTests | 350 | 350 |
+| Tests disabled by `TEST_IF`, CoreTests | 32 | 36 |
+| Tests disabled by `TEST_IF`, SyncTests | 4 | 4 |
 
 Assertion counts were unusable as a baseline, and are usable again.
 
@@ -190,14 +191,18 @@ has not been bisected the same way.
 ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
-**Test counts are stable and are the ones to check.** 1659 / 476 / 343 in
-Release, every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+**Test counts are stable and are the ones to check.** 1660 / 447 / 350 in
+Release at 0.6.0 (1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
-Measured on macOS, 2026-09-02, at `29ec34cbe`. The SyncTests rows moved from
+Measured on macOS by CI, 2026-12-19, on the last commit before 0.6.0 (#78):
+SyncTests fell from 477 to 448 when flexible sync's tests went with it, and
+ObjectStoreTests rose to 350 with `TokenUser`'s eight. Linux runs one more
+SyncTest (449 in Debug) and one fewer ObjectStoreTest (349). The figures this
+table held before then were measured on macOS, 2026-09-02, at `29ec34cbe`. The SyncTests rows moved from
 461/460 when the authentication work added sixteen tests; the one-test Debug to
 Release difference is unchanged. Linux Debug agrees on 1664 and
 reports 31 disabled rather than 32, because `Shared_RobustAgainstDeathDuringWrite`
