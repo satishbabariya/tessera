@@ -92,7 +92,6 @@ public:
     void finalize_before_actualization() noexcept;
 
     // Can be called from any thread.
-    util::Future<std::string> send_test_command(std::string body);
 
     void handle_pending_client_reset_acknowledgement();
 
@@ -848,42 +847,6 @@ void SessionImpl::enable_progress_notifications()
     m_wrapper.m_reliable_download_progress = true;
 }
 
-util::Future<std::string> SessionImpl::send_test_command(std::string body)
-{
-    if (m_state != State::Active) {
-        return Status{ErrorCodes::RuntimeError, "Cannot send a test command for a session that is not active"};
-    }
-
-    try {
-        auto json_body = nlohmann::json::parse(body.begin(), body.end());
-        if (auto it = json_body.find("command"); it == json_body.end() || !it->is_string()) {
-            return Status{ErrorCodes::LogicError,
-                          "Must supply command name in \"command\" field of test command json object"};
-        }
-        if (json_body.size() > 1 && json_body.find("args") == json_body.end()) {
-            return Status{ErrorCodes::LogicError, "Only valid fields in a test command are \"command\" and \"args\""};
-        }
-    }
-    catch (const nlohmann::json::parse_error& e) {
-        return Status{ErrorCodes::LogicError, util::format("Invalid json input to send_test_command: %1", e.what())};
-    }
-
-    auto pf = util::make_promise_future<std::string>();
-    get_client().post([this, promise = std::move(pf.promise), body = std::move(body)](Status status) mutable {
-        // Includes operation_aborted
-        if (!status.is_ok()) {
-            promise.set_error(status);
-            return;
-        }
-
-        auto id = ++m_last_pending_test_command_ident;
-        m_pending_test_commands.push_back(PendingTestCommand{id, std::move(body), std::move(promise)});
-        ensure_enlisted_to_send();
-    });
-
-    return std::move(pf.future);
-}
-
 // ################ SessionWrapper ################
 
 // The SessionWrapper class is held by a sync::Session (which is owned by the SyncSession instance) and
@@ -1394,15 +1357,6 @@ void SessionWrapper::report_progress(ReportedProgress& p, DownloadableProgress d
                        upload_estimate, p.query_version);
 }
 
-util::Future<std::string> SessionWrapper::send_test_command(std::string body)
-{
-    if (!m_sess) {
-        return Status{ErrorCodes::RuntimeError, "session must be activated to send a test command"};
-    }
-
-    return m_sess->send_test_command(std::move(body));
-}
-
 void SessionWrapper::handle_pending_client_reset_acknowledgement()
 {
     TESSERA_ASSERT(!m_finalized);
@@ -1679,11 +1633,6 @@ void Session::abandon() noexcept
     // Session constructor
     util::bind_ptr<SessionWrapper> wrapper{m_impl, util::bind_ptr_base::adopt_tag{}};
     SessionWrapper::abandon(std::move(wrapper));
-}
-
-util::Future<std::string> Session::send_test_command(std::string body)
-{
-    return m_impl->send_test_command(std::move(body));
 }
 
 std::string Session::get_appservices_connection_id()

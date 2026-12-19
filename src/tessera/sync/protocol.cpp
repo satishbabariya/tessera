@@ -38,10 +38,6 @@ const char* get_protocol_error_message(int error_code) noexcept
             return "The server sent an invalid DOWNLOAD message (Bad changeset header syntax)";
         case ProtocolError::bad_changeset_size:
             return "The server sent an invalid DOWNLOAD message (Bad changeset size)";
-        case ProtocolError::switch_to_flx_sync:
-            return "Wrong wire protocol, switch to the flexible sync wire protocol";
-        case ProtocolError::switch_to_pbs:
-            return "Wrong wire protocol, switch to the partition-based sync wire protocol";
 
         case ProtocolError::session_closed:
             return "Session closed (no error)";
@@ -102,8 +98,6 @@ const char* get_protocol_error_message(int error_code) noexcept
             return "Too many sessions in connection (BIND)";
         case ProtocolError::invalid_schema_change:
             return "Invalid schema change (UPLOAD)";
-        case ProtocolError::bad_query:
-            return "Client query is invalid/malformed (IDENT, QUERY)";
         case ProtocolError::object_already_exists:
             return "Client tried to create an object that already exists outside their view (UPLOAD)";
         case ProtocolError::server_permissions_changed:
@@ -116,18 +110,8 @@ const char* get_protocol_error_message(int error_code) noexcept
         case ProtocolError::compensating_write:
             return "Client attempted a write that is disallowed by permissions, or modifies an object outside the "
                    "current query, and the server undid the change";
-        case ProtocolError::migrate_to_flx:
-            return "Server migrated to flexible sync - migrating client to use flexible sync";
         case ProtocolError::bad_progress:
             return "Bad progress information (DOWNLOAD)";
-        case ProtocolError::revert_to_pbs:
-            return "Server rolled back after flexible sync migration - reverting client to partition based "
-                   "sync";
-        case ProtocolError::bad_schema_version:
-            return "Client tried to open a session with an invalid schema version (BIND)";
-        case ProtocolError::schema_version_changed:
-            return "Client opened a session with a new valid schema version - migrating client to use new schema "
-                   "version (BIND)";
     }
     return nullptr;
 }
@@ -168,10 +152,6 @@ Status protocol_error_to_status(ProtocolError error_code, std::string_view msg)
                 return ErrorCodes::SyncProtocolInvariantFailed;
             case ProtocolError::bad_decompression:
                 return ErrorCodes::RuntimeError;
-            case ProtocolError::switch_to_flx_sync:
-                [[fallthrough]];
-            case ProtocolError::switch_to_pbs:
-                return ErrorCodes::WrongSyncType;
 
             case ProtocolError::session_closed:
                 return ErrorCodes::ConnectionClosed;
@@ -201,8 +181,6 @@ Status protocol_error_to_status(ProtocolError error_code, std::string_view msg)
                 return ErrorCodes::SyncUserMismatch;
             case ProtocolError::invalid_schema_change:
                 return ErrorCodes::InvalidSchemaChange;
-            case ProtocolError::bad_query:
-                return ErrorCodes::InvalidSubscriptionQuery;
             case ProtocolError::object_already_exists:
                 return ErrorCodes::ObjectAlreadyExists;
             case ProtocolError::server_permissions_changed:
@@ -215,14 +193,6 @@ Status protocol_error_to_status(ProtocolError error_code, std::string_view msg)
                 return ErrorCodes::SyncCompensatingWrite;
             case ProtocolError::bad_progress:
                 return ErrorCodes::SyncProtocolInvariantFailed;
-            case ProtocolError::migrate_to_flx:
-                [[fallthrough]];
-            case ProtocolError::revert_to_pbs:
-                return ErrorCodes::WrongSyncType;
-            case ProtocolError::bad_schema_version:
-                [[fallthrough]];
-            case ProtocolError::schema_version_changed:
-                return ErrorCodes::SyncSchemaMigrationError;
 
             // These used to fall through to TESSERA_UNREACHABLE(), which
             // terminated the process. A server could abort any client connected

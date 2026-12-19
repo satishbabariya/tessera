@@ -1414,20 +1414,6 @@ void Connection::receive_unbound_message(session_ident_type session_ident)
 }
 
 
-void Connection::receive_test_command_response(session_ident_type session_ident, request_ident_type request_ident,
-                                               std::string_view body)
-{
-    Session* sess = find_and_validate_session(session_ident, "TEST_COMMAND");
-    if (TESSERA_UNLIKELY(!sess)) {
-        return;
-    }
-
-    if (auto status = sess->receive_test_command_response(request_ident, body); !status.is_ok()) {
-        close_due_to_protocol_error(std::move(status));
-    }
-}
-
-
 void Connection::receive_server_log_message(session_ident_type session_ident, util::Logger::Level level,
                                             std::string_view message)
 {
@@ -1768,15 +1754,6 @@ void Session::send_message()
     if (!m_bind_message_sent)
         return send_bind_message(); // Throws
 
-    // Pending test commands can be sent any time after the BIND message is sent
-    const auto has_pending_test_command = std::any_of(m_pending_test_commands.begin(), m_pending_test_commands.end(),
-                                                      [](const PendingTestCommand& command) {
-                                                          return command.pending;
-                                                      });
-    if (has_pending_test_command) {
-        return send_test_command_message();
-    }
-
     if (!m_ident_message_sent) {
         if (have_client_file_ident())
             send_ident_message(); // Throws
@@ -2044,29 +2021,6 @@ void Session::send_json_error_message()
     enlist_to_send(); // Throws
 }
 
-
-void Session::send_test_command_message()
-{
-    TESSERA_ASSERT_EX(m_state == Active, m_state);
-
-    auto it = std::find_if(m_pending_test_commands.begin(), m_pending_test_commands.end(),
-                           [](const PendingTestCommand& command) {
-                               return command.pending;
-                           });
-    TESSERA_ASSERT(it != m_pending_test_commands.end());
-
-    ClientProtocol& protocol = m_conn.get_client_protocol();
-    OutputBuffer& out = m_conn.get_output_buffer();
-    auto session_ident = get_ident();
-
-    logger.info("Sending: TEST_COMMAND \"%1\" (session_ident=%2, request_ident=%3)", it->body, session_ident, it->id);
-    protocol.make_test_command_message(out, session_ident, it->id, it->body);
-
-    m_conn.initiate_write_message(out, this); // Throws;
-    it->pending = false;
-
-    enlist_to_send();
-}
 
 bool Session::client_reset_if_needed()
 {
@@ -2416,24 +2370,6 @@ void Session::suspend(const SessionErrorInfo& info)
     // Ready to send the UNBIND message, if it has not been sent already
     if (!m_unbind_message_sent)
         ensure_enlisted_to_send(); // Throws
-}
-
-Status Session::receive_test_command_response(request_ident_type ident, std::string_view body)
-{
-    logger.info("Received: TEST_COMMAND \"%1\" (session_ident=%2, request_ident=%3)", body, m_ident, ident);
-    auto it = std::find_if(m_pending_test_commands.begin(), m_pending_test_commands.end(),
-                           [&](const PendingTestCommand& command) {
-                               return command.id == ident;
-                           });
-    if (it == m_pending_test_commands.end()) {
-        return {ErrorCodes::SyncProtocolInvariantFailed,
-                util::format("Received test command response for a non-existent ident %1", ident)};
-    }
-
-    it->promise.emplace_value(std::string{body});
-    m_pending_test_commands.erase(it);
-
-    return Status::OK();
 }
 
 void Session::begin_resumption_delay(const ProtocolErrorInfo& error_info)

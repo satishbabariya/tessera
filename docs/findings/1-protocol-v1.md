@@ -96,11 +96,12 @@ Added: a section on message framing, and one on version negotiation.
   `ProtocolError`, `error_codes.h` and their client-side mappings. The
   specification says a version 1 server must not send them and that their
   numbers will not be reused. Removing them from the code changes a public C
-  header and the client's error mapping, so it is separate work.
+  header and the client's error mapping, so it is separate work. *(Done in the
+  next PR for the seven flexible-sync codes; the four obsolete ones stay.)*
 - **TEST_COMMAND.** The client can still send a `test_command` message
   (`Session::send_test_command`), but the Tessera server does not parse it,
   and nothing in the tree calls it. It is not in the specification. It should
-  be removed with the error codes.
+  be removed with the error codes. *(Done in the same follow-up.)*
 - **The `is subserver` flag and `origin file ident`** stay in the message
   formats although version 1 has no way to allocate identifiers for
   subordinate clients. Removing them would change the message shapes for no

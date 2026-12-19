@@ -79,16 +79,6 @@ TEST(Protocol_Codec_JSON_Error)
     compare_out_string(expected_out_string, out, test_context);
 }
 
-TEST(Protocol_Codec_Test_Command)
-{
-    auto protocol = _impl::ClientProtocol();
-    auto out = _impl::ClientProtocol::OutputBuffer();
-
-    std::string expected_out_string = "test_command 234888 1000 17\nsome test command";
-    protocol.make_test_command_message(out, 234888, 1000, "some test command");
-    compare_out_string(expected_out_string, out, test_context);
-}
-
 TEST(Protocol_Codec_Upload)
 {
     auto protocol = _impl::ClientProtocol();

@@ -341,13 +341,6 @@ public:
             return session.get_appservices_connection_id();
         }
 
-        // Supported commands can be found in `handleTestCommandMessage()`
-        // in baas/devicesync/server/qbs_client_handler_functions.go
-        static util::Future<std::string> send_test_command(SyncSession& session, std::string request)
-        {
-            return session.send_test_command(std::move(request));
-        }
-
         static util::Future<void> pause_async(SyncSession& session);
     };
 
@@ -436,7 +429,6 @@ private:
 
     std::string get_appservices_connection_id() const REQUIRES(!m_state_mutex);
 
-    util::Future<std::string> send_test_command(std::string body) REQUIRES(!m_state_mutex);
 
     std::function<TransactionCallback> m_sync_transact_callback GUARDED_BY(m_state_mutex);
 

@@ -56,8 +56,9 @@ reset. It is not. `PendingResetStore` uses the generic schema helpers in
 stores gone, nothing outside its own file and its tests uses that class, and
 the `c_flx_subscription_store`, `c_pending_bootstraps` and
 `c_flx_migration_store` names beside it are unused too. Keeping the tests did
-no harm, but they protect code with no caller. Removing the class, its tests
-and those names is a follow-up.
+no harm, but they protect code with no caller. The class, its tests and those
+names were removed in a follow-up, together with the now-unused
+`c_pending_reset_store` name.
 
 ## Deliberately left
 

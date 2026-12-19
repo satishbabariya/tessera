@@ -563,7 +563,6 @@ private:
 
     void receive_mark_message(session_ident_type, request_ident_type);
     void receive_unbound_message(session_ident_type);
-    void receive_test_command_response(session_ident_type, request_ident_type, std::string_view body);
     void receive_server_log_message(session_ident_type, util::Logger::Level, std::string_view body);
     void receive_appservices_request_id(std::string_view coid);
     void handle_protocol_error(Status status);
@@ -802,16 +801,7 @@ public:
 
     void force_close();
 
-    util::Future<std::string> send_test_command(std::string body);
-
 private:
-    struct PendingTestCommand {
-        request_ident_type id;
-        std::string body;
-        util::Promise<std::string> promise;
-        bool pending = true;
-    };
-
     /// Fetch a reference to the remote virtual path of the Realm associated
     /// with this session.
     ///
@@ -1029,8 +1019,6 @@ private:
 
     SessionWrapper& m_wrapper;
 
-    request_ident_type m_last_pending_test_command_ident = 0;
-    std::list<PendingTestCommand> m_pending_test_commands;
 
     static std::shared_ptr<util::Logger> make_logger(session_ident_type, std::shared_ptr<util::Logger> base_logger);
 
@@ -1068,13 +1056,11 @@ private:
     void send_alloc_message();
     void send_unbind_message();
     void send_json_error_message();
-    void send_test_command_message();
     Status receive_ident_message(SaltedFileIdent);
     Status receive_download_message(const DownloadMessage& message);
     Status receive_mark_message(request_ident_type);
     Status receive_unbound_message();
     Status receive_error_message(const ProtocolErrorInfo& info);
-    Status receive_test_command_response(request_ident_type, std::string_view body);
 
     void initiate_rebind();
     void reset_protocol_state() noexcept;
