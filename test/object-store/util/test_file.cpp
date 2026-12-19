@@ -205,7 +205,7 @@ SyncServer::SyncServer(const SyncServer::Config& config)
 SyncServer::~SyncServer()
 {
     stop();
-    if (m_owns_root_dir) {
+    if (m_owns_root_dir && !std::getenv("TESSERA_KEEP_TEST_FILES")) {
         try {
             util::try_remove_dir_recursive(m_local_root_dir);
         }

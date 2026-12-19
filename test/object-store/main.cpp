@@ -19,6 +19,7 @@
 #include <tessera/util/file.hpp>
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -46,7 +47,9 @@ void set_temp_dir(const std::string& dir)
 // tests by orders of magnitude. Set TESSERA_KEEP_TEST_FILES to keep them.
 int main(int argc, const char** argv)
 {
-    const std::string run_dir = tessera::util::make_temp_dir();
+    // The runner changes directory before the tests start, so a relative
+    // TMPDIR would point somewhere else by then.
+    const std::string run_dir = std::filesystem::absolute(tessera::util::make_temp_dir()).string();
     set_temp_dir(run_dir);
 
     int result = run_object_store_tests(argc, argv);
