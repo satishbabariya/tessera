@@ -30,6 +30,12 @@
 
 ### Fixed
 
+* The Linux CI jobs run on `ubuntu-24.04` rather than `ubuntu-latest`.
+  GitHub moved `ubuntu-latest` to 26.04, which carries no clang-18, so the
+  required `ubuntu-latest clang Debug` check failed at configure on every pull
+  request. The job names still say `ubuntu-latest`, because the required checks
+  are matched by name; the nightly sanitizer and fuzzer jobs are pinned too.
+
 * Three tests of the sync metadata schema versions table lived in the
   subscription store's test file, though the table is used by every client
   reset. They are in `test/test_sync_metadata_schema.cpp` now, rather than

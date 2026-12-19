@@ -12,7 +12,9 @@ jobs:
   # are nightly rather than merge-gating.
   sanitizers:
     name: sanitizer ${{ matrix.san }}
-    runs-on: ubuntu-latest
+    # Pinned for clang-18, which ubuntu-latest (26.04 since December 2026) does
+    # not carry. See the same note in build.yml.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +154,7 @@ jobs:
   # the clean-clone job above, two comments having run together, so the reason
   # for fuzzing was filed under cloning and this job had no stated reason at all.
   fuzzers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # clang-18; see the sanitizers job
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { submodules: recursive }

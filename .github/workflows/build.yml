@@ -18,7 +18,15 @@ concurrency:
 jobs:
   build:
     name: ${{ matrix.os }} ${{ matrix.compiler }} ${{ matrix.build_type }}
-    runs-on: ${{ matrix.os }}
+    # `runner` pins the image; `os` stays in the job name because the six
+    # required checks on main are matched by name, and renaming them would turn
+    # every pull request into one waiting on checks that never report.
+    #
+    # ubuntu-latest moved to 26.04 in December 2026, which has no clang-18, and
+    # the clang job failed at configure on every pull request from then on. The
+    # README promises gcc-13 and clang-18, so the image they exist on is pinned
+    # rather than the compilers floated to whatever the new image carries.
+    runs-on: ${{ matrix.runner || matrix.os }}
     # A test that dead-locks would otherwise hold a runner for GitHub's six-hour
     # default; the whole matrix finishes well inside 60. This stays as a
     # backstop, but the per-step timeouts below are what should fire first --
@@ -40,9 +48,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, compiler: gcc,   cc: gcc-13,   cxx: g++-13,     build_type: Debug }
-          - { os: ubuntu-latest, compiler: clang, cc: clang-18, cxx: clang++-18, build_type: Debug }
-          - { os: ubuntu-latest, compiler: gcc,   cc: gcc-13,   cxx: g++-13,     build_type: Release }
+          - { os: ubuntu-latest, runner: ubuntu-24.04, compiler: gcc,   cc: gcc-13,   cxx: g++-13,     build_type: Debug }
+          - { os: ubuntu-latest, runner: ubuntu-24.04, compiler: clang, cc: clang-18, cxx: clang++-18, build_type: Debug }
+          - { os: ubuntu-latest, runner: ubuntu-24.04, compiler: gcc,   cc: gcc-13,   cxx: g++-13,     build_type: Release }
           - { os: macos-latest,  compiler: clang, cc: clang,    cxx: clang++,    build_type: Debug }
           - { os: macos-latest,  compiler: clang, cc: clang,    cxx: clang++,    build_type: Release }
 
