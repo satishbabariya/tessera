@@ -127,8 +127,6 @@ enum class ClientResyncMode : unsigned char {
 #define TESSERA_FOR_EACH_SYNC_CLIENT_HOOK_EVENT(X) \
     X(DownloadMessageReceived),                  \
     X(DownloadMessageIntegrated),                \
-    X(BootstrapMessageProcessed),                \
-    X(BootstrapProcessed),                       \
     X(ErrorMessageReceived),                     \
     X(SessionActivating),                        \
     X(SessionSuspended),                         \
@@ -137,7 +135,6 @@ enum class ClientResyncMode : unsigned char {
     X(BindMessageSent),                          \
     X(IdentMessageSent),                         \
     X(ClientResetMergeComplete),                 \
-    X(BootstrapBatchAboutToProcess),             \
     X(UploadMessageSent)
 // clang-format on
 
@@ -172,7 +169,6 @@ inline std::ostream& operator<<(std::ostream& os, SyncClientHookAction action)
 struct SyncClientHookData {
     SyncClientHookEvent event;
     sync::SyncProgress progress;
-    int64_t query_version;
     sync::DownloadBatchState batch_state;
     size_t num_changesets;
     const sync::ProtocolErrorInfo* error_info = nullptr;

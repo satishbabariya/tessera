@@ -2135,7 +2135,6 @@ Status Session::receive_download_message(const DownloadMessage& message)
     if (m_state != Active)
         return Status::OK();
 
-    const int64_t query_version = 0;
     enable_progress_notifications();
 
     auto&& progress = message.progress;
@@ -2202,8 +2201,8 @@ Status Session::receive_download_message(const DownloadMessage& message)
         }
     }
 
-    auto hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageReceived, progress, query_version,
-                                       message.batch_state, message.changesets.size());
+    auto hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageReceived, progress, message.batch_state,
+                                       message.changesets.size());
     if (hook_action == SyncClientHookAction::EarlyReturn) {
         return Status::OK();
     }
@@ -2212,8 +2211,8 @@ Status Session::receive_download_message(const DownloadMessage& message)
     initiate_integrate_changesets(message.downloadable.as_bytes(), message.batch_state, progress,
                                   message.changesets); // Throws
 
-    hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageIntegrated, progress, query_version,
-                                  message.batch_state, message.changesets.size());
+    hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageIntegrated, progress, message.batch_state,
+                                  message.changesets.size());
     if (hook_action == SyncClientHookAction::EarlyReturn) {
         return Status::OK();
     }

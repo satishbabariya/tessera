@@ -54,6 +54,7 @@ if(TESSERA_ENABLE_SYNC)
         sync/session/wait_for_completion.cpp
         sync/sync_manager.cpp
         sync/token_user.cpp
+        sync/asymmetric.cpp
         util/sync/sync_test_utils.cpp
     )
 

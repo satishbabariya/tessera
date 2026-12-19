@@ -1069,8 +1069,7 @@ private:
     Status check_received_sync_progress(const SyncProgress&) noexcept;
     void check_for_download_completion();
 
-    SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const SyncProgress&, int64_t, DownloadBatchState,
-                                         size_t);
+    SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const SyncProgress&, DownloadBatchState, size_t);
     SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const ProtocolErrorInfo* = nullptr);
     SyncClientHookAction call_debug_hook(const SyncClientHookData& data);
 

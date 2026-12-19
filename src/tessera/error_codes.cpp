@@ -38,7 +38,6 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case CallbackFailed:
         case MaximumFileSizeExceeded:
         case MultipleSyncAgents:
-        case NoSubscriptionForWrite:
         case NotCloneable:
         case ObjectAlreadyExists:
         case OutOfDiskSpace:
@@ -53,7 +52,6 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case AutoClientResetFailed:
         case BadChangeset:
         case ConnectionClosed:
-        case SubscriptionFailed:
         case SyncClientResetRequired:
         case SyncCompensatingWrite:
         case SyncPermissionDenied:
@@ -62,7 +60,6 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case SyncUserMismatch:
         case SyncWriteNotAllowed:
         case SyncLocalClockBeforeEpoch:
-        case SyncSchemaMigrationError:
             return ErrorCategory().set(ErrorCategory::runtime_error).set(ErrorCategory::sync_error);
 
         case SyncConnectFailed:
@@ -141,7 +138,6 @@ ErrorCategory ErrorCodes::error_categories(Error code)
             return ErrorCategory().set(ErrorCategory::invalid_argument).set(ErrorCategory::logic_error);
 
         case BadSyncPartitionValue:
-        case InvalidSubscriptionQuery:
         case SyncInvalidSchemaChange:
         case WrongSyncType:
             return ErrorCategory()
@@ -333,7 +329,6 @@ static const constexpr MapElem string_to_error_code[] = {
     {"InvalidServerResponse", ErrorCodes::InvalidServerResponse},
     {"InvalidSession", ErrorCodes::InvalidSession},
     {"InvalidSortDescriptor", ErrorCodes::InvalidSortDescriptor},
-    {"InvalidSubscriptionQuery", ErrorCodes::InvalidSubscriptionQuery},
     {"InvalidTableRef", ErrorCodes::InvalidTableRef},
     {"InvalidatedObject", ErrorCodes::InvalidatedObject},
     {"KeyAlreadyUsed", ErrorCodes::KeyAlreadyUsed},
@@ -354,7 +349,6 @@ static const constexpr MapElem string_to_error_code[] = {
     {"MongoDBError", ErrorCodes::MongoDBError},
     {"MultipleSyncAgents", ErrorCodes::MultipleSyncAgents},
     {"NoMatchingRuleFound", ErrorCodes::NoMatchingRuleFound},
-    {"NoSubscriptionForWrite", ErrorCodes::NoSubscriptionForWrite},
     {"NoSuchTable", ErrorCodes::NoSuchTable},
     {"NotCallable", ErrorCodes::NotCallable},
     {"NotCloneable", ErrorCodes::NotCloneable},
@@ -387,7 +381,6 @@ static const constexpr MapElem string_to_error_code[] = {
     {"ServiceNotFound", ErrorCodes::ServiceNotFound},
     {"ServiceTypeNotFound", ErrorCodes::ServiceTypeNotFound},
     {"StaleAccessor", ErrorCodes::StaleAccessor},
-    {"SubscriptionFailed", ErrorCodes::SubscriptionFailed},
     {"SyncClientResetRequired", ErrorCodes::SyncClientResetRequired},
     {"SyncCompensatingWrite", ErrorCodes::SyncCompensatingWrite},
     {"SyncConnectFailed", ErrorCodes::SyncConnectFailed},
