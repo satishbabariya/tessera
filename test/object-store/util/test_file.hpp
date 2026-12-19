@@ -108,6 +108,10 @@ public:
         StartImmediately start_immediately = true;
         EnableSSL ssl = false;
         std::string local_dir;
+        // A PEM public key. When set, the server verifies every client's
+        // access token against it, as a deployed server does; when empty it
+        // authenticates nobody.
+        std::string public_key_path;
     };
 
     SyncServer(const Config& config);
@@ -178,16 +182,8 @@ struct TestUser : tessera::SyncUser {
     {
         return m_user_id;
     }
-    std::string app_id() const noexcept override
-    {
-        return "app id";
-    }
 
     std::string access_token() const override
-    {
-        return m_access_token;
-    }
-    std::string refresh_token() const override
     {
         return m_access_token;
     }

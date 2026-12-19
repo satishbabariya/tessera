@@ -125,6 +125,7 @@ tessera/object-store/sync/sync_client_config.hpp
 tessera/object-store/sync/sync_manager.hpp
 tessera/object-store/sync/sync_session.hpp
 tessera/object-store/sync/sync_user.hpp
+tessera/object-store/sync/token_user.hpp
 tessera/object-store/thread_safe_reference.hpp
 tessera/object-store/util/atomic_shared_ptr.hpp
 tessera/object-store/util/copyable_atomic.hpp

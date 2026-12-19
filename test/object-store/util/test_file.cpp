@@ -171,7 +171,11 @@ SyncTestFile::SyncTestFile(TestSyncManager& tsm, bson::Bson partition, Schema sc
 // MARK: - SyncServer
 SyncServer::SyncServer(const SyncServer::Config& config)
     : m_local_root_dir(config.local_dir.empty() ? util::make_temp_dir() : config.local_dir)
-    , m_server(m_local_root_dir, util::none, ([&] {
+    , m_server(m_local_root_dir,
+               config.public_key_path.empty() ? util::none
+                                              : util::Optional<sync::PKey>(sync::PKey::load_public(
+                                                    test_util::get_test_resource_path() + config.public_key_path)),
+               ([&] {
                    using namespace std::literals::chrono_literals;
 
                    m_logger = util::Logger::get_default_logger();

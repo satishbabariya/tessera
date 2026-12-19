@@ -2,7 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+* **`TokenUser`** (`tessera/object-store/sync/token_user.hpp`), the first
+  `SyncUser` the library ships. Give it a user id, an access token and,
+  optionally, a function that fetches a new token; sync calls that function
+  when the server refuses the token or it is about to expire, logs the user
+  out if it cannot get one, and keeps client-reset file actions so that
+  `run_file_action()` can carry them out once the file is closed. Until now an
+  application had to write its own `SyncUser`. The package installs 201
+  headers, and `tools/api-entry-points.txt` declares 36. See
+  `docs/findings/1-token-user.md`.
+
 ### Changed
+
+* `SyncUser` no longer declares `app_id()` or `refresh_token()`. Nothing
+  called either; they were App Services' fields. An implementation that
+  overrides them must drop the `override`.
 
 * **The sync protocol is version 1.** It was upstream's version 14; Tessera
   restarted the numbering because the `io.tessera.sync#` prefix already ruled
@@ -45,6 +61,12 @@
   `docs/findings/1-flx-removed.md` for everything deliberately left, and why.
 
 ### Fixed
+
+* A token that expired while connected stopped sync for good. The server
+  refuses the next BIND or UPLOAD with error 202, which the client treated as
+  a fatal session error; a session cannot present a new token on the same
+  connection anyway. The client now closes the connection and asks the user
+  for a new token, as it does for a 401 at the handshake.
 
 * The Linux CI jobs run on `ubuntu-24.04` rather than `ubuntu-latest`.
   GitHub moved `ubuntu-latest` to 26.04, which carries no clang-18, so the

@@ -220,6 +220,36 @@ for what was missing and
 [docs/findings/0b-keyless-still-demanded-a-token.md](docs/findings/0b-keyless-still-demanded-a-token.md)
 for why the keyless case is a branch of its own.
 
+### Connecting a client
+
+An application gives the object store a `TokenUser`: a user id, the token, and
+optionally a function that fetches a new one. Point the `SyncManager` at the
+server and open a synchronized Realm with that user:
+
+```cpp
+#include <tessera/object-store/sync/sync_manager.hpp>
+#include <tessera/object-store/sync/token_user.hpp>
+
+auto manager = tessera::SyncManager::create(tessera::SyncClientConfig{});
+manager->set_sync_route("wss://sync.example.com/tessera-sync", true);
+
+auto user = tessera::TokenUser::create(manager, "alice", token, [](auto done) {
+    // Ask your own login service for a new token, then:
+    done(fetch_new_token()); // or done(tessera::Status{tessera::ErrorCodes::AuthError, "..."})
+});
+
+tessera::Realm::Config config;
+config.path = "alice.tess";
+config.sync_config = std::make_shared<tessera::SyncConfig>(user, "partition");
+auto realm = tessera::Realm::get_shared_realm(config);
+```
+
+When the server refuses the token, at the handshake or because it expired
+while connected, sync calls the refresher and reconnects with what it returns.
+With no refresher, or if the refresher reports `AuthError`, the user is logged
+out and each session's error handler gets an `AuthError`. See
+[docs/findings/1-token-user.md](docs/findings/1-token-user.md).
+
 ### Backing it up
 
 `cp -R` of the server's `--root` directory, while it is running, gives an
@@ -254,7 +284,7 @@ headers used under [Self-hosting](#self-hosting) are not reachable from either
 tier, and never were.
 
 The full list of headers you are meant to include is
-[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 35 of them, grouped
+[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 36 of them, grouped
 by target, with the extension points marked as such. It is not documentation
 that can drift, because `tools/check-surface-is-reachable.sh` compiles every
 entry in it against the installed package on every build and fails if any
@@ -269,7 +299,8 @@ about the headers that installed without any entry point reaching them at all.
 Forty-two of those have since been withdrawn -- the package went from 243
 installed headers to 201 -- and the rest turned out to be genuine API that no
 document had ever named, which is what writing the list down settled. One more
-went with flexible sync, which Tessera's server never spoke: 200 install now.
+went with flexible sync, which Tessera's server never spoke, and one arrived with
+`TokenUser`: 201 install now.
 
 ## Documentation
 
