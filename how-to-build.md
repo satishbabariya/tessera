@@ -6,8 +6,11 @@ This file explains how to build, test and install Tessera.
 
 CMake 3.25 or newer, a C++20 compiler (GCC 13+ or Clang 18+ on Linux, Apple
 clang on macOS, MSVC on Windows), and a build tool such as Ninja. OpenSSL 3 and
-zlib come from the environment through `find_package`; nothing is downloaded at
-configure time.
+zlib come from the environment through `find_package`; the library downloads
+nothing at configure time. The object-store tests need libuv on Linux and
+Windows: install it, or CMake fetches libuv from GitHub when it finds no system
+copy, which needs network access (`-DTESSERA_FETCH_MISSING_DEPENDENCIES=OFF`
+makes a missing libuv an error instead).
 
 The test suites use Catch2, which is a git submodule:
 
@@ -20,7 +23,7 @@ Without it the library still builds and the tests are skipped with a warning.
 This is what CI installs:
 
     sudo apt-get install build-essential gcc-13 g++-13 clang-18 cmake ninja-build \
-        libssl-dev zlib1g-dev libcurl4-openssl-dev
+        libssl-dev zlib1g-dev libcurl4-openssl-dev libuv1-dev
 
 ### macOS
 
@@ -38,10 +41,14 @@ is what the nightly Windows job does:
           -DVCPKG_TARGET_TRIPLET=x64-windows
     cmake --build build --config Debug --parallel
 
+    ctest --test-dir build -C Debug
+
 With the Visual Studio generator the test executables are in
 `build/test/Debug/` and `build/test/object-store/Debug/`.
 
 ## Configure, build and test
+
+On Linux and macOS:
 
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
     cmake --build build --parallel
@@ -144,8 +151,11 @@ them, cross-compile OpenSSL for your ABI and point CMake at it with
 
 ### iOS and WASM
 
-    cmake -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
-    emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
+    cmake -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
+    cmake --build build-ios --target Storage --parallel
+
+    emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
+    cmake --build build-wasm --target Storage --parallel
 
 `tools/cross_compile.sh` wraps these for packaging; run it with no arguments
 for its options.
@@ -157,8 +167,10 @@ for its options.
 This installs the headers under `include/tessera/` (and `include/tessera.hpp`),
 the static libraries (`libtessera`, `libtessera-sync`, `libtessera-server`,
 `libtessera-object-store`, `libtessera-parser`, `libtessera-merge`), the
-command-line tools including `tessera-sync-server` and `tessera-token`, and a
-CMake package. A consumer writes
+command-line tools, and a CMake package. `tessera-sync-server` and
+`tessera-token` are among the tools except on Windows and in a
+`TESSERA_BUILD_LIB_ONLY` build; `tessera-token` also needs OpenSSL or Apple's
+crypto. A consumer writes
 
     find_package(Tessera REQUIRED)
     target_link_libraries(app PRIVATE Tessera::ObjectStore)

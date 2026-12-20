@@ -23,8 +23,8 @@ yet recommended for production data you cannot regenerate.
 - **Convergent sync.** A production-tested operational-transform engine and a
   sync client and a sync server, all installable today, with no cloud account
   and no vendor. The server authenticates and authorizes when given a public
-  key, and ships as a library and as `tessera-sync-server` -- see
-  [Self-hosting](#self-hosting).
+  key, and ships as a library and, except on Windows, as `tessera-sync-server`
+  -- see [Self-hosting](#self-hosting).
 - **Encryption at rest.** Optional AES-256, applied per page below the engine.
 
 The trade-off worth knowing up front: **one write transaction at a time**, across

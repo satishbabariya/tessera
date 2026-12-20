@@ -132,7 +132,8 @@ and multi-client convergence (`ClientReset_ThreeClients`).
 
 It is in the installed package. `SyncServer` is built from
 `src/tessera/sync/server/` and exported as `Tessera::SyncServer`, with three
-public headers, and `tessera-sync-server` is installed to `bin`. See the
+public headers, and `tessera-sync-server` is installed to `bin` (not on
+Windows, and not in a `TESSERA_BUILD_LIB_ONLY` build). See the
 Self-hosting section of [README.md](README.md) for how to run it and what it
 refuses to do.
 
