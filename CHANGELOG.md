@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+* The documentation says what is true now. The README said the sync server was
+  not in the installed package and that the nightly jobs ran no tests; both
+  stopped being true, in 0.3.0 and 0.7.0. ARCHITECTURE.md said the same about
+  the server. `how-to-build.md` was still upstream's: Ubuntu 18.04 packages,
+  Visual Studio 2019, NDK r10e, `REALM_*` options that no longer exist and an
+  install layout of `librealm` and `realm-trawler`. It now describes this
+  build, the way CI runs it, on each platform.
+* `tools/coverage.sh` produced an uninstrumented report. It configured with
+  `REALM_COVERAGE` and `REALM_MAX_BPNODE_SIZE`, which nothing reads since the
+  rename; it now passes `TESSERA_COVERAGE` and `TESSERA_MAX_BPNODE_SIZE`.
+
 ## 0.7.0 (2026-12-20)
 
 ### What 0.7.0 changes for you

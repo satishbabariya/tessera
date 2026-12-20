@@ -124,18 +124,18 @@ that applying them in any order reaches the same state. The formal argument is i
 
 **The protocol and server** (`tessera-sync`, `tessera-server`) carry changesets
 between peers. The wire protocol is specified in
-[docs/protocol.md](docs/protocol.md) -- 1,126 lines, message by message.
+[docs/protocol.md](docs/protocol.md), message by message.
 
-The server has no cloud dependency, and 461 sync tests run against it, including
-randomised concurrent-edit convergence (`Transform_Randomized`) and multi-client
-convergence (`ClientReset_ThreeClients`).
+The server has no cloud dependency, and the whole sync test suite runs against
+it, including randomised concurrent-edit convergence (`Transform_Randomized`)
+and multi-client convergence (`ClientReset_ThreeClients`).
 
-It is not in the installed package. `SyncServer` is built as a static library
-from `src/tessera/sync/noinst/server/`, has no `install()` rule and is not in the
-export set, so `find_package(Tessera)` offers no `Tessera::SyncServer` and there
-is no server executable anywhere in the project. Running one means building from
-source and linking the in-tree target. See the Self-hosting section of
-[README.md](README.md) for what changing that requires.
+It is in the installed package. `SyncServer` is built from
+`src/tessera/sync/server/` and exported as `Tessera::SyncServer`, with three
+public headers, and `tessera-sync-server` is installed to `bin` (not on
+Windows, and not in a `TESSERA_BUILD_LIB_ONLY` build). See the
+Self-hosting section of [README.md](README.md) for how to run it and what it
+refuses to do.
 
 ## The public API
 

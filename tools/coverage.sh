@@ -7,8 +7,8 @@ cd ${PROJECT_DIR}
 mkdir -p build.cov
 cd build.cov/
 if [ ! -f CMakeCache.txt ]; then
-  echo cmake -G Ninja -D REALM_COVERAGE=ON -D CMAKE_CXX_FLAGS=-g -DREALM_MAX_BPNODE_SIZE=${MAX_NODE_SIZE} ..
-  cmake -G Ninja -D REALM_COVERAGE=ON -D CMAKE_CXX_FLAGS=-g -DREALM_MAX_BPNODE_SIZE=${MAX_NODE_SIZE} ..
+  echo cmake -G Ninja -D TESSERA_COVERAGE=ON -D CMAKE_CXX_FLAGS=-g -DTESSERA_MAX_BPNODE_SIZE=${MAX_NODE_SIZE} ..
+  cmake -G Ninja -D TESSERA_COVERAGE=ON -D CMAKE_CXX_FLAGS=-g -DTESSERA_MAX_BPNODE_SIZE=${MAX_NODE_SIZE} ..
 fi
 ninja
 

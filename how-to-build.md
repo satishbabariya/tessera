@@ -1,97 +1,75 @@
-This file explains how to build and install the Realm core library.
+# Building Tessera
+
+This file explains how to build, test and install Tessera.
 
 ## Prerequisites
 
-To build the core library, you need CMake 3.25 or newer and a standard
-set of build tools. This includes a C/C++ compiler and a build system
-like GNU make or Ninja. The library is tested with both GCC and Clang.
-Your compiler must support C++20; GCC 13 or newer and Clang 18 or newer
-are the supported floors.
+CMake 3.25 or newer, a C++20 compiler (GCC 13+ or Clang 18+ on Linux, Apple
+clang on macOS, MSVC on Windows), and a build tool such as Ninja. OpenSSL 3 and
+zlib come from the environment through `find_package`; the library downloads
+nothing at configure time. The object-store tests need libuv on Linux and
+Windows: install it, or CMake fetches libuv from GitHub when it finds no system
+copy, which needs network access (`-DTESSERA_FETCH_MISSING_DEPENDENCIES=OFF`
+makes a missing libuv an error instead).
 
-Dependencies (OpenSSL, zlib) are resolved from the environment via
-find_package. Nothing is downloaded at configure time. When
-cross-compiling for Android or Windows, supply your own OpenSSL and
-point CMake at it with OPENSSL_ROOT_DIR.
-
-To run the benchmarking suite (make benchmark) on Linux, you will need
-the development part of the 'procps' library.
-
-The following is a suggestion of how to install the prerequisites on
-each of our major platforms:
-
-### Linux Mint 19, Ubuntu 18.04
-
-    sudo apt-get install build-essential
-    sudo apt-get install libcurl4-openssl-dev 
-    sudo apt-get install libuv1-dev
-    sudo apt-get install libprocps-dev
-    sudo apt-get install libssl-dev
-    sudo apt-get install zlib1g-dev
-    sudo apt-get install cmake
-
-### macOS
-
-On macOS, Clang is used as the C/C++ compiler by default. Clang is installed
-as part of Xcode. Xcode 13.1 or newer is required, and can be installed via
-the Mac App Store.
-
-Setting up a development environment can convienently be achieved using a
-package manager called brew. See https://brew.sh for install instructions.
-
-    brew install cmake
-
-### Windows
-
-On Windows, navigate to the following websites in your browser
-to download the appropriate installers.
-
-- Visual Studio 2019: https://www.visualstudio.com/
-- CMake: https://cmake.org/download/
-
-## Configure, build & test
-
-To get submodule dependencies:
+The test suites use Catch2, which is a git submodule:
 
     git submodule update --init --recursive
 
-Run the following commands to configure, build and test core:
+Without it the library still builds and the tests are skipped with a warning.
 
-    mkdir build.<buildtype>
-    cd build.<buildtype>
-    cmake -D CMAKE_BUILD_TYPE=<buildtype> ..
-    cmake --build .
-    ctest
+### Linux (Ubuntu 24.04)
 
-Where `buildtype` is either `debug` or `release`
-    
-## Building for Android, iOS, watchOS and tvOS
+This is what CI installs:
 
-Building for Android required the NDK r10e installed and ANDROID_NDK set
-to the directory where it's installed.
+    sudo apt-get install build-essential gcc-13 g++-13 clang-18 cmake ninja-build \
+        libssl-dev zlib1g-dev libcurl4-openssl-dev libuv1-dev
 
-These targets can be built using the cross_compile.sh command.
-'Release' can be replaced with 'Debug' to produce a debug build. :
+### macOS
 
-    tools/cross_compile.sh -o android -a armeabi-v7a -t Release -v <X.Y.Z>
+Xcode's command-line tools provide Apple clang. With Homebrew:
 
-The command shows the available options simply with:
+    brew install cmake ninja
 
-    tools/cross_compile.sh
+### Windows
 
-These commands produce a tarball containing the realm static library
-and its include files. The string after '-v' just denotes the version part
-of the name of the tarball produced - it's optional.
+Visual Studio with the C++ workload, and vcpkg for the two dependencies. This
+is what the nightly Windows job does:
 
-## Testing
+    vcpkg install zlib:x64-windows openssl:x64-windows
+    cmake -B build -DCMAKE_TOOLCHAIN_FILE="%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake" ^
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+    cmake --build build --config Debug --parallel
 
-The core library comes with a suite of unit tests. You can run the unit tests like this:
+    ctest --test-dir build -C Debug
 
-    cd build.debug
-    ctest
-    
-There are a number of environment variable that can be use the customize the
-execution. For example, here is how to run only the `Foo` test and those whose
-names start with `Bar`, then how run all tests whose names start with `Foo`,
+With the Visual Studio generator the test executables are in
+`build/test/Debug/` and `build/test/object-store/Debug/`.
+
+## Configure, build and test
+
+On Linux and macOS:
+
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+    cmake --build build --parallel
+    ctest --test-dir build
+
+`ctest` runs the three suites: `tessera-tests` (the storage engine),
+`tessera-sync-tests` and `tessera-object-store-tests`. On macOS they are built
+as `.app` bundles; `tools/verify/test-binary.sh <build-dir> <name>` prints the
+path to the executable on any platform. Each suite can be run directly, which
+is how CI runs them:
+
+    TMPDIR="$(mktemp -d)/" "$(tools/verify/test-binary.sh build tessera-tests)"
+
+Use a fresh `TMPDIR`: some tests slow down by orders of magnitude in a
+temporary directory that has grown large.
+
+## Running a subset of the tests
+
+The core and sync suites take no flags; environment variables customise the
+run instead. For example, here is how to run only the `Foo` test and those whose
+names start with `Bar`, then how to run all tests whose names start with `Foo`,
 except `Foo2` and those whose names end with an `X`:
 
     UNITTEST_FILTER="Foo Bar*" ./tessera-tests
@@ -101,7 +79,7 @@ These are the available variables:
 
  - `UNITTEST_FILTER` can be used to exclude one or more tests from a particular
    run. For more information about the syntax, see the documentation of
-   `realm::test_util::unit_test::create_wildcard_filter()` in
+   `tessera::test_util::unit_test::create_wildcard_filter()` in
    `test/util/unit_test.hpp`.
 
  - Set `UNITTEST_PROGRESS` to a non-empty value to enable reporting of progress
@@ -132,7 +110,7 @@ These are the available variables:
 
  - Set `UNITTEST_XML` to a non-empty value to dump the test results to a JUnit
    XML file. For details, see
-   `realm::test_util::unit_test::create_junit_reporter()` in
+   `tessera::test_util::unit_test::create_junit_reporter()` in
    `test/util/unit_test.hpp`.
 
  - Set `UNITTEST_LOG_LEVEL` to adjust the log level threshold for custom intra
@@ -150,105 +128,70 @@ These are the available variables:
    testing process as soon as a check fails or an unexpected exception is thrown
    in a test.
 
-## Developing inside a container
+The object-store suite uses Catch2's own command line, for example
+`tessera-object-store-tests "[sync]"`. It removes every file it creates unless
+`TESSERA_KEEP_TEST_FILES` is set.
 
-The former `.devcontainer` configuration was removed in Phase 0a: it existed
-to stand up a MongoDB Realm (BAAS) test-server container, a service that no
-longer exists. A fresh dev container that pins the toolchain would be a
-genuinely useful contribution -- it would spare contributors the host
-package-manager problems that this project's build is otherwise exposed to.
+## Cross-compiling
 
-## Memory debugging:
+### Android
 
-Realm currently allows for uninitialized data to be written to a database
-file. This is not an error (technically), but it does cause Valgrind to report
-errors. To avoid these 'false positives' during testing and debugging, set
-`REALM_ENABLE_ALLOC_SET_ZERO` to a nonempty value during configuration as in the
-following example:
+Use the NDK's CMake toolchain file. The nightly run builds the storage engine
+this way:
 
-    cmake -D REALM_ENABLE_ALLOC_SET_ZERO=ON -D CMAKE_BUILD_TYPE=Debug ..
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON \
+          -DTESSERA_ENABLE_SYNC=OFF -DTESSERA_ENABLE_ENCRYPTION=OFF \
+          -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
+    cmake --build build --target Storage --parallel
 
-## Measuring test coverage:
+Sync and encryption both need OpenSSL, which the NDK does not ship. To build
+them, cross-compile OpenSSL for your ABI and point CMake at it with
+`OPENSSL_ROOT_DIR`.
 
-You can measure how much of the code is tested by adding the `-D REALM_COVERAGE=ON` option to the cmake call that generates the project.
-This will allow to produce coverage information which is then digestable by gcovr or lcov:
+### iOS and WASM
 
-    cd test
-    ./tessera-tests
-    gcovr --filter='.*src/realm.*'
+    cmake -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
+    cmake --build build-ios --target Storage --parallel
 
-Alternatively you can run the script `tools/coverage.sh`.
+    emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
+    cmake --build build-wasm --target Storage --parallel
+
+`tools/cross_compile.sh` wraps these for packaging; run it with no arguments
+for its options.
 
 ## Install
 
-You can install core itself on Linux if needed, but be aware that the API exposed
-is not stable or supported!
+    cmake --install build --prefix /your/prefix
 
-    sudo cmake --build --target install
+This installs the headers under `include/tessera/` (and `include/tessera.hpp`),
+the static libraries (`libtessera`, `libtessera-sync`, `libtessera-server`,
+`libtessera-object-store`, `libtessera-parser`, `libtessera-merge`), the
+command-line tools, and a CMake package. `tessera-sync-server` and
+`tessera-token` are among the tools except on Windows and in a
+`TESSERA_BUILD_LIB_ONLY` build; `tessera-token` also needs OpenSSL or Apple's
+crypto. A consumer writes
 
-Headers will be installed in:
+    find_package(Tessera REQUIRED)
+    target_link_libraries(app PRIVATE Tessera::ObjectStore)
 
-    /usr/local/include/realm/
+Debug builds append `-dbg` to library and program names.
+`tools/verify/consumer-smoke-test.sh` builds a program against the installed
+package on every pull request. Which headers make up the public API is listed
+in `tools/api-entry-points.txt`; see the README for what that does and does not
+promise.
 
-Except for `realm.hpp` which is installed as:
+## Memory debugging
 
-    /usr/local/include/realm.hpp
+Tessera can write uninitialised bytes into a database file. That is not an
+error, but Valgrind reports it. Configure with
+`-DTESSERA_ENABLE_ALLOC_SET_ZERO=ON` to zero every allocation and silence those
+reports.
 
-The following libraries will be installed:
+The nightly run builds and tests under AddressSanitizer, UndefinedBehaviorSanitizer
+and ThreadSanitizer; see `.github/workflows/nightly.yml` for the flags.
 
-    /usr/local/lib/librealm.so
-    /usr/local/lib/librealm.a
+## Measuring test coverage
 
-_Note: '.so' is replaced by '.dylib' on OS X._
-
-The following programs will be installed:
-
-    /usr/local/bin/realm-trawler
-    /usr/local/bin/realm2json
-    /usr/local/bin/realm-dump
-
-### Configuration
-
-It is possible to install into a non-default location by running the
-following command before building and installing:
-
-    cmake -D CMAKE_INSTALL_PREFIX=/your/dir ..
-
-Here, `CMAKE_INSTALL_PREFIX` is the installation prefix. If it is not specified, it
-defaults to `/usr/local` on Linux and macOS.
-
-CMake can automatically detect your compiler and its location but it allows
-all kinds of customizations. For a brief overview you can reference to this
-CMake [wiki page](http://www.vtk.org/Wiki/CMake_Useful_Variables#Compilers_and_Tools)
-
-## Other tools
-
-### TesseraTrawler
-
-`TesseraTrawler` is a tool that can go through a Realm file and print metadata about the layout of the file.
-
-It is built the following way:
-
-```
-mkdir build
-cd build
-cmake ..
-cmake --build . --target TesseraTrawler
-```
-
-On Mac this will create an executable located in `<path-to-repo>/build/src/realm/exec/realm-trawler-dbg`.
-
-
-## cmake options
-
-The CMake build system supports a big variety of features and targets
-that go beyond the purpose of this document. It supports the creation of projects
-in several formats:
-
- - make
- - ninja
- - Xcode
- - Visual Studio
-
-In CMake jargon these are called generators are are described
-[here](https://cmake.org/cmake/help/v3.7/manual/cmake-generators.7.html)
+Configure with `-DTESSERA_COVERAGE=ON`, run the suites, then use gcovr or lcov,
+or run `tools/coverage.sh`.
