@@ -31,6 +31,12 @@
 
   This breaks source compatibility for code that named any of them.
 
+### Fixed
+
+* The object-store test suite no longer leaves temporary directories behind.
+  It left 142 a run, which over time slows some tests by orders of magnitude.
+  CI now fails if it leaves any. See `docs/findings/2-test-temp-dirs.md`.
+
 ## 0.6.0 (2026-12-19)
 
 ### What 0.6.0 changes for you

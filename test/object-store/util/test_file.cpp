@@ -171,6 +171,7 @@ SyncTestFile::SyncTestFile(TestSyncManager& tsm, bson::Bson partition, Schema sc
 // MARK: - SyncServer
 SyncServer::SyncServer(const SyncServer::Config& config)
     : m_local_root_dir(config.local_dir.empty() ? util::make_temp_dir() : config.local_dir)
+    , m_owns_root_dir(config.local_dir.empty())
     , m_server(m_local_root_dir,
                config.public_key_path.empty() ? util::none
                                               : util::Optional<sync::PKey>(sync::PKey::load_public(
@@ -204,6 +205,14 @@ SyncServer::SyncServer(const SyncServer::Config& config)
 SyncServer::~SyncServer()
 {
     stop();
+    if (m_owns_root_dir && !std::getenv("TESSERA_KEEP_TEST_FILES")) {
+        try {
+            util::try_remove_dir_recursive(m_local_root_dir);
+        }
+        catch (const std::exception& e) {
+            m_logger->warn("~SyncServer() cleanup failed for '%1': %2", m_local_root_dir, e.what());
+        }
+    }
 }
 
 void SyncServer::start()
