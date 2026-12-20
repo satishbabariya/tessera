@@ -138,7 +138,8 @@ jobs:
       - name: CoreTests
         timeout-minutes: 30
         run: |
-          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
           "$(tools/verify/test-binary.sh build tessera-tests)"
         env:
           UNITTEST_THREADS: 2
@@ -146,13 +147,15 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: |
-          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
           "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
       - name: SyncTests
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: |
-          export TMP="$(cygpath -w "$(mktemp -d)")" TEMP="$TMP"
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
           "$(tools/verify/test-binary.sh build tessera-sync-tests)"
         env:
           UNITTEST_THREADS: 2
