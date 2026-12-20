@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## 0.7.0 (2026-12-20)
+
+### What 0.7.0 changes for you
+
+**Asymmetric tables work over partition-based sync.** Write objects to a
+`TopLevelAsymmetric` table and they go to the server and leave the client: a
+write-only channel for telemetry, logs and events. No other client downloads
+them, and in a transaction that mixes them with ordinary objects their strings
+are stripped from what other clients receive. Under 0.6.0 such a schema was
+refused.
+
+**The last of flexible sync's API is gone.** `SchemaValidationMode::SyncFLX`,
+four error codes, two exceptions, three hook events and the always-zero
+`query_version` argument to progress callbacks. Code that named any of them
+stops compiling; the entries below say what to use instead. The sync protocol,
+the file format and the history format are unchanged from 0.6.0, so a 0.7.0
+client and a 0.6.0 server talk to each other.
+
+**Windows and Linux on ARM are now tested.** Every pull request runs the whole
+suite on Linux ARM64, and the nightly run builds and tests on Windows, which
+found and fixed a test-harness bug that had kept the core and sync suites from
+running there at all.
+
+### What 0.7.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors, and this release uses that.
+- 201 headers install and all of them are reachable from the 36 declared entry
+  points, which is a statement about reachability, not about stability.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
+
 ### Added
 
 * **Asymmetric tables work over partition-based sync.** Objects written to a
