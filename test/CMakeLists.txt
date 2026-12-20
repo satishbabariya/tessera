@@ -296,10 +296,13 @@ set_target_resources(CombinedTests "${COMBINED_RESOURCES}" NO_COPY)
 # therefore share one resources/ directory. One target copies the union of their
 # resources; the three depend on it rather than each copying for itself, because
 # concurrent copy_if_different into the same file fails under --parallel.
+# The directory is the executables' own, not this one: with a multi-config
+# generator such as Visual Studio they are built into a per-configuration
+# subdirectory (test/Debug), and the runner looks for resources/ beside itself.
 if(NOT WINDOWS_STORE AND NOT APPLE)
     add_custom_target(TestResources
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/resources
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${COMBINED_RESOURCES} ${CMAKE_CURRENT_BINARY_DIR}/resources
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:CoreTests>/resources
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${COMBINED_RESOURCES} $<TARGET_FILE_DIR:CoreTests>/resources
         COMMENT "Staging test resources"
         VERBATIM
     )

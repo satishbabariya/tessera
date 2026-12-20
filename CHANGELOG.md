@@ -17,6 +17,9 @@
   `ubuntu-24.04-arm gcc Debug` job runs the whole suite, with gcc and glibc, on
   a 64-bit ARM host. Until now ARM was covered only by the macOS jobs (clang and
   libc++) and by the Android cross-compile, which runs no tests.
+* **The nightly run tests on Windows.** It used to build the library there
+  and nothing else. It now builds and runs the core, object-store and sync
+  suites. Windows still does not gate merges.
 
 ### Removed
 
@@ -40,6 +43,12 @@
 * The object-store test suite no longer leaves temporary directories behind.
   It left 142 a run, which over time slows some tests by orders of magnitude.
   CI now fails if it leaves any. See `docs/findings/2-test-temp-dirs.md`.
+
+* The core and sync test suites can run when built with Visual Studio. Their
+  `resources/` directory was staged in `build/test`, but a multi-config
+  generator puts the executables in `build/test/Debug`, and the runner looks
+  for `resources/` beside itself: every test that read a resource failed, 14 in
+  the core suite and every sync test that loads the test key.
 
 ## 0.6.0 (2026-12-19)
 
