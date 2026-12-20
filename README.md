@@ -21,10 +21,10 @@ yet recommended for production data you cannot regenerate.
 - **Reactive queries.** Results stay live and tell you which rows and fields
   changed, not merely that something did.
 - **Convergent sync.** A production-tested operational-transform engine and a
-  sync client, both installable today, with no cloud account and no vendor. A
-  sync server is in the tree, authenticates and authorizes when given a public
-  key, and is exercised by 477 tests, but it is not yet part of the installed
-  package -- see [Self-hosting](#self-hosting).
+  sync client and a sync server, all installable today, with no cloud account
+  and no vendor. The server authenticates and authorizes when given a public
+  key, and ships as a library and as `tessera-sync-server` -- see
+  [Self-hosting](#self-hosting).
 - **Encryption at rest.** Optional AES-256, applied per page below the engine.
 
 The trade-off worth knowing up front: **one write transaction at a time**, across
@@ -37,14 +37,16 @@ database. [ARCHITECTURE.md](ARCHITECTURE.md) explains why.
 Requires CMake 3.25+, a C++20 compiler (GCC 13+ or Clang 18+), OpenSSL and zlib
 from your system package manager.
 
-Continuous integration builds and tests on **macOS (Apple clang, arm64)** and
-**Linux x86-64 (gcc-13 and clang-18)**, in Debug and Release. A nightly job
-compiles for iOS, Android and WASM, and builds on Windows.
+Every pull request builds and runs all three test suites on **macOS (Apple
+clang, arm64)** and **Linux x86-64 (gcc-13 and clang-18)**, in Debug and
+Release, and on **Linux ARM64 (gcc-13)** in Debug. A nightly run builds and
+tests on **Windows (MSVC)**, runs the suites under three sanitizers, and
+compiles for iOS, Android and WASM. Linux ARM64 and Windows do not gate merges.
 
-Two caveats worth stating rather than implying: the nightly jobs compile but do
-not run tests, and the **Android build has sync and encryption disabled**,
-because both need OpenSSL and the NDK ships none. Sync and encryption on Android
-are unverified.
+Two caveats worth stating rather than implying: iOS, Android and WASM are
+compiled, not tested, and the **Android build has sync and encryption
+disabled**, because both need OpenSSL and the NDK ships none. Sync and
+encryption on Android are unverified.
 
 ```sh
 git clone --recursive https://github.com/satishbabariya/tessera
@@ -94,8 +96,8 @@ auto results = table->where().greater(table->get_column_key("age"), 30).find_all
 ## Self-hosting
 
 Sync needs a server, and Tessera's is the one Realm shipped: it lives in
-`src/tessera/sync/server/`, is built as a static library, and runs inside
-477 passing tests including an in-process client-server round trip.
+`src/tessera/sync/server/`, is built as a static library, and the whole sync
+test suite runs against it, including in-process client-server round trips.
 
 Both of the things that stood in the way are now done.
 

@@ -68,8 +68,8 @@ Phase 1. Tessera syncs whole databases, one path per database. See
 
 realm-core contained a complete, self-hostable sync server at
 `sync/noinst/server/`, marked `EXCLUDE_FROM_ALL` so it never built by default.
-It works: 461 sync tests pass against it, including randomised concurrent-edit
-convergence.
+It works: 461 sync tests passed against it at the fork, including randomised
+concurrent-edit convergence, and the whole sync suite still runs against it.
 
 Tessera builds it as a supported target. This is the single most valuable thing
 inherited from the fork, and the reason the project is viable.

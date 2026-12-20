@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+
+* The documentation says what is true now. The README said the sync server was
+  not in the installed package and that the nightly jobs ran no tests; both
+  stopped being true, in 0.2.0 and 0.7.0. ARCHITECTURE.md said the same about
+  the server. `how-to-build.md` was still upstream's: Ubuntu 18.04 packages,
+  Visual Studio 2019, NDK r10e, `REALM_*` options that no longer exist and an
+  install layout of `librealm` and `realm-trawler`. It now describes this
+  build, the way CI runs it, on each platform.
+
 ## 0.7.0 (2026-12-20)
 
 ### What 0.7.0 changes for you
