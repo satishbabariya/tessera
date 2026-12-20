@@ -136,7 +136,8 @@ jobs:
                 -DCMAKE_FIND_ROOT_PATH="$RUNNER_TEMP/openssl-android" \
                 -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
                 -DANDROID_ABI=$ANDROID_ABI -DANDROID_PLATFORM=android-$ANDROID_API
-          grep -E '^TESSERA_ENABLE_(SYNC|ENCRYPTION):BOOL=ON$' build/CMakeCache.txt
+          grep -qx 'TESSERA_ENABLE_SYNC:BOOL=ON' build/CMakeCache.txt
+          grep -qx 'TESSERA_ENABLE_ENCRYPTION:BOOL=ON' build/CMakeCache.txt
           cmake --build build --parallel \
                 --target Storage Sync SyncServer ObjectStore QueryParser
 

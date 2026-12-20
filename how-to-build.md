@@ -147,6 +147,7 @@ first. This is what the nightly `compile android` job does, for arm64-v8a:
     cd -
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON \
+          -DTESSERA_ENABLE_SYNC=ON -DTESSERA_ENABLE_ENCRYPTION=ON \
           -DOPENSSL_ROOT_DIR="$HOME/openssl-android" -DOPENSSL_USE_STATIC_LIBS=TRUE \
           -DCMAKE_FIND_ROOT_PATH="$HOME/openssl-android" \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
