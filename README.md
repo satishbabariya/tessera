@@ -23,8 +23,8 @@ yet recommended for production data you cannot regenerate.
 - **Convergent sync.** A production-tested operational-transform engine and a
   sync client and a sync server, all installable today, with no cloud account
   and no vendor. The server authenticates and authorizes when given a public
-  key, and ships as a library and, except on Windows, as `tessera-sync-server`
-  -- see [Self-hosting](#self-hosting).
+  key, and ships as a library and as `tessera-sync-server` (not on Windows or
+  in a `TESSERA_BUILD_LIB_ONLY` build) -- see [Self-hosting](#self-hosting).
 - **Encryption at rest.** Optional AES-256, applied per page below the engine.
 
 The trade-off worth knowing up front: **one write transaction at a time**, across
@@ -139,7 +139,8 @@ on every pull request, so the claim on this line is checked rather than
 asserted.
 
 And there is a server you can run. `tessera-sync-server` is installed to `bin`
-alongside the inspector tools:
+alongside the inspector tools, except on Windows and in a
+`TESSERA_BUILD_LIB_ONLY` build:
 
 ```console
 $ tessera-sync-server --root /srv/tessera --public-key /etc/tessera/pub.pem
@@ -213,7 +214,8 @@ the server's own `AccessControl`, so the tool can say the token was *accepted*
 rather than merely printed.
 
 Signing works on both crypto backends -- OpenSSL and Apple's Security
-framework -- so `tessera-token` is built wherever the server is. A token minted
+framework -- so `tessera-token` is built wherever the server is and one of
+those backends is in use. A token minted
 on one verifies on the other: the two sign SHA-256 over the same bytes, which is
 what lets you mint on a Mac and serve from Linux.
 
