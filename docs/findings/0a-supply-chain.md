@@ -80,6 +80,20 @@ Providing OpenSSL means cross-compiling it for four ABIs, which the supply-chain
 invariant makes deliberate work rather than a download. That remains the honest
 option whenever someone needs Android sync or encryption.
 
+### Resolved for arm64-v8a, 2026-12-20 (0.8)
+
+The nightly `compile android` job now cross-compiles OpenSSL 3.5.10 itself,
+from the release tarball on github.com/openssl/openssl, checked against a
+SHA-256 recorded in the workflow, and builds `Storage`, `Sync`, `SyncServer`,
+`ObjectStore` and `QueryParser` against it with sync and encryption on. That
+is the "build OpenSSL in the CI job" option below. It costs about forty
+seconds, not the project this document feared, because one ABI is enough to
+show the code compiles and `build_libs` skips OpenSSL's apps and tests.
+
+The invariant holds: the build itself still downloads nothing, and the job
+fetches a pinned, digest-checked artifact as a step before the build. What is
+verified is still compilation only, for one ABI; nothing runs on a device.
+
 **Original note, retained:** Android CI cannot build sync or
 encryption until an OpenSSL is provided for it, because `REALM_NEEDS_OPENSSL`
 includes Android and the NDK ships none. Options at that point: build OpenSSL in

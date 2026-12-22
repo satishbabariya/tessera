@@ -136,18 +136,30 @@ The object-store suite uses Catch2's own command line, for example
 
 ### Android
 
-Use the NDK's CMake toolchain file. The nightly run builds the storage engine
-this way:
+Sync and encryption need OpenSSL, which the NDK does not ship, so build it
+first. This is what the nightly `compile android` job does, for arm64-v8a:
+
+    export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+    cd openssl-3.5.10      # from a release tarball whose SHA-256 you checked
+    ./Configure android-arm64 -D__ANDROID_API__=24 no-shared no-tests no-docs no-apps \
+        --prefix="$HOME/openssl-android" --libdir=lib
+    make -j build_libs && make install_dev
+    cd -
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON \
-          -DTESSERA_ENABLE_SYNC=OFF -DTESSERA_ENABLE_ENCRYPTION=OFF \
+          -DTESSERA_ENABLE_SYNC=ON -DTESSERA_ENABLE_ENCRYPTION=ON \
+          -DOPENSSL_ROOT_DIR="$HOME/openssl-android" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+          -DCMAKE_FIND_ROOT_PATH="$HOME/openssl-android" \
           -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
           -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
-    cmake --build build --target Storage --parallel
+    cmake --build build --parallel --target Storage Sync SyncServer ObjectStore QueryParser
 
-Sync and encryption both need OpenSSL, which the NDK does not ship. To build
-them, cross-compile OpenSSL for your ABI and point CMake at it with
-`OPENSSL_ROOT_DIR`.
+`CMAKE_FIND_ROOT_PATH` is needed as well as `OPENSSL_ROOT_DIR`: the NDK's
+toolchain file only lets `find_package` search the sysroot and the find root
+path, so without it OpenSSL is not found. Other ABIs take the matching
+OpenSSL target (`android-arm`, `android-x86`, `android-x86_64`). To build
+without OpenSSL, pass `-DTESSERA_ENABLE_SYNC=OFF -DTESSERA_ENABLE_ENCRYPTION=OFF`
+and build only `Storage`.
 
 ### iOS and WASM
 

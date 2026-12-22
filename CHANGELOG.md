@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+* **Android builds with sync and encryption in CI.** The nightly
+  `compile android` job cross-compiles OpenSSL 3.5.10 for arm64-v8a from a
+  pinned, digest-checked release and builds every library against it. Until
+  now the Android job turned sync and encryption off, because the NDK ships no
+  OpenSSL, so neither was known to compile for Android. `how-to-build.md`
+  gives the same steps, including the `CMAKE_FIND_ROOT_PATH` the NDK's
+  toolchain file needs before `find_package` will see an OpenSSL outside the
+  sysroot. Still compiled, not tested.
+
 ### Fixed
 
 * The documentation says what is true now. The README said the sync server was

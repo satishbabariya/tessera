@@ -43,10 +43,10 @@ Release, and on **Linux ARM64 (gcc-13)** in Debug. A nightly run builds and
 tests on **Windows (MSVC)**, runs the suites under three sanitizers, and
 compiles for iOS, Android and WASM. Linux ARM64 and Windows do not gate merges.
 
-Two caveats worth stating rather than implying: iOS, Android and WASM are
-compiled, not tested, and the **Android build has sync and encryption
-disabled**, because both need OpenSSL and the NDK ships none. Sync and
-encryption on Android are unverified.
+The caveat worth stating rather than implying: iOS, Android and WASM are
+compiled, not tested. The Android build includes sync, the server and
+encryption, against an OpenSSL the job cross-compiles for arm64-v8a, so they
+are known to compile for Android and nothing more.
 
 ```sh
 git clone --recursive https://github.com/satishbabariya/tessera
