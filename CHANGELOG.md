@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## 0.7.1 (2026-12-22)
+
+### What 0.7.1 changes for you
+
+**Nothing in the library.** No source file under `src/` or `test/` changed
+since 0.7.0, so the API, the sync protocol, the file format and the history
+format are as they were, and 0.7.1 and 0.7.0 clients and servers talk to each
+other. This is a patch release because what changed is the documentation and
+the build coverage around the library.
+
+**The build instructions describe this build.** `how-to-build.md` was still
+upstream's: old packages, old toolchains and option names that no longer exist.
+It now gives the steps CI uses on Linux, macOS, Windows, iOS, Android and WASM,
+and the install layout you actually get. The README and ARCHITECTURE.md stop
+saying the sync server is not installed and the nightly run tests nothing.
+
+**Android now compiles with sync and encryption.** The nightly run builds
+OpenSSL for arm64-v8a and every Tessera library against it, where before it
+built storage only. `how-to-build.md` gives the same steps.
+
+### What 0.7.1 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- 201 headers install and all of them are reachable from the 36 declared entry
+  points, which is a statement about reachability, not about stability.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
+
 ### Added
 
 * **Android builds with sync and encryption in CI.** The nightly
