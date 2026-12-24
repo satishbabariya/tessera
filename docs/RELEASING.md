@@ -192,13 +192,16 @@ ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
 **Test counts are stable and are the ones to check.** 1660 / 448 / 353 in
-Release at 0.7.0 (1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+Release at 0.7.0 and 0.7.1 (1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
-Measured on macOS by CI, 2026-12-20, on the last commit before 0.7.0 (#83):
+Measured on macOS by CI, 2026-12-22, on the last commit before 0.7.1 (#86):
+unchanged from 0.7.0 in both configurations, as expected of a release that
+changed no source. Measured on macOS by CI, 2026-12-20, on the last commit
+before 0.7.0 (#83):
 SyncTests gained one and ObjectStoreTests three with asymmetric tables over
 partition-based sync. Linux runs one more SyncTest (450 in Debug) and one fewer
 ObjectStoreTest (352); Linux on ARM agrees with Linux x86-64, and Windows runs
