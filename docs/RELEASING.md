@@ -125,7 +125,7 @@ Expected counts, which differ legitimately between configurations:
 | Suite | Debug | Release |
 |---|---|---|
 | CoreTests | 1665 | 1660 |
-| SyncTests | 449 | 448 |
+| SyncTests | 459 | 458 |
 | ObjectStoreTests | 353 | 353 |
 | Tests disabled by `TEST_IF`, CoreTests | 32 | 36 |
 | Tests disabled by `TEST_IF`, SyncTests | 4 | 4 |
@@ -191,14 +191,17 @@ has not been bisected the same way.
 ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
-**Test counts are stable and are the ones to check.** 1660 / 448 / 353 in
-Release at 0.7.0 and 0.7.1 (1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+**Test counts are stable and are the ones to check.** 1660 / 458 / 353 in
+Release at 0.7.2 (1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
-Measured on macOS by CI, 2026-12-22, on the last commit before 0.7.1 (#86):
+Measured on macOS by CI, 2026-12-25, on the last commit before 0.7.2 (#89):
+SyncTests gained ten with the server security fixes, and nothing else moved.
+Linux still runs one more SyncTest (460 in Debug) and one fewer
+ObjectStoreTest (352). Measured on macOS by CI, 2026-12-22, on the last commit before 0.7.1 (#86):
 unchanged from 0.7.0 in both configurations, as expected of a release that
 changed no source. Measured on macOS by CI, 2026-12-20, on the last commit
 before 0.7.0 (#83):
