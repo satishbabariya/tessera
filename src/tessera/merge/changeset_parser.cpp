@@ -315,6 +315,8 @@ Instruction::Path State::read_path()
         int64_t element = read_int();
         if (element >= 0) {
             // Integer path element
+            if (element > std::numeric_limits<uint32_t>::max())
+                parser_error("path index out of range");
             path.push_back(uint32_t(element));
         }
         else {
@@ -430,6 +432,8 @@ void State::parse_one()
             instr.table = read_intern_string();
             instr.field = read_intern_string();
             instr.type = read_payload_type();
+            if (!is_valid_column_type(instr.type))
+                parser_error(util::format("Invalid column type in AddColumn: %1", int8_t(instr.type)));
             instr.nullable = read_bool();
             instr.collection_type = read_collection_type();
             if (instr.type == Instruction::Payload::Type::Link) {
@@ -440,6 +444,9 @@ void State::parse_one()
             }
             else {
                 instr.key_type = Instruction::Payload::Type::Null;
+                // Null here means Mixed, and Mixed columns are always nullable.
+                if (instr.type == Instruction::Payload::Type::Null && !instr.nullable)
+                    parser_error("AddColumn: Mixed column is not nullable");
             }
             m_handler(instr);
             return;
@@ -601,8 +608,12 @@ Timestamp State::read_timestamp()
 {
     int64_t seconds = read_int<int64_t>();     // Throws
     int64_t nanoseconds = read_int<int64_t>(); // Throws
-    if (nanoseconds > std::numeric_limits<int32_t>::max())
+    // Timestamp asserts these, so they have to hold before one is made.
+    constexpr int64_t limit = Timestamp::nanoseconds_per_second;
+    if (nanoseconds <= -limit || nanoseconds >= limit)
         parser_error("timestamp out of range");
+    if ((seconds < 0 && nanoseconds > 0) || (seconds > 0 && nanoseconds < 0))
+        parser_error("timestamp has seconds and nanoseconds of opposite signs");
     return Timestamp{seconds, int32_t(nanoseconds)};
 }
 
@@ -665,9 +676,18 @@ BinaryData State::read_buffer(size_t size)
         return BinaryData(m_input_begin - size, size);
     }
 
+    // Copy one block at a time. The size is the sender's claim, so allocating it
+    // up front would let a few bytes of input ask for any amount of memory.
     m_buffer.clear();
-    m_buffer.resize(size); // Throws
-    read_bytes(m_buffer.data(), size);
+    size_t remaining = size;
+    while (remaining > 0) {
+        if (m_input_begin == m_input_end && !next_input_buffer())
+            parser_error("truncated input");
+        size_t n = std::min(remaining, size_t(m_input_end - m_input_begin));
+        m_buffer.append(m_input_begin, n); // Throws
+        m_input_begin += n;
+        remaining -= n;
+    }
     return BinaryData(m_buffer.data(), size);
 }
 
@@ -712,7 +732,7 @@ OwnedMixed parse_base64_encoded_primary_key(std::string_view str)
         case Type::GlobalKey:
             // GlobalKey's are not actually used as primary keys in sync. We currently have wire protocol support
             // for them, but we've never sent them to the sync server.
-            TESSERA_UNREACHABLE();
+            throw BadChangesetError("invalid primary key type GlobalKey");
         case Type::ObjectId:
             return OwnedMixed{state.read_object_id()};
         case Type::UUID:

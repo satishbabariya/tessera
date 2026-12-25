@@ -36,7 +36,8 @@ so the test could not see that the real one would. The new test,
 `HTTPParser_HostileChunkedEncoding`, sends bytes over a real socket.
 
 The sync suite did not run under AddressSanitizer either. It would not have
-helped on its own: no test sent a chunk larger than the buffer.
+helped on its own: no test sent a chunk larger than the buffer. Both have since
+changed; see `3-a-changeset-the-server-believed.md`.
 
 ## The fix
 

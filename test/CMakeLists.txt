@@ -21,6 +21,10 @@ if(NOT CMAKE_SYSTEM_NAME MATCHES "^Windows" AND NOT EMSCRIPTEN AND NOT ANDROID)
     add_subdirectory(tessera-fuzzer)
 endif()
 
+if(TARGET SyncServer AND NOT EMSCRIPTEN AND NOT ANDROID)
+    add_subdirectory(fuzz_sync)
+endif()
+
 add_subdirectory(benchmark-common-tasks)
 add_subdirectory(benchmark-crud)
 add_subdirectory(benchmark-larger)

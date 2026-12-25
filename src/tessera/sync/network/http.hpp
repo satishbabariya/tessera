@@ -235,9 +235,11 @@ struct HTTPParserBase {
     bool m_has_chunked_encoding = false;
     std::optional<std::stringstream> m_chunked_encoding_ss;
     size_t m_chunked_body_size = 0;
+    size_t m_headers_size = 0;
     static const size_t read_buffer_size = 8192;
     static const size_t max_header_line_length = read_buffer_size;
     static const size_t max_chunked_body_size = 1024 * 1024;
+    static const size_t max_headers_size = 8 * max_header_line_length;
 
     /// Parses the contents of m_read_buffer as a HTTP header line,
     /// and calls on_header() as appropriate. on_header() will be called at
@@ -299,6 +301,7 @@ struct HTTPParser : protected HTTPParserBase {
                 on_complete(ec);
                 return;
             }
+            m_headers_size = 0;
             read_headers();
         };
         m_socket.async_read_until(m_read_buffer.get(), max_header_line_length, '\n', std::move(handler));
@@ -323,7 +326,13 @@ struct HTTPParser : protected HTTPParserBase {
                 return;
             }
 
-            // FIXME: Limit the total size of headers. Apache uses 8K.
+            // Headers are kept until the message is complete, so a peer that
+            // never ends them must not be able to have all of them kept.
+            m_headers_size += n;
+            if (m_headers_size > max_headers_size) {
+                on_complete(HTTPParserError::HeaderLineTooLong);
+                return;
+            }
             read_headers();
         };
         m_socket.async_read_until(m_read_buffer.get(), max_header_line_length, '\n', std::move(handler));
@@ -374,8 +383,7 @@ struct HTTPParser : protected HTTPParserBase {
                 // The size is the peer's claim. It must be checked against the
                 // buffer it is about to be read into, and chunks must not add
                 // up without limit either.
-                if (*chunk_size > read_buffer_size - 2 ||
-                    *chunk_size > max_chunked_body_size - m_chunked_body_size) {
+                if (*chunk_size > read_buffer_size - 2 || *chunk_size > max_chunked_body_size - m_chunked_body_size) {
                     on_complete(HTTPParserError::ContentTooLong);
                     return;
                 }

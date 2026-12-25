@@ -70,9 +70,9 @@ of running these now.
 - **SyncTests now runs under ThreadSanitizer** (added immediately after this
   finding was written). That is where the concurrency lives -- real in-process
   servers, client sessions, and the merge engine running against them -- and it
-  is the code Phase 1 reworks. It runs only under TSan: the suite is slow, and
-  address and undefined-behaviour coverage of the same engine already comes from
-  CoreTests.
+  is the code Phase 1 reworks. It ran only under TSan until 0.8.0, and now
+  runs under all three: CoreTests has no network in it. See
+  `3-a-length-the-peer-chose.md`.
 - Linux x86-64 with clang only. The sanitizers are not run on macOS or with gcc.
 - `UNITTEST_THREADS=1`. Higher thread counts would exercise more interleavings,
   at the cost of runtime.

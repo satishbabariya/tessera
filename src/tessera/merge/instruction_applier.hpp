@@ -65,7 +65,8 @@ protected:
     template <class A>
     static void apply(A& applier, Changeset&);
 
-    TableRef table_for_class_name(StringData) const; // Throws
+    StringData table_name_for_class(StringData, Group::TableNameBuffer&) const; // Throws
+    TableRef table_for_class_name(StringData) const;                            // Throws
 
     Transaction& m_transaction;
 
@@ -132,6 +133,15 @@ private:
     template <class F>
     void visit_payload(const Instruction::Payload&, F&& visitor);
 
+    // Throws BadChangesetError unless `collection` is a T.
+    template <class T, class Collection>
+    T& checked_collection(Collection& collection) const;
+
+    // Visits every instruction, and turns the errors that the database itself
+    // raises about an instruction into BadChangesetError.
+    template <class A, class C, class F>
+    static void visit_all(A& applier, C& changeset, F&& after_each);
+
     TESSERA_NORETURN void bad_transaction_log(const std::string& msg) const;
     template <class... Params>
     TESSERA_NORETURN void bad_transaction_log(const char* msg, Params&&... params) const;
@@ -162,31 +172,44 @@ inline void InstructionApplier::end_apply() noexcept
     m_last_list.reset();
 }
 
-template <class A>
-inline void InstructionApplier::apply(A& applier, const Changeset& changeset)
+template <class A, class C, class F>
+inline void InstructionApplier::visit_all(A& applier, C& changeset, F&& after_each)
 {
     applier.begin_apply(changeset);
-    for (auto instr : changeset) {
-        if (!instr)
-            continue;
-        instr->visit(applier); // Throws
+    try {
+        for (auto instr : changeset) {
+            if (!instr)
+                continue;
+            instr->visit(applier); // Throws
+            after_each();
+        }
+    }
+    catch (const Exception& e) {
+        if (!e.category().test(ErrorCategory::logic_error))
+            throw;
+        // The instruction asked the database for something it refuses, such as
+        // an index past the end of a list. The caller has done nothing wrong,
+        // so this must not reach it as a logic error. Errors that are not about
+        // the instruction, such as a full disk, pass through.
+        applier.bad_transaction_log(std::string(e.what()));
     }
     applier.end_apply();
 }
 
 template <class A>
+inline void InstructionApplier::apply(A& applier, const Changeset& changeset)
+{
+    visit_all(applier, changeset, [] {}); // Throws
+}
+
+template <class A>
 inline void InstructionApplier::apply(A& applier, Changeset& changeset)
 {
-    applier.begin_apply(changeset);
-    for (auto instr : changeset) {
-        if (!instr)
-            continue;
-        instr->visit(applier); // Throws
+    visit_all(applier, changeset, [&] {
 #if TESSERA_DEBUG
         applier.m_table_info_cache.verify();
 #endif
-    }
-    applier.end_apply();
+    }); // Throws
 }
 
 inline void InstructionApplier::apply(const Changeset& log)

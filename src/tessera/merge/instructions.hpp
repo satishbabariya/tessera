@@ -893,6 +893,25 @@ inline bool is_valid_key_type(Instruction::Payload::Type type) noexcept
     }
 }
 
+/// Whether \a type is a type that values are stored as, rather than one of the
+/// markers that only make sense as the payload of an instruction.
+inline bool is_valid_column_type(Instruction::Payload::Type type) noexcept
+{
+    using Type = Instruction::Payload::Type;
+    switch (type) {
+        case Type::Erased:
+        case Type::Dictionary:
+        case Type::List:
+        case Type::Set:
+        case Type::ObjectValue:
+        case Type::GlobalKey:
+            return false;
+        default:
+            return true;
+    }
+}
+
+/// \a type must be a valid column type.
 inline DataType get_data_type(Instruction::Payload::Type type) noexcept
 {
     using Type = Instruction::Payload::Type;

@@ -92,12 +92,32 @@ BinaryData InstructionApplier::get_binary(StringBufferRange range) const
     return BinaryData{string->data(), string->size()};
 }
 
-TableRef InstructionApplier::table_for_class_name(StringData class_name) const
+StringData InstructionApplier::table_name_for_class(StringData class_name, Group::TableNameBuffer& buffer) const
 {
+    // The conversion would cut a longer name short, and so name another class.
     if (class_name.size() > Group::max_class_name_length)
         bad_transaction_log("class name too long");
+    return Group::class_name_to_table_name(class_name, buffer);
+}
+
+TableRef InstructionApplier::table_for_class_name(StringData class_name) const
+{
     Group::TableNameBuffer buffer;
-    return m_transaction.get_table(Group::class_name_to_table_name(class_name, buffer));
+    return m_transaction.get_table(table_name_for_class(class_name, buffer));
+}
+
+template <class T, class Collection>
+T& InstructionApplier::checked_collection(Collection& collection) const
+{
+    // The instruction says what is in the collection, and it came over the
+    // network. Only the collection itself knows whether that is true.
+    auto typed = dynamic_cast<T*>(&collection);
+    if (!typed) {
+        auto table = collection.get_table();
+        bad_transaction_log("Instruction does not match the type of collection '%1.%2'", table->get_name(),
+                            table->get_column_name(collection.get_col_key()));
+    }
+    return *typed;
 }
 
 template <typename T>
@@ -297,7 +317,7 @@ void InstructionApplier::visit_payload(const Instruction::Payload& payload, F&& 
         case Type::Link: {
             StringData class_name = get_string(data.link.target_table);
             Group::TableNameBuffer buffer;
-            StringData target_table_name = Group::class_name_to_table_name(class_name, buffer);
+            StringData target_table_name = table_name_for_class(class_name, buffer);
             TableRef target_table = m_transaction.get_table(target_table_name);
             if (!target_table) {
                 bad_transaction_log("Link with invalid target table '%1'", target_table_name);
@@ -381,6 +401,10 @@ void InstructionApplier::operator()(const Instruction::Update& instr)
                 else if (mpark::get_if<Instruction::Payload::Erased>(&arg)) {
                     m_applier->bad_transaction_log("Update: Dictionary erase at object field");
                 }
+                else if (data_type != type_Mixed) {
+                    m_applier->bad_transaction_log("Update: Type mismatch in '%2.%1' (expected %3, got a collection)",
+                                                   field_name, table_name, data_type);
+                }
                 else if (mpark::get_if<Instruction::Payload::Dictionary>(&arg)) {
                     obj.set_collection(col, CollectionType::Dictionary);
                 }
@@ -408,18 +432,15 @@ void InstructionApplier::operator()(const Instruction::Update& instr)
             auto visitor = util::overload{
                 [&](const ObjLink& link) {
                     if (data_type == type_TypedLink) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<ObjLink>*>(&list));
-                        auto& link_list = static_cast<Lst<ObjLink>&>(list);
+                        auto& link_list = m_applier->checked_collection<Lst<ObjLink>>(list);
                         link_list.set(index, link);
                     }
                     else if (data_type == type_Mixed) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-                        auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+                        auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
                         mixed_list.set(index, link);
                     }
                     else if (data_type == type_Link) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<ObjKey>*>(&list));
-                        auto& link_list = static_cast<Lst<ObjKey>&>(list);
+                        auto& link_list = m_applier->checked_collection<Lst<ObjKey>>(list);
                         // Validate the target.
                         auto target_table = table->get_link_target(col);
                         if (target_table->get_key() != link.get_table_key()) {
@@ -594,7 +615,7 @@ void InstructionApplier::operator()(const Instruction::AddColumn& instr)
         }
         if (new_type == type_Link) {
             Group::TableNameBuffer buffer;
-            auto target_table_name = Group::class_name_to_table_name(get_string(instr.link_target_table), buffer);
+            auto target_table_name = table_name_for_class(get_string(instr.link_target_table), buffer);
             if (target_table_name != table->get_link_target(existing_key)->get_name()) {
                 bad_transaction_log("AddColumn: Schema mismatch for existing column in '%1.%2' (link targets differ)",
                                     table->get_name(), col_name);
@@ -634,7 +655,7 @@ void InstructionApplier::operator()(const Instruction::AddColumn& instr)
         Group::TableNameBuffer buffer;
         auto target_table_name = get_string(instr.link_target_table);
         if (target_table_name.size() != 0) {
-            TableRef target = m_transaction.get_table(Group::class_name_to_table_name(target_table_name, buffer));
+            TableRef target = m_transaction.get_table(table_name_for_class(target_table_name, buffer));
             if (!target) {
                 bad_transaction_log("AddColumn(Link) '%1.%2' to table '%3' which doesn't exist", table->get_name(),
                                     col_name, target_table_name);
@@ -657,9 +678,11 @@ void InstructionApplier::operator()(const Instruction::AddColumn& instr)
             if (instr.collection_type == CollectionType::List) {
                 table->add_column_list(type_TypedLink, col_name);
             }
-            else {
-                TESSERA_ASSERT(instr.collection_type == CollectionType::Single);
+            else if (instr.collection_type == CollectionType::Single) {
                 table->add_column(type_TypedLink, col_name);
+            }
+            else {
+                bad_transaction_log("AddColumn(Link) '%1.%2' without a target table", table->get_name(), col_name);
             }
         }
     }
@@ -715,18 +738,15 @@ void InstructionApplier::operator()(const Instruction::ArrayInsert& instr)
             auto inserter = util::overload{
                 [&](const ObjLink& link) {
                     if (data_type == type_TypedLink) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<ObjLink>*>(&list));
-                        auto& link_list = static_cast<Lst<ObjLink>&>(list);
+                        auto& link_list = m_applier->checked_collection<Lst<ObjLink>>(list);
                         link_list.insert(index, link);
                     }
                     else if (data_type == type_Mixed) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-                        auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+                        auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
                         mixed_list.insert(index, link);
                     }
                     else if (data_type == type_Link) {
-                        TESSERA_ASSERT(dynamic_cast<Lst<ObjKey>*>(&list));
-                        auto& link_list = static_cast<Lst<ObjKey>&>(list);
+                        auto& link_list = m_applier->checked_collection<Lst<ObjKey>>(list);
                         // Validate the target.
                         auto target_table = table->get_link_target(list.get_col_key());
                         if (target_table->get_key() != link.get_table_key()) {
@@ -777,8 +797,7 @@ void InstructionApplier::operator()(const Instruction::ArrayInsert& instr)
                                 target_table->get_name());
                         }
 
-                        TESSERA_ASSERT(dynamic_cast<LnkLst*>(&list));
-                        auto& link_list = static_cast<LnkLst&>(list);
+                        auto& link_list = m_applier->checked_collection<LnkLst>(list);
                         link_list.create_and_insert_linked_object(index);
                     }
                     else {
@@ -788,18 +807,15 @@ void InstructionApplier::operator()(const Instruction::ArrayInsert& instr)
                     }
                 },
                 [&](const Instruction::Payload::Dictionary&) {
-                    TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-                    auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+                    auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
                     mixed_list.insert_collection(size_t(index), CollectionType::Dictionary);
                 },
                 [&](const Instruction::Payload::List&) {
-                    TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-                    auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+                    auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
                     mixed_list.insert_collection(size_t(index), CollectionType::List);
                 },
                 [&](const Instruction::Payload::Set&) {
-                    TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-                    auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+                    auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
                     mixed_list.insert_collection(size_t(index), CollectionType::Set);
                 },
                 [&](const Instruction::Payload::Erased&) {
@@ -915,9 +931,8 @@ void InstructionApplier::operator()(const Instruction::Clear& instr)
         }
         Status on_list_index(LstBase& list, uint32_t index) override
         {
-            TESSERA_ASSERT(m_collection_type);
-            TESSERA_ASSERT(dynamic_cast<Lst<Mixed>*>(&list));
-            auto& mixed_list = static_cast<Lst<Mixed>&>(list);
+            require_collection_type();
+            auto& mixed_list = m_applier->checked_collection<Lst<Mixed>>(list);
             if (index >= mixed_list.size()) {
                 m_applier->bad_transaction_log("Clear: Index out of bounds (%1 > %2)", index,
                                                mixed_list.size()); // Throws
@@ -948,7 +963,7 @@ void InstructionApplier::operator()(const Instruction::Clear& instr)
         }
         Status on_dictionary_key(Dictionary& dict, Mixed key) override
         {
-            TESSERA_ASSERT(m_collection_type);
+            require_collection_type();
             if (auto val = dict.try_get(key)) {
                 if (val->is_type(type_Dictionary)) {
                     Dictionary d(dict, dict.build_index(key));
@@ -979,7 +994,7 @@ void InstructionApplier::operator()(const Instruction::Clear& instr)
         Status on_property(Obj& obj, ColKey col_key) override
         {
             if (col_key.get_type() == col_type_Mixed) {
-                TESSERA_ASSERT(m_collection_type);
+                require_collection_type();
                 auto val = obj.get<Mixed>(col_key);
                 if (val.is_type(type_Dictionary)) {
                     Dictionary dict(obj, col_key);
@@ -1000,6 +1015,12 @@ void InstructionApplier::operator()(const Instruction::Clear& instr)
         }
 
     private:
+        void require_collection_type()
+        {
+            if (!m_collection_type)
+                m_applier->bad_transaction_log("Clear: Missing collection type"); // Throws
+        }
+
         // The server may not send the type for collection properties (non-Mixed)
         // since the clients don't send it either before v13.
         std::optional<CollectionType> m_collection_type;
@@ -1064,7 +1085,7 @@ bool InstructionApplier::check_links_exist(const Instruction::Payload& payload)
     if (payload.type == Type::Link) {
         StringData class_name = get_string(payload.data.link.target_table);
         Group::TableNameBuffer buffer;
-        StringData target_table_name = Group::class_name_to_table_name(class_name, buffer);
+        StringData target_table_name = table_name_for_class(class_name, buffer);
         TableRef target_table = m_transaction.get_table(target_table_name);
         if (!target_table) {
             bad_transaction_log("Link with invalid target table '%1'", target_table_name);
@@ -1111,8 +1132,9 @@ void InstructionApplier::operator()(const Instruction::SetInsert& instr)
         }
         Status on_property(Obj& obj, ColKey col) override
         {
-            // This better be a mixed column
-            TESSERA_ASSERT(col.get_type() == col_type_Mixed);
+            if (col.get_type() != col_type_Mixed) {
+                m_applier->bad_transaction_log("SetInsert: Not a set");
+            }
             auto set = obj.get_set<Mixed>(col);
             on_set(set);
             return Status::Pending;
@@ -1128,18 +1150,15 @@ void InstructionApplier::operator()(const Instruction::SetInsert& instr)
             auto inserter = util::overload{
                 [&](const ObjLink& link) {
                     if (data_type == type_TypedLink) {
-                        TESSERA_ASSERT(dynamic_cast<Set<ObjLink>*>(&set));
-                        auto& link_set = static_cast<Set<ObjLink>&>(set);
+                        auto& link_set = m_applier->checked_collection<Set<ObjLink>>(set);
                         link_set.insert(link);
                     }
                     else if (data_type == type_Mixed) {
-                        TESSERA_ASSERT(dynamic_cast<Set<Mixed>*>(&set));
-                        auto& mixed_set = static_cast<Set<Mixed>&>(set);
+                        auto& mixed_set = m_applier->checked_collection<Set<Mixed>>(set);
                         mixed_set.insert(link);
                     }
                     else if (data_type == type_Link) {
-                        TESSERA_ASSERT(dynamic_cast<Set<ObjKey>*>(&set));
-                        auto& link_set = static_cast<Set<ObjKey>&>(set);
+                        auto& link_set = m_applier->checked_collection<Set<ObjKey>>(set);
                         // Validate the target.
                         auto target_table = table->get_link_target(col);
                         if (target_table->get_key() != link.get_table_key()) {
@@ -1206,8 +1225,9 @@ void InstructionApplier::operator()(const Instruction::SetErase& instr)
         }
         Status on_property(Obj& obj, ColKey col) override
         {
-            // This better be a mixed column
-            TESSERA_ASSERT(col.get_type() == col_type_Mixed);
+            if (col.get_type() != col_type_Mixed) {
+                m_applier->bad_transaction_log("SetErase: Not a set");
+            }
             auto set = obj.get_set<Mixed>(col);
             on_set(set);
             return Status::Pending;
@@ -1223,18 +1243,15 @@ void InstructionApplier::operator()(const Instruction::SetErase& instr)
             auto inserter = util::overload{
                 [&](const ObjLink& link) {
                     if (data_type == type_TypedLink) {
-                        TESSERA_ASSERT(dynamic_cast<Set<ObjLink>*>(&set));
-                        auto& link_set = static_cast<Set<ObjLink>&>(set);
+                        auto& link_set = m_applier->checked_collection<Set<ObjLink>>(set);
                         link_set.erase(link);
                     }
                     else if (data_type == type_Mixed) {
-                        TESSERA_ASSERT(dynamic_cast<Set<Mixed>*>(&set));
-                        auto& mixed_set = static_cast<Set<Mixed>&>(set);
+                        auto& mixed_set = m_applier->checked_collection<Set<Mixed>>(set);
                         mixed_set.erase(link);
                     }
                     else if (data_type == type_Link) {
-                        TESSERA_ASSERT(dynamic_cast<Set<ObjKey>*>(&set));
-                        auto& link_set = static_cast<Set<ObjKey>&>(set);
+                        auto& link_set = m_applier->checked_collection<Set<ObjKey>>(set);
                         // Validate the target.
                         auto target_table = table->get_link_target(col);
                         if (target_table->get_key() != link.get_table_key()) {
@@ -1295,7 +1312,7 @@ StringData InstructionApplier::get_table_name(const Instruction::TableInstructio
                                               const std::string_view& name)
 {
     if (auto class_name = m_log->try_get_string(instr.table)) {
-        return Group::class_name_to_table_name(*class_name, m_table_name_buffer);
+        return table_name_for_class(*class_name, m_table_name_buffer);
     }
     else {
         bad_transaction_log("Corrupt table name in %1 instruction", name);
@@ -1547,6 +1564,11 @@ InstructionApplier::PathResolver::Status InstructionApplier::PathResolver::resol
         on_error(
             util::format(s_dict_key_wrong_type_err.data(), m_instr_name, field_name, obj.get_table()->get_name()));
     }
+    else if (col.is_set()) {
+        // The types below are those of a single value. A set of that type is not
+        // stored as one.
+        on_error(util::format("%1: Path into set '%3.%2'", m_instr_name, field_name, obj.get_table()->get_name()));
+    }
     else if (col.get_type() == col_type_Mixed) {
         auto val = obj.get<Mixed>(col);
         std::string_view error_msg;
@@ -1627,8 +1649,7 @@ InstructionApplier::PathResolver::Status InstructionApplier::PathResolver::resol
             return list_status;
         }
 
-        TESSERA_ASSERT(dynamic_cast<LnkLst*>(&list));
-        auto& link_list = static_cast<LnkLst&>(list);
+        auto& link_list = m_applier->checked_collection<LnkLst>(list);
         if (index >= link_list.size()) {
             on_error(util::format("%1: Out-of-bounds index through list at '%2.%3[%4]'", m_instr_name,
                                   table->get_name(), field_name, index));

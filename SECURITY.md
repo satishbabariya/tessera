@@ -67,6 +67,7 @@ is written up in `docs/findings/`:
 | An `is_admin` check was inverted | `0b-is-admin-was-inverted.md` |
 | `PKey::can_sign()` returned true for a key that could not sign | `0b-a-signature-nothing-could-produce.md` |
 | An unauthenticated HTTP request could overflow a heap buffer in the server | `3-a-length-the-peer-chose.md` |
+| A client with write access could crash the server, or corrupt its memory, with a malformed changeset | `3-a-changeset-the-server-believed.md` |
 | The server wrote access tokens to its log | `3-tokens-in-the-log.md` |
 | Test certificates had expired, disabling the SSL tests | `0b-certificate-expiry.md` |
 

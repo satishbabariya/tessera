@@ -679,3 +679,161 @@ TEST(InstructionReplication_Dictionary)
         CHECK_EQUAL(dict.get("d"), true);
     }
 }
+
+// A changeset comes from the other end of a connection, and what it asks for
+// may make no sense for the database it is applied to. That has to be reported
+// as a bad changeset: the server refuses those, but nothing catches a logic
+// error, and a collection taken for one of another type corrupts memory.
+TEST(InstructionReplication_BadChangeset)
+{
+    using Payload = Instruction::Payload;
+
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_client_replication(), path);
+    {
+        WriteTransaction wt{db};
+        auto embedded = wt.get_group().add_table("class_Embedded", Table::Type::Embedded);
+        embedded->add_column(type_Int, "i");
+        auto t = wt.get_group().add_table_with_primary_key("class_T", type_Int, "_id");
+        t->add_column(type_Int, "int");
+        t->add_column_list(type_Int, "ints");
+        t->add_column_list(*t, "links");
+        t->add_column(type_Mixed, "any", true);
+        t->add_column_list(type_Mixed, "anys", true);
+        t->add_column_dictionary(type_Mixed, "dict", true);
+        t->add_column_set(type_Mixed, "any_set", true);
+        t->add_column(*embedded, "embedded");
+        auto obj = t->create_object_with_primary_key(0);
+        obj.get_list<Int>("ints").add(1);
+        obj.get_linklist("links").add(obj.get_key());
+        obj.get_list<Mixed>("anys").add(1);
+        wt.commit();
+    }
+
+    Changeset changeset;
+    auto on = [&](auto instr, StringData field, Instruction::Path path = {}) {
+        changeset.clear();
+        instr.table = changeset.intern_string("T");
+        instr.object = Instruction::PrimaryKey{int64_t(0)};
+        instr.field = changeset.intern_string(field);
+        instr.path = std::move(path);
+        return instr;
+    };
+    auto apply_bad = [&](auto instr) {
+        Changeset only;
+        std::swap(only, changeset);
+        only.push_back(std::move(instr));
+        WriteTransaction wt{db};
+        InstructionApplier applier{wt};
+        CHECK_THROW(applier.apply(only), BadChangesetError);
+        // The transaction it was refused in is abandoned, not broken.
+        wt.get_group().verify();
+    };
+    auto at = [](uint32_t index) {
+        Instruction::Path path;
+        path.push_back(index);
+        return path;
+    };
+    auto payload = [](Payload::Type type) {
+        Payload value;
+        value.type = type;
+        return value;
+    };
+
+    const Payload::Type collections[] = {Payload::Type::List, Payload::Type::Dictionary, Payload::Type::Set};
+    for (Payload::Type type : collections) {
+        // Nested collections where there can be none.
+        for (const char* field : {"ints", "links"}) {
+            auto insert = on(Instruction::ArrayInsert{}, field, at(0));
+            insert.value = payload(type);
+            insert.prior_size = 1;
+            apply_bad(insert);
+
+            auto set = on(Instruction::Update{}, field, at(0));
+            set.value = payload(type);
+            set.prior_size = 1;
+            apply_bad(set);
+        }
+        auto set = on(Instruction::Update{}, "int");
+        set.value = payload(type);
+        apply_bad(set);
+    }
+
+    // Past the end.
+    for (const char* field : {"ints", "anys"}) {
+        auto set = on(Instruction::Update{}, field, at(7));
+        set.value = Payload{int64_t(1)};
+        set.prior_size = 8;
+        apply_bad(set);
+    }
+
+    // Clearing an element of something that has no collections in it, and
+    // clearing one without saying what it is to become.
+    {
+        auto clear = on(Instruction::Clear{}, "ints", at(0));
+        clear.collection_type = Instruction::CollectionType::List;
+        apply_bad(clear);
+        clear = on(Instruction::Clear{}, "anys", at(0));
+        clear.collection_type = Instruction::CollectionType::Single;
+        apply_bad(clear);
+        clear = on(Instruction::Clear{}, "any");
+        clear.collection_type = Instruction::CollectionType::Single;
+        apply_bad(clear);
+    }
+
+    // Set operations on what is not a set.
+    {
+        auto insert = on(Instruction::SetInsert{}, "int");
+        insert.value = Payload{int64_t(1)};
+        apply_bad(insert);
+        auto erase = on(Instruction::SetErase{}, "int");
+        erase.value = Payload{int64_t(1)};
+        apply_bad(erase);
+    }
+
+    // A key that dictionaries refuse.
+    {
+        auto set = on(Instruction::Update{}, "dict");
+        set.path.push_back(changeset.intern_string("$key"));
+        set.value = Payload{int64_t(1)};
+        apply_bad(set);
+    }
+
+    // A path into a set. A set of Mixed is not a Mixed.
+    {
+        auto set = on(Instruction::Update{}, "any_set", at(0));
+        set.value = Payload{int64_t(1)};
+        set.prior_size = 1;
+        apply_bad(set);
+    }
+
+    // A class name longer than any class can have.
+    {
+        changeset.clear();
+        Instruction::EraseTable erase;
+        erase.table = changeset.intern_string(std::string(100, 'T'));
+        apply_bad(erase);
+    }
+
+    // Removing a table that is linked to.
+    {
+        changeset.clear();
+        Instruction::EraseTable erase;
+        erase.table = changeset.intern_string("Embedded");
+        apply_bad(erase);
+    }
+
+    // A set of links to nothing in particular.
+    {
+        changeset.clear();
+        Instruction::AddColumn add;
+        add.table = changeset.intern_string("T");
+        add.field = changeset.intern_string("new");
+        add.type = Payload::Type::Link;
+        add.key_type = Payload::Type::Null;
+        add.collection_type = Instruction::CollectionType::Set;
+        add.nullable = false;
+        add.link_target_table = changeset.intern_string("");
+        apply_bad(add);
+    }
+}
