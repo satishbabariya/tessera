@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -183,6 +184,66 @@ TEST(Sync_BadVirtualPath)
     session_2.wait_for_download_complete_or_client_stopped();
     session_3.wait_for_download_complete_or_client_stopped();
     CHECK_EQUAL(nerrors, 3);
+}
+
+
+// The server took each way of writing a path for a database of its own, so two
+// of them had it open one file twice, and it stopped.
+TEST(Sync_OneDatabaseByAnyOfItsPaths)
+{
+    TEST_DIR(dir);
+    ClientServerFixture fixture(dir, test_context);
+    fixture.start();
+
+    const char* paths[] = {"/dir/test", "dir/test", "\"dir/test\"", "/\"dir\"/test"};
+    int64_t id = 0;
+    for (const char* path : paths) {
+        TEST_CLIENT_DB(db);
+        Session session = fixture.make_bound_session(db, path);
+        CHECK(session.wait_for_download_complete_or_client_stopped());
+        CHECK_EQUAL(db->start_read()->has_table("class_foo") ? db->start_read()->get_table("class_foo")->size() : 0,
+                    id);
+        write_transaction(db, [&](WriteTransaction& wt) {
+            auto table = wt.get_group().get_or_add_table_with_primary_key("class_foo", type_Int, "id");
+            table->create_object_with_primary_key(++id);
+        });
+        CHECK(session.wait_for_upload_complete_or_client_stopped());
+    }
+}
+
+
+// The path is the client's choice, so failing to open the file it names cannot
+// be a reason for the server to stop.
+TEST(Sync_ADatabaseThatCannotBeOpenedIsOnlyRefused)
+{
+    TEST_DIR(dir);
+    TEST_CLIENT_DB(db_1);
+    TEST_CLIENT_DB(db_2);
+    TEST_CLIENT_DB(db_3);
+    ClientServerFixture fixture(dir, test_context);
+    {
+        // Not a database, though it is where one should be.
+        std::string path = fixture.map_virtual_to_real_path("/damaged");
+        util::File(path, util::File::mode_Write).write(0, std::string(4096, 'x'));
+    }
+    fixture.start();
+
+    auto expect_refusal = [&](DBRef db, std::string path) {
+        std::promise<Status> refused;
+        Session::Config config;
+        config.connection_state_change_listener = [&, done = false](ConnectionState state,
+                                                                    util::Optional<ErrorInfo> error) mutable {
+            if (state == ConnectionState::disconnected && error && !std::exchange(done, true))
+                refused.set_value(error->status);
+        };
+        Session session = fixture.make_session(db, path, std::move(config));
+        CHECK_EQUAL(refused.get_future().get(), ErrorCodes::RuntimeError);
+    };
+    expect_refusal(db_1, "/" + std::string(1000, 'x'));
+    expect_refusal(db_2, "/damaged");
+
+    Session session = fixture.make_bound_session(db_3, "/fine");
+    CHECK(session.wait_for_download_complete_or_client_stopped());
 }
 
 

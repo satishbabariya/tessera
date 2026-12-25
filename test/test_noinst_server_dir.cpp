@@ -41,6 +41,25 @@ TEST(ServerDir_InvalidVirtualPath)
     }
 }
 
+// What names the same file has to compare equal once it is canonical, and has to
+// be the directories that are made.
+TEST(ServerDir_CanonicalVirtualPath)
+{
+    TEST_DIR(root_path);
+    for (const char* virt_path : {"/dir/db", "dir/db", "\"dir/db\"", "/\"dir\"/\"db\"", "/d\"ir/db"}) {
+        CHECK_EQUAL(canonical_virtual_path(virt_path), "/dir/db");
+        VirtualPathComponents components = parse_virtual_path(root_path, virt_path);
+        CHECK(components.is_valid);
+        CHECK_EQUAL(components.virt_path, "/dir/db");
+        CHECK_EQUAL(components.real_realm_path, parse_virtual_path(root_path, "/dir/db").real_realm_path);
+    }
+    make_dirs(root_path, "/dir/db");
+    CHECK(util::File::is_dir(util::File::resolve("dir", root_path)));
+
+    for (const char* virt_path : {"\"\"", "/\".\".", "\"../db\"", "/db.te\"ss"})
+        CHECK_NOT(parse_virtual_path(root_path, virt_path).is_valid);
+}
+
 #ifndef _WIN32
 TEST(ServerDir_FullSyncPath)
 {

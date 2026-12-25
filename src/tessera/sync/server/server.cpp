@@ -880,7 +880,7 @@ public:
         return m_realm_names;
     }
 
-    // virt_path must be valid when get_or_create_file() is called.
+    // virt_path must be valid and canonical when get_or_create_file() is called.
     util::bind_ptr<ServerFile> get_or_create_file(const std::string& virt_path)
     {
         util::bind_ptr<ServerFile> file = get_file(virt_path);
@@ -891,16 +891,18 @@ public:
             _impl::parse_virtual_path(m_root_dir, virt_path); // Throws
         TESSERA_ASSERT(virt_path_components.is_valid);
 
+        TESSERA_ASSERT(virt_path_components.virt_path == virt_path);
+
         _impl::make_dirs(m_root_dir, virt_path); // Throws
-        m_realm_names.insert(virt_path);         // Throws
         {
             bool disable_sync_to_disk = m_config.disable_sync_to_disk;
             file.reset(new ServerFile(*this, m_file_access_cache, virt_path, virt_path_components.real_realm_path,
                                       disable_sync_to_disk)); // Throws
         }
 
-        file->initialize();
-        m_files[virt_path] = file; // Throws
+        file->initialize();              // Throws
+        m_realm_names.insert(virt_path); // Throws
+        m_files[virt_path] = file;       // Throws
         file->activate();          // Throws
         return file;
     }
@@ -2377,6 +2379,10 @@ public:
             return false;
         }
 
+        // From here on, only the canonical path. The others that name this file
+        // must reach the same ServerFile, and be judged the same.
+        path = std::move(virt_path_components.virt_path);
+
         // Authorise. The comment here used to read "The user has proper
         // permissions at this stage", asserting a check that did not exist --
         // upstream removed it in realm-core #5151 and App Services took it over.
@@ -2407,7 +2413,18 @@ public:
             }
         }
 
-        m_server_file = server.get_or_create_file(path); // Throws
+        try {
+            m_server_file = server.get_or_create_file(path); // Throws
+        }
+        catch (const std::exception& e) {
+            // The path came from the client, and may be one that the file system
+            // does not take, for being too long if nothing else. Or the file is
+            // damaged. Either is a reason to refuse this session, but not to stop
+            // serving the other databases.
+            logger.error("Rejected: BIND(path='%1') -- cannot open the database: %2", path, e.what()); // Throws
+            error = ProtocolError::other_session_error;
+            return false;
+        }
 
         m_server_file->add_unidentified_session(this); // Throws
 
@@ -4288,7 +4305,7 @@ void ServerImpl::do_close_connections()
 
 void ServerImpl::do_recognize_external_change(const std::string& virt_path)
 {
-    auto i = m_files.find(virt_path);
+    auto i = m_files.find(_impl::canonical_virtual_path(virt_path));
     if (i == m_files.end())
         return;
     ServerFile& file = *i->second;

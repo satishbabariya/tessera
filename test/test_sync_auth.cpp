@@ -256,6 +256,12 @@ TEST(Sync_Auth_APathScopedTokenWorksOnItsOwnPath)
         Session session =
             fixture.make_bound_session(db, "/valid", fixtures::g_signed_test_user_token_for_path);
         session.wait_for_download_complete_or_client_stopped();
+
+        // The same path, as a client that syncs by partition value writes it.
+        TEST_CLIENT_DB(db_2);
+        Session session_2 =
+            fixture.make_bound_session(db_2, "\"valid\"", fixtures::g_signed_test_user_token_for_path);
+        session_2.wait_for_download_complete_or_client_stopped();
     }
     CHECK_NOT(did_fail);
 }

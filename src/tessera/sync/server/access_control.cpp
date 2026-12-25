@@ -1,7 +1,18 @@
 #include <tessera/sync/server/access_control.hpp>
+#include <tessera/sync/server/server_dir.hpp>
 
 using namespace tessera;
 using namespace tessera::sync;
+
+namespace {
+
+// A path can be written in more than one way. See canonical_virtual_path().
+bool covers_path(const AccessToken& token, const RealmFileIdent& realm_file)
+{
+    return !token.path || _impl::canonical_virtual_path(*token.path) == _impl::canonical_virtual_path(realm_file);
+}
+
+} // unnamed namespace
 
 struct AccessControl::Impl final : public AccessToken::Verifier {
     util::Optional<PKey> m_public_key;
@@ -57,7 +68,7 @@ util::Optional<AccessToken> AccessControl::verify_access_token(StringData signed
 bool AccessControl::can(const AccessToken& token, Privilege permission,
                         const RealmFileIdent& realm_file) const noexcept
 {
-    if (token.path && *token.path != realm_file) {
+    if (!covers_path(token, realm_file)) {
         return false;
     }
     unsigned int p = static_cast<unsigned int>(permission);
@@ -66,7 +77,7 @@ bool AccessControl::can(const AccessToken& token, Privilege permission,
 
 bool AccessControl::can(const AccessToken& token, unsigned int mask, const RealmFileIdent& realm_file) const noexcept
 {
-    if (token.path && *token.path != realm_file) {
+    if (!covers_path(token, realm_file)) {
         return false;
     }
     return (token.access & mask) == mask;

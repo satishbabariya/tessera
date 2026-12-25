@@ -8,6 +8,8 @@ function(add_sync_fuzz_target name)
     target_link_libraries(${name} SyncServer)
     add_test(NAME ${name} COMMAND ${name})
     if(TESSERA_LIBFUZZER)
+        # The option links libFuzzer, and its main(), into everything.
+        target_link_options(${name} PRIVATE -fno-sanitize=fuzzer)
         add_executable(${name}-libfuzzer ${name}.cpp fuzz_target.hpp)
         target_link_libraries(${name}-libfuzzer SyncServer)
     endif()
