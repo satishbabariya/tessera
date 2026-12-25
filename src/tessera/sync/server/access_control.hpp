@@ -6,6 +6,8 @@
 #include <tessera/sync/server/crypto_server.hpp>
 #include <tessera/sync/server/permissions.hpp>
 
+#include <memory>
+
 namespace tessera {
 namespace sync {
 
@@ -17,6 +19,14 @@ struct AccessControl {
     /// will pass verification.
     AccessControl(util::Optional<PKey> public_key);
     ~AccessControl();
+
+    /// Also accept access tokens that \a public_key verifies. A token is
+    /// accepted if any one of the keys verifies it.
+    ///
+    /// NOTE: This method is not thread-safe.
+    ///
+    /// \throw CryptoError If \a public_key cannot be used to verify.
+    void add_public_key(PKey public_key);
 
     /// Verify a string representing an access token.
     ///
@@ -39,7 +49,7 @@ struct AccessControl {
     bool can(const AccessToken&, unsigned int mask, const RealmFileIdent&) const noexcept;
     //@}
 
-    /// Whether this server was given a public key. Without one it can verify
+    /// Whether this server was given any public key. Without one it can verify
     /// nothing, so it authenticates nobody -- see the keyless branch in
     /// SyncConnection::handle_request_for_sync and Sync_RunServerWithoutPublicKey.
     ///

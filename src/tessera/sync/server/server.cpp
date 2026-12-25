@@ -836,6 +836,7 @@ public:
     ServerImpl(const std::string& root_dir, util::Optional<sync::PKey>, Server::Config);
     ~ServerImpl() noexcept;
 
+    void add_public_key(PKey);
     void start();
 
     void start(std::string listen_address, std::string listen_port, bool reuse_address)
@@ -977,7 +978,7 @@ private:
     std::mt19937_64 m_random;
     const std::size_t m_max_upload_backlog;
     const std::string m_root_dir;
-    const AccessControl m_access_control;
+    AccessControl m_access_control;
     const ProtocolVersionRange m_protocol_version_range;
 
     // The reserved files will be closed in situations where the server
@@ -1019,6 +1020,7 @@ private:
     bool m_sync_stopped = false;
 
     std::atomic<bool> m_running{false}; // Debugging facility
+    bool m_started = false;
 
     std::size_t m_pending_changesets_from_downstream_byte_size = 0;
 
@@ -3963,8 +3965,18 @@ ServerImpl::~ServerImpl() noexcept
 }
 
 
+void ServerImpl::add_public_key(PKey public_key)
+{
+    // Tokens are verified without a lock once the server is running.
+    if (m_started)
+        throw LogicError(ErrorCodes::IllegalOperation, "Cannot add a public key to a server that has been started");
+    m_access_control.add_public_key(std::move(public_key)); // Throws
+}
+
+
 void ServerImpl::start()
 {
+    m_started = true;
     logger.info("database sync server started (%1)", TESSERA_VER_CHUNK); // Throws
     logger.info("Supported protocol versions: %1-%2 (%3-%4 configured)",
                 ServerImplBase::get_oldest_supported_protocol_version(), get_current_protocol_version(),
@@ -4918,6 +4930,12 @@ Server::Server(Server&& serv) noexcept
 
 
 Server::~Server() noexcept {}
+
+
+void Server::add_public_key(PKey public_key)
+{
+    m_impl->add_public_key(std::move(public_key)); // Throws
+}
 
 
 void Server::start()
