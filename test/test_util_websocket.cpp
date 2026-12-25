@@ -3,6 +3,8 @@
 #include <tessera/sync/network/network.hpp>
 #include <tessera/sync/network/websocket.hpp>
 
+#include <sstream>
+
 using namespace tessera;
 using namespace tessera::sync;
 
@@ -402,6 +404,26 @@ TEST(WebSocket_Messages)
         CHECK_EQUAL(config_1.binary_messages.size(), i + 1);
         std::string str{message.data(), size};
         CHECK_EQUAL(config_1.binary_messages[i], str);
+    }
+}
+
+TEST(WebSocket_RejectedHandshakeDoesNotLogTheToken)
+{
+    // The second request is one that cannot be serialized for the wire.
+    for (std::string request : {"GET /tessera-sync?access_token=SECRET HTTP/1.1\r\nHost: h\r\n\r\n",
+                                "CONNECT x HTTP/1.1\r\nAuthorization: SECRET\r\n\r\n"}) {
+        std::ostringstream log;
+        auto logger = std::make_shared<util::StreamLogger>(log);
+        logger->set_level_threshold(util::Logger::Level::all);
+        Pipe in{test_context.logger}, out{test_context.logger};
+        WSConfig config{in, out, logger};
+        websocket::Socket socket{config};
+        socket.initiate_server_handshake();
+        in.async_write(request.data(), request.size(), [](std::error_code, size_t) {});
+        CHECK_EQUAL(config.n_handshake_completed, 0);
+        CHECK_EQUAL(config.n_protocol_errors, 1);
+        CHECK_NOT_EQUAL(log.str().find("<redacted>"), std::string::npos);
+        CHECK_EQUAL(log.str().find("SECRET"), std::string::npos);
     }
 }
 

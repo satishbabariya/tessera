@@ -487,6 +487,18 @@ std::ostream& operator<<(std::ostream& os, const LoggableHTTPRequest& loggable)
     const HTTPRequest& request = loggable.request;
     constexpr std::string_view redacted = "<redacted>";
 
+    // The peer chose these bytes. Written as they are, a carriage return or a
+    // terminal escape sequence could make the log show something else.
+    auto print = [&os](std::string_view str) {
+        for (char c : str) {
+            auto byte = static_cast<unsigned char>(c);
+            if (byte < 0x20 || byte == 0x7f)
+                os << "\\x" << "0123456789abcdef"[byte >> 4] << "0123456789abcdef"[byte & 15];
+            else
+                os << c;
+        }
+    };
+
     // The access token travels as `?access_token=<token>`. Every occurrence is
     // redacted, whatever precedes it, so that a mangled path does not leak what
     // a well-formed one would not.
@@ -497,18 +509,23 @@ std::ostream& operator<<(std::ostream& os, const LoggableHTTPRequest& loggable)
         std::size_t pos = path.find(token_param);
         if (pos == std::string_view::npos)
             break;
-        os << path.substr(0, pos + token_param.size()) << redacted;
+        print(path.substr(0, pos + token_param.size()));
+        os << redacted;
         std::size_t end = path.find('&', pos);
         path = end == std::string_view::npos ? std::string_view{} : path.substr(end);
     }
-    os << path << " HTTP/1.1\r\n";
+    print(path);
+    os << " HTTP/1.1\r\n";
 
     HeterogeneousCaseInsensitiveCompare less;
     for (auto& [name, value] : request.headers) {
         bool secret = false;
         for (std::string_view s : {"Authorization", "Proxy-Authorization", "Cookie"})
             secret = secret || (!less(name, s) && !less(s, name));
-        os << name << ": " << (secret ? redacted : std::string_view{value}) << "\r\n";
+        print(name);
+        os << ": ";
+        print(secret ? redacted : std::string_view{value});
+        os << "\r\n";
     }
     if (request.body)
         os << "<body of " << request.body->size() << " bytes>\r\n";

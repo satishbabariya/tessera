@@ -80,7 +80,9 @@ The sync protocol, the file format and the history format are as they were, so
   that arrived without its `Upgrade` or `Connection` header, as when a proxy
   strips them, was logged whole at `error` level, so the token in its URL
   reached the log at the default level. At `debug` every handshake did, and the
-  client did the same at `trace`. Credentials now print as `<redacted>`. If you
+  client did the same at `trace`. So did a program that accepts connections with
+  `websocket::Socket` itself, at `error`. Credentials now print as `<redacted>`,
+  and control characters are escaped, so a request cannot disguise itself. If you
   keep server logs from an earlier version, treat the tokens in them as exposed
   until they expire. See `docs/findings/3-tokens-in-the-log.md`. (since v0.3.0)
 * **One request could abort a sync server logging at `debug` or below.** An
