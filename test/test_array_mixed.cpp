@@ -274,3 +274,65 @@ TEST_IF(Mixed_Compare_Float_Decimal128, false)
 }
 
 #endif // TEST_ARRAY_VARIANT
+
+// The array of keys is only as long as the last element that has a key
+TEST(ArrayMixed_FewerKeysThanElements)
+{
+    ArrayMixed arr(Allocator::get_default());
+    ArrayMixed arr2(Allocator::get_default());
+    arr.create();
+    arr2.create();
+    for (int i = 0; i < 5; ++i)
+        arr.add(i);
+    arr.set_key(1, 17);
+
+    arr.insert(5, 5);
+    arr.insert(3, 100);
+    CHECK_EQUAL(arr.size(), 7);
+    arr.erase(6);
+    arr.erase(3);
+    CHECK_EQUAL(arr.size(), 5);
+    for (int i = 0; i < 5; ++i) {
+        CHECK_EQUAL(arr.get(i), Mixed(i));
+        CHECK_EQUAL(arr.get_key(i), i == 1 ? 17 : 0);
+    }
+
+    arr.insert(0, 100);
+    CHECK_EQUAL(arr.get_key(2), 17);
+    arr.erase(0);
+    CHECK_EQUAL(arr.get_key(1), 17);
+
+    arr.move(arr2, 3);
+    CHECK_EQUAL(arr.size(), 3);
+    CHECK_EQUAL(arr2.size(), 2);
+    CHECK_EQUAL(arr.get_key(1), 17);
+    CHECK_EQUAL(arr2.get_key(0), 0);
+    arr2.clear();
+    arr.move(arr2, 1);
+    CHECK_EQUAL(arr2.get_key(0), 17);
+    CHECK_EQUAL(arr2.get_key(1), 0);
+
+    arr.destroy();
+    arr2.destroy();
+}
+
+TEST(ArrayMixed_CollectionInOneOfManyObjects)
+{
+    Group group;
+    TableRef table = group.add_table_with_primary_key("table", type_Int, "pk");
+    ColKey col = table->add_column(type_Mixed, "any");
+    for (int i = 0; i < 5; ++i)
+        table->create_object_with_primary_key(i).set(col, Mixed{i});
+    Obj obj = table->get_object_with_primary_key(1);
+    obj.set_collection(col, CollectionType::List);
+    obj.get_list<Mixed>(col).add("item");
+
+    for (int i = 5; i < 600; ++i)
+        table->create_object_with_primary_key(i).set(col, Mixed{i});
+    for (int i = 4; i < 600; i += 3)
+        table->get_object_with_primary_key(i).remove();
+    group.verify();
+
+    CHECK_EQUAL(obj.get_list<Mixed>(col).get(0), Mixed{"item"});
+    CHECK_EQUAL(table->get_object_with_primary_key(599).get<Mixed>(col), Mixed{599});
+}

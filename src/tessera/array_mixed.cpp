@@ -102,7 +102,10 @@ void ArrayMixed::insert(size_t ndx, Mixed value)
             Array keys(Array::get_alloc());
             keys.set_parent(const_cast<ArrayMixed*>(this), payload_idx_key);
             keys.init_from_ref(ref);
-            keys.insert(ndx, 0);
+            // set_key() makes the array only as long as it has to be. Elements
+            // beyond its end have no key.
+            if (ndx < keys.size())
+                keys.insert(ndx, 0);
         }
     }
 }
@@ -235,7 +238,8 @@ void ArrayMixed::erase(size_t ndx)
             Array keys(Array::get_alloc());
             keys.set_parent(const_cast<ArrayMixed*>(this), payload_idx_key);
             keys.init_from_ref(ref);
-            keys.erase(ndx);
+            if (ndx < keys.size())
+                keys.erase(ndx);
         }
     }
 }
@@ -255,10 +259,12 @@ void ArrayMixed::move(ArrayMixed& dst, size_t ndx)
             Array keys(Array::get_alloc());
             keys.set_parent(const_cast<ArrayMixed*>(this), payload_idx_key);
             keys.init_from_ref(ref);
-            for (size_t j = original_dst_size, i = ndx; i < sz; i++, j++) {
+            size_t num_keys = keys.size();
+            for (size_t j = original_dst_size, i = ndx; i < num_keys; i++, j++) {
                 dst.set_key(j, keys.get(i));
             }
-            keys.truncate(ndx);
+            if (ndx < num_keys)
+                keys.truncate(ndx);
         }
     }
     while (i > ndx) {

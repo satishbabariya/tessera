@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+* **A list, set or dictionary in a `Mixed` property could crash the program or
+  damage the file.** Once one object had a collection in such a property, adding
+  or deleting objects stored after it in the same block of up to 256 wrote past
+  the end of an array. Release builds crashed, or carried on with damaged memory;
+  debug builds stopped at an assertion. Every version before this one is
+  affected.
+
 ## 0.8.0 (2026-12-25)
 
 ### What 0.8.0 changes for you
