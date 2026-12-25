@@ -175,7 +175,7 @@ public:
     /// \param downloadable_bytes If specified, and if the implementation cares
     /// about byte-level progress, this function updates the persistent record
     /// of the estimate of the number of remaining bytes to be downloaded.
-    void set_sync_progress(const SyncProgress& progress, DownloadableProgress downloadable_bytes, VersionInfo&);
+    void set_sync_progress(const SyncProgress& progress, uint64_t downloadable_bytes, VersionInfo&);
 
     /// \brief Scan through the history for changesets to be uploaded.
     ///
@@ -244,29 +244,18 @@ public:
     /// about byte-level progress, this function updates the persistent record
     /// of the estimate of the number of remaining bytes to be downloaded.
     ///
-    /// \param transact If specified, it is a transaction to be used to commit
-    /// the server changesets after they were transformed.
-    /// Note: In FLX, the transaction is left in reading state when bootstrap ends.
-    /// In all other cases, the transaction is left in reading state when the function returns.
+    /// \param transact The transaction used to commit the server changesets
+    /// after they were transformed. It must be in the reading state, and is left
+    /// in the reading state when the function returns.
     void integrate_server_changesets(
-        const SyncProgress& progress, DownloadableProgress downloadable_bytes,
-        util::Span<const RemoteChangeset> changesets, VersionInfo& new_version, DownloadBatchState download_type,
-        util::Logger&, const TransactionRef& transact,
+        const SyncProgress& progress, uint64_t downloadable_bytes, util::Span<const RemoteChangeset> changesets,
+        VersionInfo& new_version, util::Logger&, const TransactionRef& transact,
         util::UniqueFunction<void(const Transaction&, util::Span<Changeset>)> run_in_write_tr = nullptr);
 
-    static void get_upload_download_state(Transaction&, Allocator& alloc, std::uint_fast64_t&, DownloadableProgress&,
+    static void get_upload_download_state(Transaction&, Allocator& alloc, std::uint_fast64_t&, uint64_t&,
                                           std::uint_fast64_t&, std::uint_fast64_t&, std::uint_fast64_t&,
                                           version_type&);
     static void get_upload_download_state(DB*, std::uint_fast64_t&, std::uint_fast64_t&);
-
-    /// Record the current download progress.
-    ///
-    /// This is used when storing FLX bootstraps to make the progress available
-    /// to other processes which are observing the file. It must be called
-    /// inside of a write transaction. The data stored here is only meaningful
-    /// until the next call of integrate_server_changesets(), which will
-    /// overwrite it.
-    static void set_download_progress(Transaction& tr, DownloadableProgress);
 
     // Overriding member functions in tessera::TransformHistory
     version_type find_history_entry(version_type, version_type, HistoryEntry&) const noexcept override;
@@ -415,13 +404,12 @@ private:
                                                   version_type end_version) const noexcept;
 
     size_t transform_and_apply_server_changesets(util::Span<Changeset> changesets_to_integrate, TransactionRef,
-                                                 util::Logger&, std::uint64_t& downloaded_bytes,
-                                                 bool allow_lock_release);
+                                                 util::Logger&, std::uint64_t& downloaded_bytes);
 
     void prepare_for_write();
     Replication::version_type add_changeset(BinaryData changeset, BinaryData sync_changeset);
     void add_sync_history_entry(const HistoryEntry&);
-    void update_sync_progress(const SyncProgress&, DownloadableProgress downloadable_bytes);
+    void update_sync_progress(const SyncProgress&, uint64_t downloadable_bytes);
     void trim_ct_history();
     void trim_sync_history();
     void do_trim_sync_history(std::size_t n);

@@ -66,7 +66,6 @@ void transform_transactions(TestContext& test_context)
 
         Session::Config session_config;
         session_config.on_sync_client_event_hook = [&](const SyncClientHookData& data) {
-            CHECK(data.batch_state == sync::DownloadBatchState::SteadyState);
             if (data.num_changesets == 0) {
                 return SyncClientHookAction::NoAction;
             }
@@ -146,7 +145,6 @@ void transform_instructions(TestContext& test_context)
 
         Session::Config session_config;
         session_config.on_sync_client_event_hook = [&](const SyncClientHookData& data) {
-            CHECK(data.batch_state == sync::DownloadBatchState::SteadyState);
             if (data.num_changesets == 0) {
                 return SyncClientHookAction::NoAction;
             }
@@ -223,7 +221,6 @@ void connected_objects(TestContext& test_context)
 
         Session::Config session_config;
         session_config.on_sync_client_event_hook = [&](const SyncClientHookData& data) {
-            CHECK(data.batch_state == sync::DownloadBatchState::SteadyState);
             if (data.num_changesets == 0) {
                 return SyncClientHookAction::NoAction;
             }

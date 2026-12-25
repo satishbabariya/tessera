@@ -1,37 +1,22 @@
-### Server path
+# Server path
 
-Server path is a string that specifies the virtual path by which the server
-identifies the Realm. A valid server path satisfies:
+The server path names a database on the server. It is what a client asks for, and
+what the `path` claim of an access token limits a client to.
 
-* It has the form /<segment>[/<segment>]. In other words, it consists of one
-   ore more segments preceded by '/'.
+A path is one or more segments, each preceded by `/`, such as `/app/users/alice`.
+A segment:
 
-* Segments are non-empty.
+- is not empty;
+- contains only `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`;
+- does not start with `.`;
+- does not end with `.tess`, `.tess.lock` or `.tess.management`.
 
-* Segments contain only alpha-numeric characters and '_', '-', and '.'.
+The first `/` can be left out, and quotation marks are ignored, because a client
+that syncs by partition value sends a string as JSON. So `/users`, `users` and
+`"users"` are one database.
 
-* Segments do not start with '.'
-
-* Segments do not end with ".realm", ".realm.lock" or ".realm.management".
-
-* At most one segment is "__partial".
-
-* If the path contains a segment equal to "__partial", it must contain at leat
-  one segment before and one after "__partial".
-
-Server paths without a "__partial" are used for full sync whereas server paths
-with one "__partial" segment are used for partial sync. For a partial sync
-path, the part of the path preceding "/__partial" is the path of the reference
-Realm which the partial path is associated with.
-
-For partial sync paths, the first segment following the "__partial" segment has
-the interpretation of a user identity. An ordinary user is only allowed, by
-the server, to use a partial path corresponding to the user's own identity.
-Admin users are allowed to use any partial sync path, but the effective
-permissions will be determined by the user identity in the path.
-
-These rules are necessary because the server currently reserves the right to
-use the specified path as part of the file system path of a Realm file. It is
-expected that these rules will be significantly relaxed in the future by
-completely decoupling the virtual paths from actual file system paths.
-
+These rules exist because the path is also where the database is stored:
+`/app/users/alice` is the file `app/users/alice.tess` under the server's root
+directory. That makes the file system's limits apply as well, such as 255 bytes
+for a file name on most of them. The server refuses a path that breaks the rules
+with error 204, and one that the file system does not take with error 201.

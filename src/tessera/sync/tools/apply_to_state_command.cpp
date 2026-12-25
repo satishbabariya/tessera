@@ -38,7 +38,6 @@ struct DownloadMessage {
     tessera::sync::SyncProgress progress;
     tessera::sync::SaltedVersion latest_server_version;
     uint64_t downloadable_bytes;
-    tessera::sync::DownloadBatchState batch_state;
 
     Buffer<char> uncompressed_body_buffer;
     std::vector<tessera::sync::RemoteChangeset> changesets;
@@ -95,7 +94,6 @@ DownloadMessage DownloadMessage::parse(HeaderLineParser& msg, Logger& logger)
     ret.progress.latest_server_version.salt = msg.read_next<sync::salt_type>();
     ret.progress.upload.client_version = msg.read_next<sync::version_type>();
     ret.progress.upload.last_integrated_server_version = msg.read_next<sync::version_type>();
-    ret.batch_state = sync::DownloadBatchState::SteadyState;
     ret.downloadable_bytes = msg.read_next<int64_t>();
     auto is_body_compressed = msg.read_next<bool>();
     auto uncompressed_body_size = msg.read_next<size_t>();
@@ -285,10 +283,9 @@ int main(int argc, const char** argv)
                          [&](const DownloadMessage& download_message) {
                              tessera::sync::VersionInfo version_info;
                              auto transact = local_db->start_read();
-                             history.integrate_server_changesets(download_message.progress,
-                                                                 download_message.downloadable_bytes,
-                                                                 download_message.changesets, version_info,
-                                                                 download_message.batch_state, *logger, transact);
+                             history.integrate_server_changesets(
+                                 download_message.progress, download_message.downloadable_bytes,
+                                 download_message.changesets, version_info, *logger, transact);
                          },
                          [&](const UploadMessage& upload_message) {
                              for (const auto& changeset : upload_message.changesets) {

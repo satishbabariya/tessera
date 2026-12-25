@@ -365,8 +365,7 @@ public:
 
     struct DownloadMessage {
         SyncProgress progress;
-        sync::DownloadBatchState batch_state = sync::DownloadBatchState::SteadyState;
-        sync::DownloadableProgress downloadable;
+        uint64_t downloadable = 0;
         ReceivedChangesets changesets;
     };
 

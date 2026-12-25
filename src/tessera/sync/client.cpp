@@ -219,7 +219,7 @@ private:
 
     void init_progress_handler();
     void check_progress();
-    void report_progress(ReportedProgress& p, DownloadableProgress downloadable);
+    void report_progress(ReportedProgress& p, uint64_t downloadable);
     void report_upload_completion(version_type);
 
     friend class SessionWrapperStack;
@@ -695,8 +695,8 @@ bool SessionImpl::upload_messages_allowed() noexcept
     return m_wrapper.m_allow_upload_messages;
 }
 
-void SessionImpl::initiate_integrate_changesets(std::uint_fast64_t downloadable_bytes, DownloadBatchState batch_state,
-                                                const SyncProgress& progress, const ReceivedChangesets& changesets)
+void SessionImpl::initiate_integrate_changesets(std::uint_fast64_t downloadable_bytes, const SyncProgress& progress,
+                                                const ReceivedChangesets& changesets)
 {
     // Ignore the call if the session is not active
     if (m_state != State::Active) {
@@ -711,7 +711,7 @@ void SessionImpl::initiate_integrate_changesets(std::uint_fast64_t downloadable_
         version_type client_version;
         if (TESSERA_LIKELY(!get_client().is_dry_run())) {
             VersionInfo version_info;
-            integrate_changesets(progress, downloadable_bytes, changesets, version_info, batch_state); // Throws
+            integrate_changesets(progress, downloadable_bytes, changesets, version_info); // Throws
             client_version = version_info.realm_version;
         }
         else {
@@ -794,7 +794,7 @@ SyncClientHookAction SessionImpl::call_debug_hook(const SyncClientHookData& data
 }
 
 SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, const SyncProgress& progress,
-                                                  DownloadBatchState batch_state, size_t num_changesets)
+                                                  size_t num_changesets)
 {
     if (TESSERA_LIKELY(!m_wrapper.m_debug_hook)) {
         return SyncClientHookAction::NoAction;
@@ -805,7 +805,6 @@ SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, con
 
     SyncClientHookData data;
     data.event = event;
-    data.batch_state = batch_state;
     data.progress = progress;
     data.num_changesets = num_changesets;
 
@@ -823,7 +822,6 @@ SyncClientHookAction SessionImpl::call_debug_hook(SyncClientHookEvent event, con
 
     SyncClientHookData data;
     data.event = event;
-    data.batch_state = DownloadBatchState::SteadyState;
     data.progress = m_progress;
     data.num_changesets = 0;
     data.error_info = error_info;
@@ -1260,7 +1258,7 @@ void SessionWrapper::check_progress()
     TransactionRef tr = m_db->start_read();
 
     version_type uploaded_version;
-    DownloadableProgress downloadable;
+    uint64_t downloadable;
     ClientHistory::get_upload_download_state(*tr, m_db->get_alloc(), p.downloaded, downloadable, p.uploaded,
                                              p.uploadable, p.snapshot, uploaded_version);
     report_progress(p, downloadable);
@@ -1283,7 +1281,7 @@ void SessionWrapper::report_upload_completion(version_type uploaded_version)
     }
 }
 
-void SessionWrapper::report_progress(ReportedProgress& p, DownloadableProgress downloadable)
+void SessionWrapper::report_progress(ReportedProgress& p, uint64_t downloadable)
 {
     if (!m_progress_handler)
         return;
@@ -1320,7 +1318,7 @@ void SessionWrapper::report_progress(ReportedProgress& p, DownloadableProgress d
     // uploadable_bytes is uploaded + remaining to upload, while downloadable_bytes
     // is only the remaining to download. This is confusing, so make them use
     // the same units.
-    p.downloadable = downloadable.as_bytes() + p.downloaded;
+    p.downloadable = downloadable + p.downloaded;
     if (!download_completed)
         p.download_estimate = calculate_progress(p.downloaded, p.downloadable, m_final_downloaded);
 

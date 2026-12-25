@@ -1388,7 +1388,7 @@ TEST(ClientReset_Recover_UploadableBytes)
 
     auto& history = static_cast<ClientReplication*>(db->get_replication())->get_history();
     uint_fast64_t unused, pre_reset_uploadable_bytes;
-    DownloadableProgress unused_progress;
+    uint64_t unused_progress;
     version_type unused_version;
     history.get_upload_download_state(*db->start_read(), db->get_alloc(), unused, unused_progress, unused,
                                       pre_reset_uploadable_bytes, unused, unused_version);
@@ -1541,8 +1541,8 @@ void apply_changes(DB& src, DB& dst)
 
     util::NullLogger logger;
     VersionInfo new_version;
-    dst_history.integrate_server_changesets(dst_progress, 0, remote_changesets, new_version,
-                                            DownloadBatchState::SteadyState, logger, dst.start_read());
+    dst_history.integrate_server_changesets(dst_progress, 0, remote_changesets, new_version, logger,
+                                            dst.start_read());
 }
 
 TEST(ClientReset_Recover_ReciprocalListChanges)
