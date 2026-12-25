@@ -4,6 +4,15 @@
 
 ### Fixed
 
+* **An HTTP request from anyone could overflow a heap buffer in the sync
+  server.** A request with `Transfer-Encoding: chunked` named the size of each
+  chunk, and the server read that many bytes into an 8 KiB buffer without
+  checking. This happened before the access token was looked at, in the default
+  configuration, over TLS or not. A chunk line with no size on it aborted the
+  server. Sync clients parse responses with the same code, so a hostile server
+  or proxy could do the same to them. **Every version from 0.1.0 is affected:
+  upgrade any server that others can reach.** Inherited from realm-core. See
+  `docs/findings/3-a-length-the-peer-chose.md`.
 * **The sync server no longer writes access tokens to its log.** A handshake
   that arrived without its `Upgrade` or `Connection` header, as when a proxy
   strips them, was logged whole at `error` level, so the token in its URL

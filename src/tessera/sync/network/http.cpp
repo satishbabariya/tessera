@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <sstream>
 #include <ostream>
 
@@ -182,10 +183,23 @@ bool HTTPParserBase::parse_header_line(size_t len)
     if ((key == "Transfer-Encoding" || key == "transfer-encoding") && (value == "Chunked" || value == "chunked")) {
         m_has_chunked_encoding = true;
         m_chunked_encoding_ss.emplace(std::stringstream());
+        m_chunked_body_size = 0;
     }
 
     this->on_header(key, value);
     return true;
+}
+
+
+util::Optional<size_t> HTTPParserBase::parse_chunk_size(StringData line)
+{
+    line = trim_whitespace(line);
+    auto end = line.data() + line.size();
+    size_t size = 0;
+    auto [ptr, ec] = std::from_chars(line.data(), end, size, 16);
+    if (ec != std::errc{} || ptr != end)
+        return none;
+    return size;
 }
 
 

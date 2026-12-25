@@ -66,6 +66,8 @@ is written up in `docs/findings/`:
 | Token expiry was checked at the handshake and never again | `0b-expiry-stops-at-the-handshake.md` |
 | An `is_admin` check was inverted | `0b-is-admin-was-inverted.md` |
 | `PKey::can_sign()` returned true for a key that could not sign | `0b-a-signature-nothing-could-produce.md` |
+| An unauthenticated HTTP request could overflow a heap buffer in the server | `3-a-length-the-peer-chose.md` |
+| The server wrote access tokens to its log | `3-tokens-in-the-log.md` |
 | Test certificates had expired, disabling the SSL tests | `0b-certificate-expiry.md` |
 
 The pattern in most of them is not a subtle flaw. It is a check that was

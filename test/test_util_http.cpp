@@ -514,6 +514,74 @@ TEST(HTTPParser_ChunkedEncoding)
     CHECK(parser_with_body("0\r\n\r\n0\r\n\r\n\0") == "");
 }
 
+// Bytes a peer could send, over a real socket: the mocked one above ignores the
+// size it is given, so it cannot notice a read past the end of the buffer.
+TEST(HTTPParser_HostileChunkedEncoding)
+{
+    auto receive = [&](const std::string& body) {
+        network::Service service;
+        network::Acceptor acceptor{service};
+        network::Endpoint ep;
+        acceptor.open(ep.protocol());
+        acceptor.bind(ep);
+        ep = acceptor.local_endpoint();
+        acceptor.listen();
+
+        std::thread client_thread{[&] {
+            network::Service client_service;
+            network::Socket socket{client_service};
+            std::error_code ec;
+            socket.connect(ep, ec);
+            std::string msg = "GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + body;
+            // The server may hang up before it has read everything.
+            socket.write(msg.data(), msg.size(), ec);
+        }};
+
+        BufferedSocket socket(service);
+        HTTPServer<BufferedSocket> http(socket, test_context.logger);
+        std::pair<std::error_code, util::Optional<std::string>> result;
+        acceptor.async_accept(socket, [&](std::error_code ec) {
+            CHECK_NOT(ec);
+            http.async_receive_request([&](HTTPRequest req, std::error_code ec) {
+                result = {ec, req.body};
+                service.stop();
+            });
+        });
+        service.run();
+        socket.close();
+        client_thread.join();
+        return result;
+    };
+
+    auto ok = receive("5\r\nhello\r\n0\r\n");
+    CHECK_NOT(ok.first);
+    CHECK_EQUAL(ok.second.value_or(""), "hello");
+
+    // The largest chunk that fits, and one byte more.
+    std::string fits(8190, 'a');
+    ok = receive("1FFE\r\n" + fits + "\r\n0\r\n");
+    CHECK_NOT(ok.first);
+    CHECK(ok.second == fits);
+    CHECK_EQUAL(receive("1FFF\r\n" + fits + "a\r\n0\r\n").first, HTTPParserError::ContentTooLong);
+
+    // A chunk far larger than the buffer it is read into.
+    CHECK_EQUAL(receive("FFFFFF\r\n" + std::string(70000, 'A')).first, HTTPParserError::ContentTooLong);
+
+    // Chunks that are each acceptable but never stop.
+    std::string endless;
+    for (int i = 0; i < 129; ++i)
+        endless += "1FFE\r\n" + fits + "\r\n";
+    CHECK_EQUAL(receive(endless).first, HTTPParserError::ContentTooLong);
+
+    // Lines that are not a size.
+    for (const char* line : {"\n", "\r\n", "xyz\r\n", "-1\r\n", "5 5\r\n"})
+        CHECK_EQUAL(receive(line).first, HTTPParserError::BadRequest);
+
+    // The peer hangs up inside a chunk.
+    CHECK(receive("5\r\nhe").first);
+    CHECK(receive("5").first);
+}
+
 TEST(HTTP_LoggableRequestHidesCredentials)
 {
     auto log = [](const HTTPRequest& req) {
