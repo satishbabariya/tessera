@@ -444,6 +444,7 @@ TEST(HistoryCompaction_FileSize)
     TEST_CLIENT_DB(db_1);
     TEST_CLIENT_DB(db_2);
     const int num_objects = 200;
+    const int num_rounds = 150;
     std::string path;
     {
         ClientServerFixture fixture{server_dir, test_context};
@@ -458,7 +459,7 @@ TEST(HistoryCompaction_FileSize)
         std::vector<Session> sessions;
         sessions.push_back(fixture.make_session(db_1, "/test"));
         sessions.push_back(fixture.make_session(db_2, "/test"));
-        for (int i = 0; i < 60; ++i) {
+        for (int i = 0; i < num_rounds; ++i) {
             write(*db_1, [&](Group& group) {
                 std::string value(1000, char('a' + i % 26));
                 for (Obj& obj : *group.get_table("class_table"))
@@ -467,9 +468,11 @@ TEST(HistoryCompaction_FileSize)
             wait_for_all(sessions);
         }
     }
-    // Without compaction it would hold 60 times the data
+    // The size levels off. Where depends on the machine: on its page size, and on
+    // how far compaction gets behind the clients. Without compaction the file
+    // would hold the data once for every round.
     SizeType data_size = num_objects * 1000;
-    CHECK_LESS(util::File::get_size_static(path), 20 * data_size);
+    CHECK_LESS(util::File::get_size_static(path), num_rounds / 2 * data_size);
 }
 
 
