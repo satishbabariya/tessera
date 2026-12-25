@@ -1662,7 +1662,8 @@ bool DB::compact(bool bump_version_number, std::optional<const char*> output_enc
         // so it becomes the database file, replacing the old one in the process.
         try {
             File file;
-            file.open(tmp_path, File::access_ReadWrite, File::create_Must, 0);
+            File::create_with_same_access(tmp_path, m_db_path);                 // Throws
+            file.open(tmp_path, File::access_ReadWrite, File::create_Never, 0); // Throws
             int incr = bump_version_number ? 1 : 0;
             Group::DefaultTableWriter writer;
             tr->write(file, write_key, info->latest_version_number + incr, writer); // Throws

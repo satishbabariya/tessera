@@ -1404,6 +1404,39 @@ bool File::try_remove(const std::string& path)
 }
 
 
+void File::create_with_same_access(const std::string& path, const std::string& other_path)
+{
+#ifdef _WIN32
+    static_cast<void>(other_path);
+    File file;
+    file.open(path, access_ReadWrite, create_Must, 0); // Throws
+#else
+    struct stat statbuf;
+    if (::stat(other_path.c_str(), &statbuf) != 0) {
+        int err = errno; // Eliminate any risk of clobbering
+        throw SystemError(err, format_errno("stat() failed: %1 for '%2'", err, other_path));
+    }
+    int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        int err = errno; // Eliminate any risk of clobbering
+        std::string msg = format_errno("Failed to create file at path '%2': %1", err, path);
+        if (err == EEXIST)
+            throw Exists(msg, path);
+        throw FileAccessError(ErrorCodes::FileOperationFailed, msg, path, err);
+    }
+    // This process has to be able to write to it, whoever is the owner
+    mode_t mode = (statbuf.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) | S_IRUSR | S_IWUSR;
+    // If the group cannot be the same, its access must not go to another one
+    if (::fchown(fd, statbuf.st_uid, statbuf.st_gid) != 0 && ::fchown(fd, uid_t(-1), statbuf.st_gid) != 0)
+        mode &= ~mode_t(S_IRWXG);
+    // Some file systems have no permissions, and refuse to change them. There
+    // is nothing to protect then.
+    static_cast<void>(::fchmod(fd, mode));
+    ::close(fd);
+#endif
+}
+
+
 void File::move(const std::string& old_path, const std::string& new_path)
 {
 #if TESSERA_HAVE_STD_FILESYSTEM

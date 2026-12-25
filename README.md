@@ -248,8 +248,9 @@ for why the keyless case is a branch of its own.
 A server keeps the changes made to a database, because a client that has been
 away needs the ones it missed. When every client has confirmed that it has a
 change, and a later change has replaced it, the server removes it and uses the
-space again. So the size of a file follows how much data there is, and not how
-often it was changed. It costs no client anything, and `--no-history-compaction`
+space again. So the size of a file mostly follows how much data there is, and not
+how often it was changed. A record of a few dozen bytes stays for every change
+that was uploaded. It costs no client anything, and `--no-history-compaction`
 turns it off.
 
 A client that never comes back, such as a lost phone, never confirms anything.
@@ -267,7 +268,7 @@ it had not uploaded: `Recover` keeps them. There is no limit unless you set one,
 because the choice can cost a client its changes. 90 days is a good start for
 applications that people use every month. Clients need version 0.8.0 or later; an
 older one stops with an error instead of resetting. A client that stays connected
-never expires.
+never expires, and the server waits a few hours longer than you say.
 
 Space inside a file is used again but not given back while the file is open. When
 a server opens a file of which more than half is free, it makes the file smaller,

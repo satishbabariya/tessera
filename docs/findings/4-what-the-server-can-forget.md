@@ -41,7 +41,8 @@ Two kinds of client do not fit:
 comes later can make a change redundant. It removes replaced values, everything
 about deleted objects but the last deletion, contents of collections that were
 cleared, and all but the last of a row of increments. Entries can become empty,
-but they stay, so that no version number changes.
+but they stay, so that no version number changes. So a file still grows by a few
+dozen bytes for every change that is uploaded.
 
 It does not remove schema changes, and it does not try to understand lists.
 Moving and inserting depends on positions, so a list that is changed for ever
@@ -61,6 +62,13 @@ result is the same.
 One compaction reads the whole history, so the next one does not start until there
 is half as much new history as the last one left. The time spent is then in
 proportion to what is written.
+
+## When a client was last seen
+
+The time is stored about once an hour, so it can be two hours too early. A client
+can also come back while the server is already working on the file. The server
+therefore waits three hours longer than the retention period before it lets a
+client expire.
 
 ## What the tests missed at first
 

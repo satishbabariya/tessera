@@ -3848,6 +3848,13 @@ void ServerFile::worker_record_client_accesses()
 }
 
 
+// The time at which a client was last seen is up to an hour old when it is stored
+// (see register_connected_clients()), and is not stored if the previous one is
+// less than an hour older. A client may also have come back after this work unit
+// was put together. No client may expire too early because of any of that.
+static constexpr std::int_fast64_t s_last_seen_inaccuracy = 3 * 3600;
+
+
 // NOTE: This function is executed by the worker thread
 void ServerFile::worker_compact_history(WorkerState& state)
 {
@@ -3858,7 +3865,7 @@ void ServerFile::worker_compact_history(WorkerState& state)
     const Server::Config& config = m_server.get_config();
     ServerHistory::CompactionParams params;
     if (config.history_retention.count() != 0)
-        params.retention_seconds = std::int_fast64_t(config.history_retention.count());
+        params.retention_seconds = std::int_fast64_t(config.history_retention.count()) + s_last_seen_inaccuracy;
     params.min_size = config.history_compaction_threshold;
 
     SteadyTimePoint start_time = steady_clock_now();

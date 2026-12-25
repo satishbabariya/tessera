@@ -245,6 +245,8 @@ public:
         std::size_t min_size = 0;
         /// End the transaction when this much history has been read.
         std::size_t max_step_size = 0x400000; // 4 MiB
+        /// The same as a number of history entries, however small they are.
+        std::size_t max_step_entries = 10'000;
     };
 
     enum class CompactionResult {
@@ -744,6 +746,7 @@ private:
     void expire_clients_behind(version_type limit, const CompactionParams&, std::int_fast64_t now, util::Logger&);
     bool begin_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     bool continue_compaction(CompactionState&, const CompactionParams&, util::Logger&);
+    bool finish_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     void set_changeset(version_type, const sync::Changeset&);
     ChunkedBinaryData get_changeset(version_type server_version) const noexcept;
     version_type find_history_entry(file_ident_type remote_file_ident, version_type begin_version,
@@ -841,6 +844,11 @@ private:
     version_type m_position = 0;
     std::uint_fast64_t m_size_before = 0;
     ChangesetCompactor m_compactor;
+    // When all changesets are done, the byte sizes of this many history entries
+    // have been added up again, and this is their sum.
+    std::size_t m_num_sizes_done = 0;
+    std::int_fast64_t m_cumul_byte_size = 0;
+    std::uint_fast64_t m_size_after = 0;
 
     friend class ServerHistory;
 };

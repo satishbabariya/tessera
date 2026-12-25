@@ -52,7 +52,14 @@ void ServerFileAccessCache::Slot::open()
     m_cache.m_logger.detail("Opening database file: %1", realm_path); // Throws
 
     m_file.reset(new File{*this}); // Throws
-    shrink();                      // Throws
+    try {
+        shrink(); // Throws
+    }
+    catch (...) {
+        // It counts as open if there is a file, but is not in the list yet
+        m_file.reset();
+        throw;
+    }
 
     m_cache.insert(*this);
     m_cache.m_first_open_file = this;

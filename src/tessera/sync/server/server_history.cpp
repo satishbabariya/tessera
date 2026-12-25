@@ -2250,6 +2250,9 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
 {
     TESSERA_ASSERT_RELEASE(state.m_limit == get_compacted_until_version());
 
+    if (state.m_position == 0)
+        return finish_compaction(state, params, logger); // Throws
+
     // A client that was registered after the last step has to have the same
     // history as the server until it has confirmed it.
     std::int_fast64_t now = m_context.server_history_get_time();
@@ -2259,7 +2262,8 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
 
     std::size_t size = 0;
     version_type begin_position = state.m_position;
-    while (state.m_position > 0 && size < params.max_step_size && begin_position - state.m_position < 10'000) {
+    while (state.m_position > 0 && size < params.max_step_size &&
+           begin_position - state.m_position < params.max_step_entries) {
         version_type version = state.m_position--;
         ChunkedBinaryData data = get_changeset(version);
         if (data.size() == 0)
@@ -2291,21 +2295,29 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
 
     if (state.m_position > 0)
         return true;
+    return finish_compaction(state, params, logger); // Throws
+}
 
-    // Done
-    std::int_fast64_t cumul_byte_size = 0;
-    std::uint_fast64_t compacted_size = 0;
-    for (std::size_t i = 0; i < m_history_size; ++i) {
-        cumul_byte_size += ChunkedBinaryData(m_acc->sh_changesets, i).size();
-        if (m_acc->sh_cumul_byte_sizes.get(i) != cumul_byte_size)
-            m_acc->sh_cumul_byte_sizes.set(i, cumul_byte_size); // Throws
+
+// Until this is done, the sums are too large, but never smaller than an earlier
+// one, so they can be used for estimating the progress of a download.
+bool ServerHistory::finish_compaction(CompactionState& state, const CompactionParams& params, util::Logger& logger)
+{
+    std::size_t end = std::min(m_history_size, state.m_num_sizes_done + params.max_step_entries);
+    for (std::size_t& i = state.m_num_sizes_done; i < end; ++i) {
+        state.m_cumul_byte_size += ChunkedBinaryData(m_acc->sh_changesets, i).size();
+        if (m_acc->sh_cumul_byte_sizes.get(i) != state.m_cumul_byte_size)
+            m_acc->sh_cumul_byte_sizes.set(i, state.m_cumul_byte_size); // Throws
         if (i + 1 == state.m_limit)
-            compacted_size = std::uint_fast64_t(cumul_byte_size);
+            state.m_size_after = std::uint_fast64_t(state.m_cumul_byte_size);
     }
+    if (end < m_history_size)
+        return true;
+
     m_acc->root.set(s_last_compaction_timestamp_iip,
                     RefOrTagged::make_tagged(m_context.server_history_get_time())); // Throws
     logger.info("Compacted history up to version %1 from %2 to %3 bytes", state.m_limit, state.m_size_before,
-                compacted_size); // Throws
+                state.m_size_after); // Throws
     state = {};
     return true;
 }

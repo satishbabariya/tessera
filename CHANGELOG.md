@@ -4,9 +4,9 @@
 
 ### Added
 
-* **The sync server's files no longer grow without limit.** The server removes
-  changes that later ones have replaced, once every client has confirmed that it
-  has them, and uses the space again. When it opens a file of which more than half
+* **The sync server's files grow much less.** The server removes changes that
+  later ones have replaced, once every client has confirmed that it has them, and
+  uses the space again. A small record stays for every change that was uploaded. When it opens a file of which more than half
   is free, it makes the file smaller. This is on by default, no client can tell,
   and no client has to do anything. `tessera-sync-server --no-history-compaction`
   or `Server::Config::history_compaction` turns it off.
@@ -19,6 +19,9 @@
 
 ### Changed
 
+* `DB::compact()` gives the new file the permissions of the old one. Before, it got
+  the default ones, so a file that only its owner could read became readable by
+  others.
 * **A server older than this one cannot open a file that this one has opened.**
   Make a backup before you upgrade if you may want to go back. Clients are not
   affected, and the sync protocol is the same.

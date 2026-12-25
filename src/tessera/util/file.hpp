@@ -470,6 +470,14 @@ public:
     /// particular reason).
     static void move(const std::string& old_path, const std::string& new_path);
 
+    /// Create an empty file that can be accessed by the same users as the file
+    /// at \a other_path, and never by others, not even for a moment. The owner
+    /// and group are also the same, if this process is allowed to set them. On
+    /// Windows, it is an ordinary new file.
+    ///
+    /// \throw Exists if there already is a file at \a path.
+    static void create_with_same_access(const std::string& path, const std::string& other_path);
+
     /// Copy the file at the specified origin path to the specified target path.
     static bool copy(const std::string& origin_path, const std::string& target_path, bool overwrite_existing = true);
 

@@ -222,7 +222,9 @@ public:
         /// have the history that it needs kept for it. A client that is gone for
         /// longer has to reset: The server answers with
         /// `ProtocolError::client_file_expired`, and the client does what its
-        /// `client_resync_mode` says about changes that it has not uploaded.
+        /// `client_resync_mode` says about changes that it has not uploaded. The
+        /// server waits for a few hours more than this, because it does not note
+        /// the exact time of every contact.
         ///
         /// If zero, history is kept until every client that ever connected has
         /// confirmed it, so that a client that never comes back stops the

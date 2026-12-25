@@ -347,6 +347,7 @@ TEST(HistoryCompaction_Interrupted)
         std::size_t size_before = file->get_history_size();
         CompactionParams params;
         params.max_step_size = 1000;
+        params.max_step_entries = 30;
         int num_steps = 0, num_restarts = 0;
         bool new_client = false;
         for (;;) {
