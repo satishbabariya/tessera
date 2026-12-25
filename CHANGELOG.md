@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.8.0 (2026-12-25)
+
+### What 0.8.0 changes for you
+
+**Update your clients before 0.9.0.** When a server no longer knows a client's
+file, the client has to reset, and until now it stopped with an error instead.
+0.9.0 is planned to let a server forget old history, which will make resets an
+ordinary event. Clients older than 0.8.0 will not get through one.
+
+**You can change the server's key without cutting anyone off.** Give it the old
+and the new public key together, and drop the old one when its last token has
+expired. The README has the steps, and what to do if a key leaks.
+
+**A manual client reset survives a restart**, if you give `TokenUser` a file to
+keep pending actions in.
+
+**One small API removal.** `sync::DownloadBatchState`,
+`SyncClientHookData::batch_state` and `sync::DownloadableProgress` are gone. They
+described flexible sync, which Tessera does not have.
+
+The sync protocol, the file format and the history format are as they were, so
+0.8.0 works with 0.7 clients and servers in any order of upgrade. If you run a
+server older than 0.7.2, upgrade it now: 0.7.2 fixed three security holes.
+
+### What 0.8.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- A server file still grows with every change and never shrinks. Limiting that
+  is what 0.9.0 is for.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
+
 ### Added
 
 * **The sync server can verify tokens with more than one public key**, so keys
