@@ -137,6 +137,25 @@ TEST(Sync_Auth_AnyOfSeveralKeysVerifiesTheToken)
         check(control, AccessToken::ParseError::invalid_signature);
     }
     {
+        // A longer key, for which the signature has the wrong length. A crypto
+        // library may report that as an error rather than as a mismatch.
+        const std::string pem = "-----BEGIN PUBLIC KEY-----\n"
+                                "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAo2EwUd82zpUqR79U4hGg\n"
+                                "ccF0as2z1dCiU3Gkk8TB9a7833h4fDBUsSkyRPzXtYyHxR9CaK7S4drlwqlx+9X2\n"
+                                "CeHRn7ugC6A0+LggkNRK9SCCPFoFU/k9h08EIOG8ZbKz/jZCn4eglWTi5vEV9Ar2\n"
+                                "LYBVWfyalxKGW/98t7kmVpCMC26Z1/e6dYeMCICuLe9MwFrpnUDyuMTu63ukyOqN\n"
+                                "5iXRCBRKwzr2OH6i7uBI+O1Mk8dGFDVIn24uMQPu/tmucJfVy8MGVQKpeW/Nf7wz\n"
+                                "43vzD4yLmppB25Vblla0DnOb1XQecbosY2fLOCsV10oXxNNeI03S9HNUKSjIROcN\n"
+                                "94SwhPzMHYeQYCPzPpBBrItGykS+RaPXAV+JZWzqsZoLIzxV06p7Tvw3SO3nGKrd\n"
+                                "/Oan5pDjg1hx7+B20/fFxqOBxmVsZhxbFN2VuQlEawqDFkwod/Xf5MMs+0JWa4nC\n"
+                                "KYkTm68gc1+rmepLyZAeZOmY1FFOZQeFEyJyuQbTWjO7AgMBAAE=\n"
+                                "-----END PUBLIC KEY-----\n";
+        AccessControl control(PKey::load_public(BinaryData(pem.data(), pem.size())));
+        check(control, AccessToken::ParseError::invalid_signature);
+        control.add_public_key(right());
+        check(control, AccessToken::ParseError::none);
+    }
+    {
         AccessControl control(util::none);
         CHECK_NOT(control.has_public_key());
         control.add_public_key(wrong());
