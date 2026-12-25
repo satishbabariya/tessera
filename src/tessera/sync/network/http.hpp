@@ -193,8 +193,9 @@ struct HTTPResponse {
 std::ostream& operator<<(std::ostream&, const HTTPRequest&);
 
 /// Prints a request for a log: credentials are replaced by `<redacted>` and the
-/// body by its size. Unlike the wire serialization it accepts any request,
-/// including one a peer sent that could not legally be sent back.
+/// body by its size, and control characters are escaped. Unlike the wire
+/// serialization it accepts any request, including one a peer sent that could not
+/// legally be sent back.
 struct LoggableHTTPRequest {
     const HTTPRequest& request;
 };

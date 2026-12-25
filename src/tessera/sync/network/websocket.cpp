@@ -871,7 +871,7 @@ private:
         m_logger.error(util::LogCategory::network,
                        "Websocket: HTTP request has invalid websocket headers."
                        "HTTP request = \n%1",
-                       request);
+                       LoggableHTTPRequest{request});
         m_config.websocket_handshake_error_handler(ec, &request.headers, {}); // Throws
     }
 

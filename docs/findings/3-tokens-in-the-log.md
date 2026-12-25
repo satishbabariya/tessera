@@ -16,6 +16,7 @@ is a bearer credential: reading the log was enough to use it until it expired.
 |---|---|---|
 | server, "HTTP request received" | `debug` | every connection |
 | server, "The HTTP request with the error is" | **`error`** | a handshake missing its `Upgrade`, `Connection`, version or key header |
+| a program that accepts WebSockets with `websocket::Socket` itself | **`error`** | the same handshakes; the shipped server does not use this path |
 | client, "HTTP request =" | `trace` | every connection |
 
 The second is the one that mattered. It needs no debug logging, and its usual
@@ -38,7 +39,8 @@ reproduced against the built server.
 
 `LoggableHTTPRequest` prints a request for a log: the token parameter and the
 `Authorization`, `Proxy-Authorization` and `Cookie` headers become `<redacted>`,
-the body becomes its size, and nothing is asserted. The wire form is unchanged,
+the body becomes its size, control characters are escaped, and nothing is
+asserted. The wire form is unchanged,
 and its comment now says not to log it. A malformed header line is reported by
 its length, because it may be a mangled `Authorization`.
 

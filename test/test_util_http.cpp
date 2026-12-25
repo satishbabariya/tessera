@@ -616,4 +616,10 @@ TEST(HTTP_LoggableRequestHidesCredentials)
     connect.method = HTTPMethod::Connect;
     connect.path = "x";
     CHECK_EQUAL(log(connect), "CONNECT x HTTP/1.1\r\n");
+
+    // What a peer sends must not be able to rewrite the line it is logged on.
+    HTTPRequest control;
+    control.path = "/a\rb";
+    control.headers["X\x1b"] = "\x7f[2J";
+    CHECK_EQUAL(log(control), "GET /a\\x0db HTTP/1.1\r\nX\\x1b: \\x7f[2J\r\n");
 }

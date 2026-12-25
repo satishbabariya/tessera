@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+## 0.7.2 (2026-12-25)
+
+### What 0.7.2 changes for you
+
+**This is a security release. Upgrade any sync server that others can reach.**
+Every version from 0.1.0 has these holes:
+
+- Anyone who could reach the port could overflow a heap buffer in the server,
+  without a token.
+- A client allowed to upload to one database could crash the server, and in
+  Release builds corrupt its memory, with a malformed changeset.
+- A client whose token was not limited to one path could stop the server with
+  the path it asked for.
+
+**Your server's logs may hold access tokens.** Since 0.3.0 the server could
+write one to its log at the default level. Treat the tokens in older logs as
+exposed until they expire.
+
+**Upgrade clients too, when you can.** They parse HTTP responses and apply
+changesets with the same code, so a hostile server could do the same to them.
+The server is the urgent part.
+
+The sync protocol, the file format and the history format are as they were, so
+0.7.2 works with 0.7.1 clients and servers in any order of upgrade.
+
+### What 0.7.2 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- The nightly run now fuzzes what a client can send the server. That finds
+  mistakes; it does not show there are none left.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
+
 ### Fixed
 
 * **An HTTP request from anyone could overflow a heap buffer in the sync
@@ -41,7 +80,9 @@
   that arrived without its `Upgrade` or `Connection` header, as when a proxy
   strips them, was logged whole at `error` level, so the token in its URL
   reached the log at the default level. At `debug` every handshake did, and the
-  client did the same at `trace`. Credentials now print as `<redacted>`. If you
+  client did the same at `trace`. So did a program that accepts connections with
+  `websocket::Socket` itself, at `error`. Credentials now print as `<redacted>`,
+  and control characters are escaped, so a request cannot disguise itself. If you
   keep server logs from an earlier version, treat the tokens in them as exposed
   until they expire. See `docs/findings/3-tokens-in-the-log.md`. (since v0.3.0)
 * **One request could abort a sync server logging at `debug` or below.** An
