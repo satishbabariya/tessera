@@ -250,6 +250,22 @@ public:
     /// \throw NoSupportedProtocolVersions See Config::max_protocol_version.
     Server(const std::string& root_dir, util::Optional<PKey> public_key, Config = {});
 
+    /// Also accept access tokens signed by the private half of \a public_key.
+    /// A token is accepted if any one of the server's keys verifies it.
+    ///
+    /// This is what makes it possible to change keys without invalidating the
+    /// tokens already issued: run with the old key and the new one, issue tokens
+    /// with the new one, and drop the old key once the last token it signed has
+    /// expired.
+    ///
+    /// Adding a key to a server constructed without one makes it demand tokens.
+    ///
+    /// Must be called before start().
+    ///
+    /// \throw CryptoError If \a public_key cannot be used to verify.
+    /// \throw LogicError If the server has been started.
+    void add_public_key(PKey public_key);
+
     Server(Server&&) noexcept;
     virtual ~Server() noexcept;
 

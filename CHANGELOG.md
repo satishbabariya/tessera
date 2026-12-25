@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+* **The sync server can verify tokens with more than one public key**, so keys
+  can be changed without cutting off every client that holds a token from the
+  old one. `tessera-sync-server` takes `--public-key` more than once, and
+  `Server` and `AccessControl` have `add_public_key()`. A token is accepted if
+  any one of the keys verifies it.
+
 ## 0.7.2 (2026-12-25)
 
 ### What 0.7.2 changes for you

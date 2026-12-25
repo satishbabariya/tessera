@@ -213,6 +213,25 @@ valid for every path the server serves. `--verify` runs the result back through
 the server's own `AccessControl`, so the tool can say the token was *accepted*
 rather than merely printed.
 
+To change keys, give the server both public halves for a while. A token is
+accepted if any one of the keys verifies it:
+
+```console
+$ tessera-sync-server --root /srv/tessera \
+      --public-key old-public.pem --public-key new-public.pem
+```
+
+Issue tokens with the new private key from then on, and restart without the old
+public key once the last token it signed has expired. A token minted without
+`--expires-in` never does, so give those clients a new one first: dropping the
+old key refuses whatever is left.
+
+If a private key has leaked, do not keep both. Restart at once with the new
+public key as the only one, and every token signed with the leaked key stops
+working. Never leave the server without a key: a program that embeds it and adds
+none authenticates nobody, as `--authenticate-nobody` does. Such a program calls
+`Server::add_public_key()` before `start()`.
+
 Signing works on both crypto backends -- OpenSSL and Apple's Security
 framework -- so `tessera-token` is built wherever the server is and one of
 those backends is in use. A token minted

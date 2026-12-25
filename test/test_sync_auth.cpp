@@ -10,6 +10,7 @@
 
 #include <tessera/db.hpp>
 #include <tessera/sync/noinst/client_history_impl.hpp>
+#include <tessera/util/base64.hpp>
 #include "test.hpp"
 #include "sync_fixtures.hpp"
 
@@ -100,6 +101,103 @@ TEST(Sync_Auth_AWrongKeyRejectsTheToken)
 
     CHECK_NOT(ok);
     CHECK(error == AccessToken::ParseError::invalid_signature);
+}
+
+
+// Changing keys: for a while the server has to accept both what the old key
+// signed and what the new one signs. Which of them comes first must not matter.
+TEST(Sync_Auth_AnyOfSeveralKeysVerifiesTheToken)
+{
+    auto right = [] {
+        return PKey::load_public(fixtures::test_server_key_path());
+    };
+    auto wrong = [] {
+        return PKey::load_public(test_util::get_test_resource_path() + "test_pubkey2.pem");
+    };
+    auto check = [&](AccessControl& control, AccessToken::ParseError expected) {
+        AccessToken::ParseError error = AccessToken::ParseError::none;
+        auto token = control.verify_access_token(fixtures::g_signed_test_user_token, &error);
+        CHECK_EQUAL(bool(token), expected == AccessToken::ParseError::none);
+        CHECK(error == expected);
+    };
+    {
+        AccessControl control(wrong());
+        check(control, AccessToken::ParseError::invalid_signature);
+        control.add_public_key(right());
+        check(control, AccessToken::ParseError::none);
+    }
+    {
+        AccessControl control(right());
+        control.add_public_key(wrong());
+        check(control, AccessToken::ParseError::none);
+    }
+    {
+        AccessControl control(wrong());
+        control.add_public_key(wrong());
+        check(control, AccessToken::ParseError::invalid_signature);
+    }
+    {
+        // A longer key, for which the signature has the wrong length. A crypto
+        // library may report that as an error rather than as a mismatch.
+        const std::string pem = "-----BEGIN PUBLIC KEY-----\n"
+                                "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAo2EwUd82zpUqR79U4hGg\n"
+                                "ccF0as2z1dCiU3Gkk8TB9a7833h4fDBUsSkyRPzXtYyHxR9CaK7S4drlwqlx+9X2\n"
+                                "CeHRn7ugC6A0+LggkNRK9SCCPFoFU/k9h08EIOG8ZbKz/jZCn4eglWTi5vEV9Ar2\n"
+                                "LYBVWfyalxKGW/98t7kmVpCMC26Z1/e6dYeMCICuLe9MwFrpnUDyuMTu63ukyOqN\n"
+                                "5iXRCBRKwzr2OH6i7uBI+O1Mk8dGFDVIn24uMQPu/tmucJfVy8MGVQKpeW/Nf7wz\n"
+                                "43vzD4yLmppB25Vblla0DnOb1XQecbosY2fLOCsV10oXxNNeI03S9HNUKSjIROcN\n"
+                                "94SwhPzMHYeQYCPzPpBBrItGykS+RaPXAV+JZWzqsZoLIzxV06p7Tvw3SO3nGKrd\n"
+                                "/Oan5pDjg1hx7+B20/fFxqOBxmVsZhxbFN2VuQlEawqDFkwod/Xf5MMs+0JWa4nC\n"
+                                "KYkTm68gc1+rmepLyZAeZOmY1FFOZQeFEyJyuQbTWjO7AgMBAAE=\n"
+                                "-----END PUBLIC KEY-----\n";
+        AccessControl control(PKey::load_public(BinaryData(pem.data(), pem.size())));
+        check(control, AccessToken::ParseError::invalid_signature);
+        control.add_public_key(right());
+        check(control, AccessToken::ParseError::none);
+    }
+    {
+        AccessControl control(util::none);
+        CHECK_NOT(control.has_public_key());
+        control.add_public_key(wrong());
+        CHECK(control.has_public_key());
+        check(control, AccessToken::ParseError::invalid_signature);
+    }
+}
+
+
+// The signature is whatever the client put there, so one that no key could have
+// made has to be a refusal, not an error raised in the server, and must not
+// keep the next key from being tried.
+TEST(Sync_Auth_AMalformedSignatureIsOnlyRefused)
+{
+    AccessControl control(PKey::load_public(fixtures::test_server_key_path()));
+    control.add_public_key(PKey::load_public(test_util::get_test_resource_path() + "test_pubkey2.pem"));
+
+    const std::string good = fixtures::g_signed_test_user_token;
+    const std::string payload = good.substr(0, good.find(':') + 1);
+    for (size_t size : {0, 1, 255, 256, 257, 512, 100000}) {
+        for (char fill : {'\0', '\xff'}) {
+            std::string signature(size, fill), encoded(util::base64_encoded_size(size), '\0');
+            encoded.resize(util::base64_encode(signature, encoded));
+            AccessToken::ParseError error = AccessToken::ParseError::none;
+            CHECK_NOT(control.verify_access_token(payload + encoded, &error));
+            CHECK(error != AccessToken::ParseError::none);
+        }
+    }
+}
+
+
+TEST(Sync_Auth_KeysAreAddedBeforeTheServerStarts)
+{
+    TEST_DIR(dir);
+    Server::Config config;
+    config.logger = test_context.logger;
+    config.listen_address = "localhost";
+    config.listen_port = "0";
+    Server server(dir, util::none, config);
+    server.add_public_key(PKey::load_public(fixtures::test_server_key_path()));
+    server.start();
+    CHECK_THROW(server.add_public_key(PKey::load_public(fixtures::test_server_key_path())), LogicError);
 }
 
 

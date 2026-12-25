@@ -74,13 +74,21 @@ trap cleanup EXIT
 mkdir -p "$WORK/srv"
 openssl genrsa -out "$WORK/private.pem" 2048 2> /dev/null
 openssl rsa -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2> /dev/null
+# A second key the server is also given, and a third it is not.
+for name in next stranger; do
+    openssl genrsa -out "$WORK/$name.pem" 2048 2> /dev/null
+    openssl rsa -in "$WORK/$name.pem" -pubout -out "$WORK/$name-public.pem" 2> /dev/null
+done
 
 SCOPED=$("$TK" --key "$WORK/private.pem" --identity scoped --path /allowed --expires-in 3600)
+NEXT=$("$TK" --key "$WORK/next.pem" --identity next --expires-in 3600)
+STRANGER=$("$TK" --key "$WORK/stranger.pem" --identity stranger --expires-in 3600)
 READONLY=$("$TK" --key "$WORK/private.pem" --identity readonly --access download --expires-in 3600)
 
 # Port 0 lets the OS choose, so this cannot collide with anything else on the
 # machine. The server prints what it got.
-"$SRV" --root "$WORK/srv" --public-key "$WORK/public.pem" --port 0 --log-level debug \
+"$SRV" --root "$WORK/srv" --public-key "$WORK/next-public.pem" --public-key "$WORK/public.pem" \
+    --port 0 --log-level debug \
     > "$WORK/srv.log" 2>&1 &
 SERVER_PID=$!
 
@@ -134,6 +142,18 @@ if permitted /allowed "$SCOPED"; then
     say "scoped token on its own path" "accepted"
 else
     say "scoped token on its own path" "FAIL: refused"; failures=1
+fi
+
+if permitted /next "$NEXT"; then
+    say "token signed with the server's other key" "accepted"
+else
+    say "token signed with the server's other key" "FAIL: refused"; failures=1
+fi
+
+if refused_with /stranger "$STRANGER" "The access token was missing or could not be verified"; then
+    say "token signed with a key the server does not have" "refused"
+else
+    say "token signed with a key the server does not have" "FAIL: not refused"; failures=1
 fi
 
 if refused_with /denied "$SCOPED" "Rejected: BIND(path='/denied')"; then

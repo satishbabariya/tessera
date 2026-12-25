@@ -25,6 +25,7 @@
 #include <exception>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -36,7 +37,9 @@ void usage(const char* argv0)
                  "usage: %s --root DIR [options]\n"
                  "\n"
                  "  --root DIR             where the server keeps its databases (required)\n"
-                 "  --public-key PATH      PEM public key used to verify access tokens\n"
+                 "  --public-key PATH      PEM public key used to verify access tokens. Give it more\n"
+                 "                         than once to accept tokens from any of several keys,\n"
+                 "                         such as an old one and its replacement\n"
                  "  --listen ADDR          address to bind (default: localhost)\n"
                  "  --tls-cert PATH        PEM certificate chain; enables TLS\n"
                  "  --tls-key PATH         PEM private key for --tls-cert\n"
@@ -90,8 +93,9 @@ void wait_for_signal_then_stop()
 
 int main(int argc, char** argv)
 {
-    std::string root, public_key_path, listen_address = "localhost", listen_port = "7800", id = "tessera";
+    std::string root, listen_address = "localhost", listen_port = "7800", id = "tessera";
     std::string tls_cert_path, tls_key_path;
+    std::vector<std::string> public_key_paths;
     util::Logger::Level level = util::Logger::Level::info;
     bool authenticate_nobody = false, allow_cleartext = false;
 
@@ -105,7 +109,7 @@ int main(int argc, char** argv)
             return argv[++i];
         };
         if (arg == "--root")                     root = value("--root");
-        else if (arg == "--public-key")          public_key_path = value("--public-key");
+        else if (arg == "--public-key")          public_key_paths.push_back(value("--public-key"));
         else if (arg == "--listen")              listen_address = value("--listen");
         else if (arg == "--port")                listen_port = value("--port");
         else if (arg == "--id")                  id = value("--id");
@@ -135,7 +139,7 @@ int main(int argc, char** argv)
     }
 
     // The decision this program exists to make.
-    if (public_key_path.empty() && !authenticate_nobody) {
+    if (public_key_paths.empty() && !authenticate_nobody) {
         std::fprintf(stderr,
                      "%s: no --public-key given.\n"
                      "\n"
@@ -148,7 +152,7 @@ int main(int argc, char** argv)
                      argv[0]);
         return 2;
     }
-    if (!public_key_path.empty() && authenticate_nobody) {
+    if (!public_key_paths.empty() && authenticate_nobody) {
         std::fprintf(stderr, "%s: --public-key and --authenticate-nobody contradict each other\n", argv[0]);
         return 2;
     }
@@ -210,14 +214,13 @@ int main(int argc, char** argv)
             config.ssl_certificate_key_path = tls_key_path;
         }
 
-        util::Optional<sync::PKey> public_key;
-        if (!public_key_path.empty())
-            public_key = sync::PKey::load_public(public_key_path);
-        else
+        if (public_key_paths.empty())
             logger->warn("Running with no public key: this server authenticates nobody "
                          "and applies no permissions");
 
-        sync::Server server(root, std::move(public_key), std::move(config));
+        sync::Server server(root, util::none, std::move(config));
+        for (const std::string& path : public_key_paths)
+            server.add_public_key(sync::PKey::load_public(path));
         g_server = &server;
         server.start();
         logger->info("Listening on %1:%2 (%3)", listen_address, server.listen_endpoint().port(),

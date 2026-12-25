@@ -1,6 +1,8 @@
 #include <tessera/sync/server/access_control.hpp>
 #include <tessera/sync/server/server_dir.hpp>
 
+#include <vector>
+
 using namespace tessera;
 using namespace tessera::sync;
 
@@ -15,27 +17,42 @@ bool covers_path(const AccessToken& token, const RealmFileIdent& realm_file)
 } // unnamed namespace
 
 struct AccessControl::Impl final : public AccessToken::Verifier {
-    util::Optional<PKey> m_public_key;
-
-    Impl(util::Optional<PKey> public_key)
-        : m_public_key(std::move(public_key))
-    {
-    }
+    std::vector<PKey> m_public_keys;
 
     // Overriding members of AccessToken::Verifier
     bool verify(BinaryData access_token, BinaryData signature) const override final
     {
-        TESSERA_ASSERT(m_public_key);
-        return m_public_key->verify(access_token, signature); // Throws
+        for (const PKey& key : m_public_keys) {
+            try {
+                if (key.verify(access_token, signature)) // Throws
+                    return true;
+            }
+            catch (const CryptoError&) {
+                // Apple's Security framework reports a signature of the wrong
+                // form as an error rather than a mismatch. The signature came
+                // from the client, so that is a refusal by this key, and says
+                // nothing about the next one.
+            }
+        }
+        return false;
     }
 };
 
 AccessControl::AccessControl(util::Optional<PKey> public_key)
-    : m_impl(new Impl(std::move(public_key)))
+    : m_impl(new Impl)
 {
+    if (public_key)
+        add_public_key(std::move(*public_key)); // Throws
 }
 
 AccessControl::~AccessControl() {}
+
+void AccessControl::add_public_key(PKey public_key)
+{
+    if (!public_key.can_verify())
+        throw CryptoError{"Cannot verify access tokens with this key (no public key)."};
+    m_impl->m_public_keys.push_back(std::move(public_key)); // Throws
+}
 
 util::Optional<AccessToken> AccessControl::verify_access_token(StringData signed_token,
                                                                AccessToken::ParseError* out_error) const
@@ -47,11 +64,11 @@ util::Optional<AccessToken> AccessControl::verify_access_token(StringData signed
     // `AccessToken::ParseError::invalid_signature` but still pass the parsed
     // token back to the caller.
     AccessToken::Verifier* verifier = nullptr;
-    if (TESSERA_LIKELY(m_impl->m_public_key))
+    if (TESSERA_LIKELY(has_public_key()))
         verifier = &*m_impl;
     if (TESSERA_LIKELY(AccessToken::parse(signed_token, token, error, verifier))) {
         if (TESSERA_LIKELY(out_error)) {
-            if (TESSERA_LIKELY(m_impl->m_public_key)) {
+            if (TESSERA_LIKELY(has_public_key())) {
                 *out_error = AccessToken::ParseError::none;
             }
             else {
@@ -85,7 +102,7 @@ bool AccessControl::can(const AccessToken& token, unsigned int mask, const Realm
 
 bool AccessControl::has_public_key() const noexcept
 {
-    return bool(m_impl->m_public_key);
+    return !m_impl->m_public_keys.empty();
 }
 
 AccessToken::Verifier& AccessControl::verifier() const noexcept
