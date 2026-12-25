@@ -99,6 +99,5 @@ Linux, clang-18, Debug: `tessera-sync-tests` 453 pass;
 - **Users are not persisted.** Upstream kept users in a metadata Realm so an
   app could restart logged in. An application that wants that already stores
   its own credentials, and can create the `TokenUser` again from them.
-- **Pending file actions are not persisted either.** If the process exits
-  before `run_file_action()`, the action is lost and the file is opened again
-  as it was. The next client reset will ask again.
+- **Pending file actions were not persisted** when this was written. Since 0.8.0
+  they are, if `TokenUser::create()` is given a `file_actions_path`.

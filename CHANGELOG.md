@@ -9,6 +9,19 @@
   old one. `tessera-sync-server` takes `--public-key` more than once, and
   `Server` and `AccessControl` have `add_public_key()`. A token is accepted if
   any one of the keys verifies it.
+* **`TokenUser` can keep pending file actions across restarts.** Give
+  `TokenUser::create()` a `file_actions_path`, and what a client reset asked for
+  is still in `pending_file_actions()` the next time the application runs. Without
+  it they are forgotten when the process ends, as before.
+
+### Fixed
+
+* **Automatic client reset now works with Tessera's server.** When the server did
+  not recognise a client's file, for instance after being restored from a backup,
+  the session stopped with an error whatever `client_resync_mode` was, and
+  `Manual` mode left no file action. The client waited for an instruction that
+  only MongoDB's server sent. It now recovers, discards or reports, as the mode
+  says.
 
 ## 0.7.2 (2026-12-25)
 

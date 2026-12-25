@@ -719,6 +719,11 @@ After the server has sent a session specific ERROR message, and until the
 session is revised (if ever) the server promises to not send any other message
 carrying the same session identifier.
 
+A session specific ERROR message with code 208, 209, 210, 211, 217 or 222 means
+that the server and the client-side file no longer have a common history. The
+client must then replace the file with a new download before it can synchronize
+again, which is known as a client reset.
+
 After the server has sent an ERROR message, that is not session specific, it
 will shut down the sending side of the connection.
 

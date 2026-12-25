@@ -30,6 +30,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <mutex>
 
 using namespace tessera;
@@ -305,6 +306,164 @@ TEST_CASE("TokenUser: file actions wait for the file to close", "[sync][token_us
     }
 
     CHECK_FALSE(user->run_file_action("/no/such/action"));
+}
+
+// A server that has lost its data, or been restored from a backup, does not know
+// the client's file and says so with an error code and nothing else.
+TEST_CASE("client reset when the server refuses the client's file", "[sync][client reset]") {
+    TestFile file;
+    auto open = [&](TestSyncManager& tsm, ClientResyncMode mode) {
+        auto user = TokenUser::create(tsm.sync_manager(), "alice", "token");
+        Realm::Config config = file;
+        config.schema = schema;
+        config.schema_mode = SchemaMode::AdditiveExplicit;
+        config.sync_config = std::make_shared<SyncConfig>(user, "partition");
+        config.sync_config->stop_policy = SyncSessionStopPolicy::Immediately;
+        config.sync_config->client_resync_mode = mode;
+        return config;
+    };
+    auto ids = [](const SharedRealm& realm) {
+        realm->refresh();
+        std::vector<int64_t> ids;
+        for (auto& obj : *realm->read_group().get_table("class_object"))
+            ids.push_back(obj.get<Int>("value"));
+        std::sort(ids.begin(), ids.end());
+        return ids;
+    };
+    {
+        TestSyncManager old_server;
+        auto config = open(old_server, ClientResyncMode::Manual);
+        auto realm = Realm::get_shared_realm(config);
+        write_object(realm, 1);
+        REQUIRE_FALSE(wait_for_upload(*realm));
+        REQUIRE_FALSE(wait_for_download(*realm));
+        realm->sync_session()->pause();
+        write_object(realm, 2); // Never reaches the old server
+    }
+    _impl::RealmCoordinator::clear_all_caches();
+
+    TestSyncManager new_server;
+    {
+        SyncTestFile other(TokenUser::create(new_server.sync_manager(), "bob", "token"), "partition", schema);
+        auto realm = Realm::get_shared_realm(other);
+        write_object(realm, 3);
+        REQUIRE_FALSE(wait_for_upload(*realm));
+    }
+
+    std::promise<SyncError> error;
+    auto set_error = [&, once = std::make_shared<std::atomic<bool>>(false)](std::shared_ptr<SyncSession>,
+                                                                            SyncError e) {
+        if (!once->exchange(true))
+            error.set_value(std::move(e));
+    };
+
+    SECTION("recover applies the unsent changes to the new copy") {
+        auto config = open(new_server, ClientResyncMode::Recover);
+        config.sync_config->error_handler = set_error;
+        auto realm = Realm::get_shared_realm(config);
+        REQUIRE_FALSE(wait_for_download(*realm));
+        REQUIRE_FALSE(wait_for_upload(*realm));
+        CHECK(ids(realm) == std::vector<int64_t>{2, 3});
+    }
+
+    SECTION("discard local keeps only what the server has") {
+        auto config = open(new_server, ClientResyncMode::DiscardLocal);
+        config.sync_config->error_handler = set_error;
+        auto realm = Realm::get_shared_realm(config);
+        REQUIRE_FALSE(wait_for_download(*realm));
+        CHECK(ids(realm) == std::vector<int64_t>{3});
+    }
+
+    SECTION("manual leaves a file action for the application") {
+        auto config = open(new_server, ClientResyncMode::Manual);
+        config.sync_config->error_handler = set_error;
+        auto user = std::static_pointer_cast<TokenUser>(config.sync_config->user);
+        auto realm = Realm::get_shared_realm(config);
+        auto future = error.get_future();
+        REQUIRE(future.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+        auto e = future.get();
+        CHECK(e.status == ErrorCodes::SyncClientResetRequired);
+        CHECK(e.is_client_reset_requested());
+        REQUIRE(user->pending_file_actions().size() == 1);
+        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(user->pending_file_actions()[0].original_path == file.path);
+    }
+}
+
+TEST_CASE("TokenUser: pending file actions survive a restart", "[sync][token_user]") {
+    TestSyncManager tsm;
+    TestFile config;
+    config.schema = schema;
+    config.persist();
+    const auto path = config.path;
+    const auto actions_path = util::File::resolve("alice-file-actions.json", util::File::parent_dir(path));
+    // Each call stands for a new run of the application.
+    auto start = [&](std::string file = {}) {
+        return TokenUser::create(tsm.sync_manager(), "alice", "token", {}, file.empty() ? actions_path : file);
+    };
+    write_object(Realm::get_shared_realm(config), 7);
+    _impl::RealmCoordinator::clear_all_caches();
+    util::File::try_remove(actions_path);
+
+    SECTION("an action is carried out by the next run, once") {
+        CHECK(start()->pending_file_actions().empty());
+        CHECK_FALSE(util::File::exists(actions_path));
+        auto recovery = start()->create_file_action(SyncFileAction::BackUpThenDeleteRealm, path, std::nullopt);
+
+        auto user = start();
+        REQUIRE(user->pending_file_actions().size() == 1);
+        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(user->pending_file_actions()[0].original_path == path);
+        CHECK(user->pending_file_actions()[0].recovery_path == recovery);
+        CHECK(user->run_file_action(path));
+        CHECK_FALSE(util::File::exists(path));
+        CHECK(util::File::exists(recovery));
+
+        CHECK(start()->pending_file_actions().empty());
+        CHECK_FALSE(start()->run_file_action(path));
+    }
+
+    SECTION("the files can move between runs, as they do on iOS") {
+        const std::string root = util::make_temp_dir();
+        const std::string old_dir = util::File::resolve("old", root), new_dir = util::File::resolve("new", root);
+        util::make_dir(old_dir);
+        const auto old_actions = util::File::resolve("actions.json", old_dir);
+        start(old_actions)
+            ->create_file_action(SyncFileAction::DeleteRealm, util::File::resolve("app.realm", old_dir),
+                                 std::nullopt);
+        start(old_actions)->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        util::File::move(old_dir, new_dir);
+
+        auto actions = start(util::File::resolve("actions.json", new_dir))->pending_file_actions();
+        REQUIRE(actions.size() == 2);
+        CHECK(actions[0].original_path == util::File::resolve("app.realm", new_dir));
+        CHECK(actions[1].original_path == path);
+        util::try_remove_dir_recursive(root);
+    }
+
+    SECTION("a file that cannot be read is ignored, and replaced") {
+        for (std::string text :
+             {"", "{", "[]", "{\"actions\": [{}]}", "{\"actions\": [{\"action\": \"explode\"}]}"}) {
+            CAPTURE(text);
+            {
+                util::File file(actions_path, util::File::mode_Write);
+                file.write(0, text);
+            }
+            CHECK(start()->pending_file_actions().empty());
+        }
+        start()->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        CHECK(start()->pending_file_actions().size() == 1);
+    }
+
+    SECTION("the file is kept if finishing the action cannot be recorded") {
+        auto user = start(util::File::resolve("missing/actions.json", util::File::parent_dir(path)));
+        user->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        CHECK(user->pending_file_actions().size() == 1);
+        CHECK_FALSE(user->run_file_action(path));
+        CHECK(util::File::exists(path));
+        CHECK(user->pending_file_actions().size() == 1);
+    }
+    util::File::try_remove(actions_path);
 }
 
 TEST_CASE("TokenUser: a token that expires mid-session is refreshed", "[sync][token_user]") {
