@@ -124,8 +124,8 @@ Expected counts, which differ legitimately between configurations:
 
 | Suite | Debug | Release |
 |---|---|---|
-| CoreTests | 1665 | 1660 |
-| SyncTests | 463 | 462 |
+| CoreTests | 1668 | 1663 |
+| SyncTests | 482 | 481 |
 | ObjectStoreTests | 355 | 355 |
 | Tests disabled by `TEST_IF`, CoreTests | 32 | 36 |
 | Tests disabled by `TEST_IF`, SyncTests | 4 | 4 |
@@ -191,14 +191,18 @@ has not been bisected the same way.
 ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
-**Test counts are stable and are the ones to check.** 1660 / 462 / 355 in
-Release at 0.8.0 (1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+**Test counts are stable and are the ones to check.** 1663 / 481 / 355 in
+Release at 0.9.0 (1660 / 462 / 355 at 0.8.0, 1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
-Measured on macOS by CI, 2026-12-25, on the last commit before 0.8.0 (#93):
+Measured on macOS by CI, 2026-12-25, on the last commit before 0.9.0 (#96):
+SyncTests gained 19 with the compaction of the server's history, and CoreTests
+three, two for collections in `Mixed` properties and one for the permissions of a
+compacted file. Linux still runs one more SyncTest (483 in Debug). Measured on
+macOS by CI, 2026-12-25, on the last commit before 0.8.0 (#93):
 SyncTests gained three with several public keys, and ObjectStoreTests two with
 client resets and saved file actions. Measured on macOS by CI, 2026-12-25, on
 the last commit before 0.7.2 (#89):
