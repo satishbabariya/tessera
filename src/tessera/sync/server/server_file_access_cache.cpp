@@ -73,6 +73,7 @@ void ServerFileAccessCache::Slot::open()
 // after having been closed because too many others were open.
 void ServerFileAccessCache::Slot::shrink()
 {
+#ifndef _WIN32 // DB::compact() is not crash safe there
     std::size_t file_size = std::size_t(util::File::get_size_static(realm_path)); // Throws
     if (file_size < 0x100000)
         return;
@@ -94,4 +95,5 @@ void ServerFileAccessCache::Slot::shrink()
     }
     m_cache.m_logger.info("Shrunk database file from %1 to %2 bytes: %3", file_size,
                           util::File::get_size_static(realm_path), realm_path); // Throws
+#endif
 }

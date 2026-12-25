@@ -477,9 +477,15 @@ TEST(HistoryCompaction_FileSize)
 }
 
 
+#ifdef _WIN32
+constexpr bool can_shrink_files = false; // DB::compact() is not crash safe there
+#else
+constexpr bool can_shrink_files = true;
+#endif
+
 // A file that is mostly free space is made smaller the next time a server opens
 // it.
-TEST(HistoryCompaction_ShrinkFile)
+TEST_IF(HistoryCompaction_ShrinkFile, can_shrink_files)
 {
     TEST_DIR(server_dir);
     TEST_CLIENT_DB(db_1);

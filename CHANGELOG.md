@@ -7,7 +7,7 @@
 * **The sync server's files grow much less.** The server removes changes that
   later ones have replaced, once every client has confirmed that it has them, and
   uses the space again. A small record stays for every change that was uploaded. When it opens a file of which more than half
-  is free, it makes the file smaller. This is on by default, no client can tell,
+  is free, it makes the file smaller, except on Windows. This is on by default, no client can tell,
   and no client has to do anything. `tessera-sync-server --no-history-compaction`
   or `Server::Config::history_compaction` turns it off.
 * **You can limit how long the server waits for a client that is away.** One that
