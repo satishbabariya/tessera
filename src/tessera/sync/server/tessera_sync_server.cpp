@@ -18,6 +18,7 @@
 #include <tessera/util/logger.hpp>
 #include <tessera/util/optional.hpp>
 
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,14 @@ void usage(const char* argv0)
                  "  --tls-key PATH         PEM private key for --tls-cert\n"
                  "  --port PORT            port to bind, empty for a system-assigned one\n"
                  "                         (default: 7800)\n"
+                 "  --history-retention DAYS\n"
+                 "                         how long a client can be away and still continue where\n"
+                 "                         it was. After that it has to reset. Without this, a\n"
+                 "                         client that never comes back keeps all history from\n"
+                 "                         then on from being made smaller\n"
+                 "  --no-history-compaction\n"
+                 "                         keep every change, also those that later ones have\n"
+                 "                         replaced\n"
                  "  --id ID                server id, reported in the backup protocol\n"
                  "  --log-level LEVEL      all, trace, debug, detail, info, warn, error,\n"
                  "                         fatal, off (default: info)\n"
@@ -98,6 +107,8 @@ int main(int argc, char** argv)
     std::vector<std::string> public_key_paths;
     util::Logger::Level level = util::Logger::Level::info;
     bool authenticate_nobody = false, allow_cleartext = false;
+    bool history_compaction = true;
+    long history_retention_days = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -122,6 +133,18 @@ int main(int argc, char** argv)
                 return 2;
             }
         }
+        else if (arg == "--history-retention") {
+            std::string v = value("--history-retention");
+            char* end = nullptr;
+            history_retention_days = std::strtol(v.c_str(), &end, 10);
+            // The upper limit is a hundred years
+            if (v.empty() || *end != 0 || history_retention_days < 1 || history_retention_days > 36500) {
+                std::fprintf(stderr, "%s: --history-retention takes a number of days, from 1 to 36500\n", argv[0]);
+                return 2;
+            }
+        }
+        else if (arg == "--no-history-compaction")
+            history_compaction = false;
         else if (arg == "--authenticate-nobody") authenticate_nobody = true;
         else if (arg == "--allow-cleartext")     allow_cleartext = true;
         else if (arg == "-h" || arg == "--help") { usage(argv[0]); return 0; }
@@ -154,6 +177,11 @@ int main(int argc, char** argv)
     }
     if (!public_key_paths.empty() && authenticate_nobody) {
         std::fprintf(stderr, "%s: --public-key and --authenticate-nobody contradict each other\n", argv[0]);
+        return 2;
+    }
+
+    if (history_retention_days != 0 && !history_compaction) {
+        std::fprintf(stderr, "%s: --history-retention has no effect with --no-history-compaction\n", argv[0]);
         return 2;
     }
 
@@ -208,6 +236,8 @@ int main(int argc, char** argv)
         config.listen_address = listen_address;
         config.listen_port = listen_port;
         config.id = id;
+        config.history_compaction = history_compaction;
+        config.history_retention = std::chrono::hours(24) * history_retention_days;
         config.ssl = tls;
         if (tls) {
             config.ssl_certificate_path = tls_cert_path;

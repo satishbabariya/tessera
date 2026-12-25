@@ -31,6 +31,7 @@
 #ifndef _WIN32
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <csignal>
@@ -2926,6 +2927,31 @@ NONCONCURRENT_TEST(Shared_BigAllocations)
     }
     sg->close();
 }
+
+#ifndef _WIN32
+// The copy must be no easier to read than the original
+TEST(Shared_CompactKeepsPermissions)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(path);
+    {
+        WriteTransaction wt(db);
+        wt.add_table("table");
+        wt.commit();
+    }
+    auto get_mode = [&] {
+        struct stat statbuf;
+        CHECK_EQUAL(::stat(std::string(path).c_str(), &statbuf), 0);
+        return int(statbuf.st_mode & 0777);
+    };
+    for (int mode : {0600, 0640, 0664}) {
+        CHECK_EQUAL(::chmod(std::string(path).c_str(), mode_t(mode)), 0);
+        CHECK(db->compact());
+        CHECK_EQUAL(get_mode(), mode);
+        CHECK(ReadTransaction{db}.has_table("table"));
+    }
+}
+#endif
 
 TEST_IF(Shared_CompactEncrypt, TESSERA_ENABLE_ENCRYPTION)
 {

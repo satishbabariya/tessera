@@ -207,6 +207,8 @@ add_bundled_test(CoreTests)
 if(TESSERA_ENABLE_SYNC)
     set(SYNC_TESTS
         test_array_sync.cpp
+        test_changeset_compactor.cpp
+        test_history_compaction.cpp
         test_changeset_encoding.cpp
         test_client_reset.cpp
         test_crypto.cpp
@@ -244,6 +246,7 @@ if(TESSERA_ENABLE_SYNC)
         *.json *.pem
         ../certificate-authority/certs/*
         ../certificate-authority/root-ca/*.pem
+        resources/*.bin
         resources/*.tess
         resources/history_migration/*.tess)
 

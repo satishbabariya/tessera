@@ -252,6 +252,16 @@ public:
     std::vector<std::unique_ptr<char[]>> changeset_buffers;
     IntegratableChangesets changesets_from_downstream;
 
+    // Clients to record as having been in contact
+    std::vector<ServerHistory::ClientAccess> client_accesses;
+
+    // Compact the history if there is enough to gain
+    bool compact_history = false;
+
+    // Result of the history compaction
+    bool history_compaction_in_progress = false;
+    SteadyClock::duration history_compaction_time = {};
+
     VersionInfo version_info;
 
     // Result of integration of changesets from downstream clients
@@ -271,6 +281,10 @@ public:
         file_ident_alloc_slots.clear();
         changeset_buffers.clear();
         changesets_from_downstream.clear();
+        client_accesses.clear();
+        compact_history = false;
+        history_compaction_in_progress = false;
+        history_compaction_time = {};
 
         version_info = {};
         integration_result = {};
@@ -285,6 +299,14 @@ public:
     bool use_file_cache = true;
     std::unique_ptr<ServerHistory> reference_hist;
     DBRef reference_sg;
+
+    // The file whose history is being compacted. It is one at a time, because the
+    // state can take up much memory.
+    const ServerFile* compacting_file = nullptr;
+    ServerHistory::CompactionState compaction_state;
+    // The compaction cannot go on before a new client has caught up. If another
+    // file needs to be compacted, it has to start over.
+    bool compaction_paused = false;
 };
 
 
@@ -476,7 +498,16 @@ public:
 
     DownloadCache& get_download_cache() noexcept;
 
-    void register_client_access(file_ident_type client_file_ident);
+    // Record that the client was in contact now, so that the history it needs is
+    // kept for the whole of the retention period from now.
+    //
+    // `read_version` is the version that the client has downloaded up to if it is
+    // not allowed to upload, as such a client has no other way to confirm
+    // it. Otherwise it is zero.
+    void register_client_access(file_ident_type client_file_ident, version_type read_version);
+
+    // Record that every client with a session is in contact now.
+    void register_connected_clients();
 
     using file_ident_request_type = std::int_fast64_t;
 
@@ -603,6 +634,20 @@ private:
     // `m_has_blocked_work`).
     std::vector<std::string> m_permission_changes;
 
+    // Clients that have been in contact, and the value of `read_version` passed
+    // to register_client_access(). When nonempty, it counts towards outstanding
+    // blocked work (see `m_has_blocked_work`).
+    std::map<file_ident_type, version_type> m_client_accesses;
+
+    // True if a history compaction is in progress and the worker has to be given
+    // the next step. If so, it counts towards outstanding blocked work (see
+    // `m_has_blocked_work`).
+    bool m_continue_history_compaction = false;
+
+    // Do not look for history to compact before this time.
+    SteadyTimePoint m_next_history_compaction_check = {};
+
+
     // True iff this file, or any of its associated partial files (when
     // applicable), has a nonzero amount of outstanding work that is currently
     // held back from being passed to the worker thread because a previously
@@ -658,6 +703,8 @@ private:
     // NOTE: These functions are executed by the worker thread
     void worker_allocate_file_identifiers();
     bool worker_integrate_changes_from_downstream(WorkerState&);
+    void worker_record_client_accesses();
+    void worker_compact_history(WorkerState&);
     ServerHistory& get_client_file_history(WorkerState& state, std::unique_ptr<ServerHistory>& hist_ptr,
                                            DBRef& sg_ptr);
     ServerHistory& get_reference_file_history(WorkerState& state);
@@ -710,6 +757,7 @@ public:
 
     // Overriding members of ServerHistory::Context
     std::mt19937_64& server_history_get_random() noexcept override final;
+    std::int_fast64_t server_history_get_time() noexcept override final;
 
 private:
     ServerImpl& m_server;
@@ -971,6 +1019,7 @@ public:
 
     // Overriding member functions in _impl::ServerHistory::Context
     std::mt19937_64& server_history_get_random() noexcept override final;
+    std::int_fast64_t server_history_get_time() noexcept override final;
 
 private:
     Server::Config m_config;
@@ -1009,6 +1058,7 @@ private:
     MiscBuffers m_misc_buffers;
     int_fast64_t m_current_server_session_ident;
     Optional<network::DeadlineTimer> m_connection_reaper_timer;
+    SteadyTimePoint m_next_client_registration = {};
     bool m_allow_load_balancing = false;
 
     util::Mutex m_mutex;
@@ -2553,6 +2603,9 @@ public:
 
         m_server_file->identify_session(this, client_file_ident); // Throws
 
+        version_type read_version = (is_upload_permitted() ? 0 : download_progress.server_version);
+        m_server_file->register_client_access(client_file_ident, read_version); // Throws
+
         m_client_file_ident = client_file_ident;
         m_download_progress = download_progress;
         m_upload_threshold = upload_threshold;
@@ -2594,15 +2647,11 @@ public:
             error = ProtocolError::token_expired;
             return false;
         }
-        if (const util::Optional<AccessToken>& token = m_connection.get_access_token()) {
-            const AccessControl& access_control = m_connection.get_server().get_access_control();
-            const std::string& virt_path = m_server_file->get_virt_path();
-            if (!access_control.can(*token, Privilege::Upload, virt_path)) {
-                logger.error("Rejected: UPLOAD(path='%1') -- the token grants no write access",
-                             virt_path); // Throws
-                error = ProtocolError::permission_denied;
-                return false;
-            }
+        if (!is_upload_permitted()) {
+            logger.error("Rejected: UPLOAD(path='%1') -- the token grants no write access",
+                         m_server_file->get_virt_path()); // Throws
+            error = ProtocolError::permission_denied;
+            return false;
         }
 
         logger.detail("Received: UPLOAD(progress_client_version=%1, progress_server_version=%2, "
@@ -3014,7 +3063,6 @@ private:
         bool have_more_to_scan =
             (last_server_version.version > m_download_progress.server_version || !m_one_download_message_sent);
         if (have_more_to_scan) {
-            m_server_file->register_client_access(m_client_file_ident);     // Throws
             const ServerHistory& history = m_server_file->access().history; // Throws
             const char* body;
             std::size_t uncompressed_body_size;
@@ -3062,7 +3110,6 @@ private:
                         m_client_file_ident, download_progress, end_version, upload_progress, handler,
                         cumulative_byte_size_current, cumulative_byte_size_total,
                         max_download_size); // Throws
-                    TESSERA_ASSERT(upload_progress.client_version >= download_progress.last_integrated_client_version);
                     SyncConnection& conn = get_connection();
                     if (TESSERA_UNLIKELY(!not_expired)) {
                         logger.debug("History scanning failed: Client file entry "
@@ -3072,6 +3119,8 @@ private:
                         // (suicide).
                         return false;
                     }
+                    TESSERA_ASSERT(upload_progress.client_version >=
+                                   download_progress.last_integrated_client_version);
 
                     downloadable_bytes = cumulative_byte_size_total - cumulative_byte_size_current;
                     uncompressed_body_size = out.size();
@@ -3271,6 +3320,16 @@ private:
     }
 
     // Idempotent
+    // Without a public key, everything is permitted
+    bool is_upload_permitted() const
+    {
+        const util::Optional<AccessToken>& token = m_connection.get_access_token();
+        if (!token)
+            return true;
+        const AccessControl& access_control = m_connection.get_server().get_access_control();
+        return access_control.can(*token, Privilege::Upload, m_server_file->get_virt_path());
+    }
+
     void detach_from_server_file() noexcept
     {
         if (!m_server_file)
@@ -3378,9 +3437,24 @@ void ServerFile::activate() {}
 
 
 // This function must be called only after a completed invocation of
-// initialize(). Both functinos must only ever be called by the network event
+// initialize(). Both functions must only ever be called by the network event
 // loop thread.
-void ServerFile::register_client_access(file_ident_type) {}
+void ServerFile::register_client_access(file_ident_type client_file_ident, version_type read_version)
+{
+    version_type& read_version_2 = m_client_accesses[client_file_ident]; // Throws
+    read_version_2 = std::max(read_version_2, read_version);
+    on_work_added(); // Throws
+}
+
+
+void ServerFile::register_connected_clients()
+{
+    if (m_identified_sessions.empty())
+        return;
+    for (const auto& entry : m_identified_sessions)
+        m_client_accesses.try_emplace(entry.first, 0); // Throws
+    on_work_added();                                   // Throws
+}
 
 
 auto ServerFile::request_file_ident(FileIdentReceiver& receiver, file_ident_type proxy_file,
@@ -3453,8 +3527,6 @@ void ServerFile::add_changesets_from_downstream(file_ident_type client_file_iden
                                                 version_type locked_server_version, const UploadChangeset* changesets,
                                                 std::size_t num_changesets)
 {
-    register_client_access(client_file_ident); // Throws
-
     bool dirty = false;
 
     IntegratableChangesetList& list = m_changesets_from_downstream[client_file_ident]; // Throws
@@ -3515,8 +3587,6 @@ BootstrapError ServerFile::bootstrap_client_session(SaltedFileIdent client_file_
     // changesets from same client file have been fully processed.
 
     if (error == BootstrapError::no_error) {
-        register_client_access(client_file_ident.ident); // Throws
-
         // If upload, or releaseing of server versions progressed further during
         // previous sessions than the persisted points, take that into account
         auto i = m_work.changesets_from_downstream.find(client_file_ident.ident);
@@ -3555,6 +3625,13 @@ void ServerFile::worker_process_work_unit(WorkerState& state)
 
         if (!m_work.changesets_from_downstream.empty())
             worker_integrate_changes_from_downstream(state); // Throws
+
+        // This must come before the compaction, which relies on the times.
+        if (!m_work.client_accesses.empty())
+            worker_record_client_accesses(); // Throws
+
+        if (m_work.compact_history)
+            worker_compact_history(state); // Throws
     }
 
     wlogger.debug("Work unit execution completed"); // Throws
@@ -3661,6 +3738,26 @@ void ServerFile::unblock_work()
         m_work.has_primary_work = true;
     }
 
+    const Server::Config& config = m_server.get_config();
+    if (config.history_compaction &&
+        (m_continue_history_compaction || !m_client_accesses.empty() || m_work.has_primary_work)) {
+        m_work.compact_history =
+            (m_continue_history_compaction || steady_clock_now() >= m_next_history_compaction_check);
+        // The compaction has to know who is connected, however long ago they
+        // connected.
+        if (m_work.compact_history && config.history_retention.count() != 0) {
+            for (const auto& entry : m_identified_sessions)
+                m_client_accesses.try_emplace(entry.first, 0); // Throws
+        }
+    }
+    m_continue_history_compaction = false;
+    m_work.client_accesses.reserve(m_client_accesses.size()); // Throws
+    for (const auto& entry : m_client_accesses)
+        m_work.client_accesses.push_back({entry.first, entry.second});
+    m_client_accesses.clear();
+    if (m_work.compact_history || !m_work.client_accesses.empty())
+        m_work.has_primary_work = true;
+
     // Keep track of the size of pending changesets
     TESSERA_ASSERT(m_unblocked_changesets_from_downstream_byte_size == 0);
     m_unblocked_changesets_from_downstream_byte_size = m_blocked_changesets_from_downstream_byte_size;
@@ -3735,6 +3832,63 @@ bool ServerFile::worker_integrate_changes_from_downstream(WorkerState& state)
     }
     return produced_new_sync_version;
 }
+
+
+// NOTE: This function is executed by the worker thread
+void ServerFile::worker_record_client_accesses()
+{
+    // Only to the hour, as every new time takes a transaction
+    std::int_fast64_t granularity = 3600;
+    std::int_fast64_t retention = m_server.get_config().history_retention.count();
+    if (retention != 0)
+        granularity = std::min(granularity, retention / 10);
+    ServerHistory& hist = worker_access().history;                                             // Throws
+    if (hist.record_client_accesses(m_work.client_accesses, granularity, m_work.version_info)) // Throws
+        m_work.produced_new_realm_version = true;
+}
+
+
+// The time at which a client was last seen is up to an hour old when it is stored
+// (see register_connected_clients()), and is not stored if the previous one is
+// less than an hour older. A client may also have come back after this work unit
+// was put together. No client may expire too early because of any of that.
+static constexpr std::int_fast64_t s_last_seen_inaccuracy = 3 * 3600;
+
+
+// NOTE: This function is executed by the worker thread
+void ServerFile::worker_compact_history(WorkerState& state)
+{
+    bool is_other_file_compacting = (state.compacting_file && state.compacting_file != this);
+    if (is_other_file_compacting && !state.compaction_paused)
+        return;
+
+    const Server::Config& config = m_server.get_config();
+    ServerHistory::CompactionParams params;
+    if (config.history_retention.count() != 0)
+        params.retention_seconds = std::int_fast64_t(config.history_retention.count()) + s_last_seen_inaccuracy;
+    params.min_size = config.history_compaction_threshold;
+
+    SteadyTimePoint start_time = steady_clock_now();
+    ServerHistory& hist = worker_access().history; // Throws
+    ServerHistory::CompactionState new_state;
+    ServerHistory::CompactionState& state_2 = (is_other_file_compacting ? new_state : state.compaction_state);
+    auto result = hist.compact_history(state_2, params, m_work.version_info, wlogger); // Throws
+    m_work.history_compaction_time = steady_clock_now() - start_time;
+    m_work.history_compaction_in_progress = (result == ServerHistory::CompactionResult::in_progress);
+    if (result != ServerHistory::CompactionResult::nothing_to_do)
+        m_work.produced_new_realm_version = true;
+
+    if (state_2.in_progress()) {
+        if (is_other_file_compacting)
+            state.compaction_state = std::move(new_state);
+        state.compacting_file = this;
+        state.compaction_paused = (result == ServerHistory::CompactionResult::nothing_to_do);
+    }
+    else if (!is_other_file_compacting) {
+        state.compacting_file = nullptr;
+    }
+}
+
 
 ServerHistory& ServerFile::get_client_file_history(WorkerState& state, std::unique_ptr<ServerHistory>& hist_ptr,
                                                    DBRef& sg_ptr)
@@ -3853,6 +4007,15 @@ void ServerFile::finalize_work_stage_2()
         m_version_info = m_work.version_info;
     }
 
+    if (m_work.compact_history) {
+        // Look again at a time that keeps this a small part of all work
+        m_next_history_compaction_check = steady_clock_now() + 10 * m_work.history_compaction_time;
+        if (m_work.history_compaction_in_progress) {
+            m_continue_history_compaction = true;
+            on_work_added(); // Throws
+        }
+    }
+
     bool resume_download_and_upload = m_work.produced_new_sync_version;
 
     // Deliver allocated file identifiers to requesters
@@ -3901,6 +4064,12 @@ void Worker::enqueue(ServerFile* file)
 std::mt19937_64& Worker::server_history_get_random() noexcept
 {
     return m_random;
+}
+
+
+std::int_fast64_t Worker::server_history_get_time() noexcept
+{
+    return m_server.server_history_get_time();
 }
 
 
@@ -4021,6 +4190,16 @@ void ServerImpl::start()
             logger.info("%1: No", lead_text); // Throws
         }
     }
+    if (!m_config.history_compaction) {
+        logger.info("History compaction: No"); // Throws
+    }
+    else if (m_config.history_retention.count() != 0) {
+        logger.info("History compaction: Yes (clients expire after %1 seconds without contact)",
+                    m_config.history_retention.count()); // Throws
+    }
+    else {
+        logger.info("History compaction: Yes (clients never expire)"); // Throws
+    }
     if (m_config.disable_sync_to_disk) {
         logger.warn("Testing/debugging feature 'disable sync to disk' enabled - "
                     "never do this in production!"); // Throws
@@ -4103,6 +4282,16 @@ void ServerImpl::dec_byte_size_for_pending_downstream_changesets(std::size_t byt
 std::mt19937_64& ServerImpl::server_history_get_random() noexcept
 {
     return get_random();
+}
+
+
+// Called by both the event loop thread and the worker thread
+std::int_fast64_t ServerImpl::server_history_get_time() noexcept
+{
+    const sync::Clock* clock = m_config.history_clock;
+    auto now = (clock ? clock->now() : sync::Clock::clock::now());
+    std::int_fast64_t time = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+    return std::max<std::int_fast64_t>(time, 1); // Zero means that a client has expired
 }
 
 
@@ -4302,6 +4491,13 @@ void ServerImpl::reap_connections()
             // Suicide
             conn.terminate_if_dead(now); // Throws
         }
+    }
+
+    // A client can stay connected without there being any other sign of it
+    if (now >= m_next_client_registration) {
+        m_next_client_registration = now + std::chrono::hours(1);
+        for (auto& entry : m_files)
+            entry.second->register_connected_clients(); // Throws
     }
 }
 

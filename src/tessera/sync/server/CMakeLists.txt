@@ -1,6 +1,7 @@
 set(SERVER_SOURCES
     access_control.cpp
     access_token.cpp
+    changeset_compactor.cpp
     server.cpp
     server_dir.cpp
     server_file_access_cache.cpp
@@ -10,6 +11,7 @@ set(SERVER_SOURCES
 set(SERVER_HEADERS
     access_control.hpp
     access_token.hpp
+    changeset_compactor.hpp
     clock.hpp
     crypto_server.hpp
     permissions.hpp
@@ -45,9 +47,9 @@ endif()
 #   clock.hpp         Config::token_expiration_clock is a Clock*
 #   crypto_server.hpp the constructor takes util::Optional<PKey>
 #
-# The remaining seven headers stay private: they are the history, the file
-# cache, the directory layout and the access-control internals, none of which a
-# caller names.
+# The remaining headers stay private: they are the history, its compaction, the
+# file cache, the directory layout and the access-control internals, none of
+# which a caller names.
 set(SERVER_INSTALL_HEADERS
     server.hpp
     clock.hpp

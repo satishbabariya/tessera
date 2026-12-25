@@ -109,6 +109,7 @@ private:
     std::unique_ptr<File> m_file;
 
     void open();
+    void shrink();
     void do_close() noexcept;
 
     friend class ServerFileAccessCache;

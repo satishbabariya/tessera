@@ -724,6 +724,15 @@ that the server and the client-side file no longer have a common history. The
 client must then replace the file with a new download before it can synchronize
 again, which is known as a client reset.
 
+Code 222 is what a client gets that was away for longer than the server's
+retention period, if it has one: changes that the client had not confirmed were
+removed from the history because later ones had replaced them. A client confirms
+the changes up to `<progress server version>` when it sends an
+[UPLOAD](#upload) message, also one without changesets. A client that is not
+allowed to upload confirms the changes up to `<download server version>` when it
+sends an [IDENT](#ident) message. It must not go back to an earlier version
+later.
+
 After the server has sent an ERROR message, that is not session specific, it
 will shut down the sending side of the connection.
 
