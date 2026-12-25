@@ -2240,7 +2240,7 @@ bool ServerHistory::begin_compaction(CompactionState& state, const CompactionPar
     state.m_limit = limit;
     state.m_position = limit;
     state.m_size_before = get_size(0, limit) - entry_overhead * limit;
-    state.m_compactor = {};
+    state.m_compactor = ChangesetCompactor{};
     logger.debug("Compacting history up to version %1 of %2", limit, current_version); // Throws
     return true;
 }
