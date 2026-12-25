@@ -23,6 +23,15 @@
   only MongoDB's server sent. It now recovers, discards or reports, as the mode
   says.
 
+### Removed
+
+* **What was left of flexible and query-based sync in the client.**
+  `sync::DownloadBatchState` and `SyncClientHookData::batch_state` are gone,
+  because a download from Tessera's server is never one of a batch.
+  `sync::DownloadableProgress`, which could also hold a fraction, is now a
+  `uint64_t` number of bytes. `docs/permissions.md` and `docs/server_path.md`
+  described query-based sync; they now describe what the server does.
+
 ## 0.7.2 (2026-12-25)
 
 ### What 0.7.2 changes for you

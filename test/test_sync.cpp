@@ -7040,7 +7040,7 @@ TEST(Sync_SetAndGetEmptyReciprocalChangeset)
     VersionInfo version_info;
     auto transact = db->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                        DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                        *test_context.logger, transact);
 
     auto reciprocal_changeset = get_reciprocal_changeset(history, latest_local_version);
     // The only instruction in the reciprocal changeset was discarded during OT.
@@ -7122,7 +7122,7 @@ TEST(Sync_SetEmptyReciprocalChangesetAfterNonEmptyReciprocalChangeset)
     VersionInfo version_info;
     auto transact = db->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                        DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                        *test_context.logger, transact);
 
     // The first reciprocal changeset has the prior_size changed.
     auto reciprocal_changeset = get_reciprocal_changeset(history, latest_local_version - 1);
@@ -7247,7 +7247,7 @@ TEST(Sync_GetEmptyReciprocalChangesetFromCache)
     VersionInfo version_info;
     auto transact = db->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                        DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                        *test_context.logger, transact);
 
     // The remote dictionary update persists.
     auto tr = db->start_read();
@@ -7377,7 +7377,7 @@ TEST(Sync_GetEmptyReciprocalChangesetFromArray)
         VersionInfo version_info;
         auto transact = db->start_read();
         history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                            DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                            *test_context.logger, transact);
     }
 
     // The remote dictionary update persists.
@@ -7421,8 +7421,7 @@ TEST(Sync_InvalidChangesetFromServer)
     VersionInfo version_info;
     auto transact = db->start_read();
     CHECK_THROW_EX(history.integrate_server_changesets({}, 0, util::Span(&server_changeset, 1), version_info,
-                                                       DownloadBatchState::SteadyState, *test_context.logger,
-                                                       transact),
+                                                       *test_context.logger, transact),
                    sync::IntegrationException,
                    StringData(e.what()).contains("Failed to parse received changeset: Invalid interned string"));
 }
@@ -7469,7 +7468,7 @@ TEST(Sync_ServerVersionsSkippedFromDownloadCursor)
     VersionInfo version_info;
     auto transact = db->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                        DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                        *test_context.logger, transact);
 
     version_type current_version;
     SaltedFileIdent file_ident;
@@ -7556,7 +7555,7 @@ TEST(Sync_NonIncreasingServerVersions)
     VersionInfo version_info;
     auto transact = db->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, server_changesets_encoded, version_info,
-                                        DownloadBatchState::SteadyState, *test_context.logger, transact);
+                                        *test_context.logger, transact);
 }
 
 TEST(Sync_DanglingLinksCountInPriorSize)

@@ -78,7 +78,6 @@ TEST(ServerDir_FullSyncPath)
             CHECK(components.is_valid);
             const std::string expected_real_path = util::File::resolve(virt_path.substr(1) + ".tess", root_path);
             CHECK_EQUAL(components.real_realm_path, expected_real_path);
-            CHECK(!components.is_partial_view);
         }
     }
 }

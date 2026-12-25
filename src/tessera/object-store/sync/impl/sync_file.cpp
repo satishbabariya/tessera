@@ -353,7 +353,7 @@ SyncFileManager::get_existing_realm_file_path(const std::string& user_id,
         return hashed_path;
     }
 
-    // The legacy fallback paths are not applicable to flexible sync
+    // Without a partition there are no legacy fallback paths
     if (partition.empty()) {
         return util::none;
     }

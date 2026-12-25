@@ -336,7 +336,7 @@ void ClientHistory::set_client_file_ident(SaltedFileIdent client_file_ident, boo
 
 
 // Overriding member function in tessera::sync::ClientHistoryBase
-void ClientHistory::set_sync_progress(const SyncProgress& progress, DownloadableProgress downloadable_bytes,
+void ClientHistory::set_sync_progress(const SyncProgress& progress, uint64_t downloadable_bytes,
                                       VersionInfo& version_info)
 {
     TransactionRef wt = m_db->start_write(); // Throws
@@ -420,19 +420,16 @@ void ClientHistory::find_uploadable_changesets(UploadCursor& upload_progress, ve
 
 
 void ClientHistory::integrate_server_changesets(
-    const SyncProgress& progress, DownloadableProgress downloadable_bytes,
-    util::Span<const RemoteChangeset> incoming_changesets, VersionInfo& version_info, DownloadBatchState batch_state,
-    util::Logger& logger, const TransactionRef& transact,
+    const SyncProgress& progress, uint64_t downloadable_bytes, util::Span<const RemoteChangeset> incoming_changesets,
+    VersionInfo& version_info, util::Logger& logger, const TransactionRef& transact,
     util::UniqueFunction<void(const Transaction&, util::Span<Changeset>)> run_in_write_tr)
 {
     TESSERA_ASSERT(incoming_changesets.size() != 0);
-    TESSERA_ASSERT(
-        (transact->get_transact_stage() == DB::transact_Writing && batch_state != DownloadBatchState::SteadyState) ||
-        (transact->get_transact_stage() == DB::transact_Reading && batch_state == DownloadBatchState::SteadyState));
+    TESSERA_ASSERT(transact->get_transact_stage() == DB::transact_Reading);
     std::vector<Changeset> changesets;
     changesets.resize(incoming_changesets.size()); // Throws
 
-    // Parse incoming changesets without holding the write lock unless 'transact' is specified.
+    // Parse incoming changesets without holding the write lock.
     try {
         for (std::size_t i = 0; i < incoming_changesets.size(); ++i) {
             const RemoteChangeset& changeset = incoming_changesets[i];
@@ -449,16 +446,12 @@ void ClientHistory::integrate_server_changesets(
     VersionID new_version{0, 0};
     auto num_changesets = incoming_changesets.size();
     util::Span<Changeset> changesets_to_integrate(changesets);
-    const bool allow_lock_release = batch_state == DownloadBatchState::SteadyState;
 
     // Ideally, this loop runs only once, but it can run up to `incoming_changesets.size()` times, depending on the
     // number of times the sync client yields the write lock to allow the user to commit their changes.
     // In each iteration, at least one changeset is transformed and committed.
-    // In FLX, all changesets are committed at once in the bootstrap phase (i.e, in one iteration).
     while (!changesets_to_integrate.empty()) {
-        if (transact->get_transact_stage() == DB::transact_Reading) {
-            transact->promote_to_write(); // Throws
-        }
+        transact->promote_to_write(); // Throws
         VersionID old_version = transact->get_version_of_current_transaction();
         version_type local_version = old_version.version;
         auto sync_file_id = transact->get_sync_file_id();
@@ -469,7 +462,7 @@ void ClientHistory::integrate_server_changesets(
 
         std::uint64_t downloaded_bytes_in_transaction = 0;
         auto changesets_transformed_count = transform_and_apply_server_changesets(
-            changesets_to_integrate, transact, logger, downloaded_bytes_in_transaction, allow_lock_release);
+            changesets_to_integrate, transact, logger, downloaded_bytes_in_transaction);
 
         // downloaded_bytes always contains the total number of downloaded bytes
         // from the Realm. downloaded_bytes must be persisted in the Realm, since
@@ -486,19 +479,13 @@ void ClientHistory::integrate_server_changesets(
         changesets_to_integrate = changesets_to_integrate.sub_span(changesets_transformed_count);
         incoming_changesets = incoming_changesets.sub_span(changesets_transformed_count);
 
-        // During the bootstrap phase in flexible sync, the server sends multiple download messages with the same
-        // synthetic server version that represents synthetic changesets generated from state on the server.
-        if (batch_state == DownloadBatchState::LastInBatch && changesets_to_integrate.empty()) {
-            update_sync_progress(progress, downloadable_bytes); // Throws
-        }
-        // Always update progress for download messages from steady state.
-        else if (batch_state == DownloadBatchState::SteadyState && !changesets_to_integrate.empty()) {
+        if (!changesets_to_integrate.empty()) {
             auto partial_progress = progress;
             partial_progress.download.server_version = last_changeset.remote_version;
             partial_progress.download.last_integrated_client_version = last_changeset.last_integrated_local_version;
             update_sync_progress(partial_progress, downloadable_bytes); // Throws
         }
-        else if (batch_state == DownloadBatchState::SteadyState && changesets_to_integrate.empty()) {
+        else {
             update_sync_progress(progress, downloadable_bytes); // Throws
         }
         if (run_in_write_tr) {
@@ -521,23 +508,14 @@ void ClientHistory::integrate_server_changesets(
         // this transaction as we already did it.
         TESSERA_ASSERT(!m_applying_server_changeset);
         m_applying_server_changeset = true;
-        // Commit and continue to write if in bootstrap phase and there are still changes to integrate.
-        if (batch_state == DownloadBatchState::MoreToCome ||
-            (batch_state == DownloadBatchState::LastInBatch && !changesets_to_integrate.empty())) {
-            new_version = transact->commit_and_continue_writing(); // Throws
-        }
-        else {
-            new_version = transact->commit_and_continue_as_read(); // Throws
-        }
+        new_version = transact->commit_and_continue_as_read(); // Throws
 
         logger.debug(util::LogCategory::changeset, "Integrated %1 changesets out of %2", changesets_transformed_count,
                      num_changesets);
     }
 
     TESSERA_ASSERT(new_version.version > 0);
-    TESSERA_ASSERT(
-        (batch_state == DownloadBatchState::MoreToCome && transact->get_transact_stage() == DB::transact_Writing) ||
-        (batch_state != DownloadBatchState::MoreToCome && transact->get_transact_stage() == DB::transact_Reading));
+    TESSERA_ASSERT(transact->get_transact_stage() == DB::transact_Reading);
     version_info.realm_version = new_version.version;
     version_info.sync_version = {new_version.version, 0};
 }
@@ -545,7 +523,7 @@ void ClientHistory::integrate_server_changesets(
 
 size_t ClientHistory::transform_and_apply_server_changesets(util::Span<Changeset> changesets_to_integrate,
                                                             TransactionRef transact, util::Logger& logger,
-                                                            std::uint64_t& downloaded_bytes, bool allow_lock_release)
+                                                            std::uint64_t& downloaded_bytes)
 {
     TESSERA_ASSERT(transact->get_transact_stage() == DB::transact_Writing);
 
@@ -589,8 +567,7 @@ size_t ClientHistory::transform_and_apply_server_changesets(util::Span<Changeset
             }
             downloaded_bytes += transformed_changeset->original_changeset_size;
 
-            return !(allow_lock_release && m_db->other_writers_waiting_for_lock() &&
-                     transact->get_commit_size() >= commit_byte_size_limit);
+            return !(m_db->other_writers_waiting_for_lock() && transact->get_commit_size() >= commit_byte_size_limit);
         };
         sync::Transformer transformer;
         auto changesets_transformed_count = transformer.transform_remote_changesets(
@@ -611,15 +588,14 @@ size_t ClientHistory::transform_and_apply_server_changesets(util::Span<Changeset
 
 
 void ClientHistory::get_upload_download_state(Transaction& rt, Allocator& alloc, std::uint_fast64_t& downloaded_bytes,
-                                              DownloadableProgress& downloadable_bytes,
-                                              std::uint_fast64_t& uploaded_bytes,
+                                              uint64_t& downloadable_bytes, std::uint_fast64_t& uploaded_bytes,
                                               std::uint_fast64_t& uploadable_bytes,
                                               std::uint_fast64_t& snapshot_version, version_type& uploaded_version)
 {
     version_type current_client_version = rt.get_version();
 
     downloaded_bytes = 0;
-    downloadable_bytes = uint64_t(0);
+    downloadable_bytes = 0;
     uploaded_bytes = 0;
     uploadable_bytes = 0;
     snapshot_version = current_client_version;
@@ -876,7 +852,7 @@ void ClientHistory::add_sync_history_entry(const HistoryEntry& entry)
 }
 
 
-void ClientHistory::update_sync_progress(const SyncProgress& progress, DownloadableProgress downloadable_bytes)
+void ClientHistory::update_sync_progress(const SyncProgress& progress, uint64_t downloadable_bytes)
 {
     Array& root = m_arrays->root;
 
@@ -943,26 +919,13 @@ void ClientHistory::update_sync_progress(const SyncProgress& progress, Downloada
     }
 
     root.set(s_progress_downloadable_bytes_iip,
-             RefOrTagged::make_tagged(downloadable_bytes.as_bytes())); // Throws
+             RefOrTagged::make_tagged(downloadable_bytes)); // Throws
     root.set(s_progress_uploaded_bytes_iip,
              RefOrTagged::make_tagged(uploaded_bytes)); // Throws
 
     m_progress_download = progress.download;
 
     trim_sync_history(); // Throws
-}
-
-void ClientHistory::set_download_progress(Transaction& tr, DownloadableProgress p)
-{
-    using gf = _impl::GroupFriend;
-    ref_type ref = gf::get_history_ref(tr);
-    TESSERA_ASSERT(ref);
-    Array root(gf::get_alloc(tr));
-    root.init_from_ref(ref);
-    gf::set_history_parent(tr, root);
-    TESSERA_ASSERT(root.size() > s_progress_uploadable_bytes_iip);
-    root.set(s_progress_downloadable_bytes_iip,
-             RefOrTagged::make_tagged(p.as_bytes())); // Throws
 }
 
 void ClientHistory::trim_ct_history()

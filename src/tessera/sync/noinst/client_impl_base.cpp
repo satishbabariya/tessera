@@ -1530,27 +1530,21 @@ void Session::gather_pending_compensating_writes(util::Span<Changeset> changeset
 
 
 void Session::integrate_changesets(const SyncProgress& progress, std::uint_fast64_t downloadable_bytes,
-                                   const ReceivedChangesets& received_changesets, VersionInfo& version_info,
-                                   DownloadBatchState download_batch_state)
+                                   const ReceivedChangesets& received_changesets, VersionInfo& version_info)
 {
     auto& history = get_history();
     if (received_changesets.empty()) {
-        if (download_batch_state == DownloadBatchState::MoreToCome) {
-            throw IntegrationException(ErrorCodes::SyncProtocolInvariantFailed,
-                                       "received empty download message that was not the last in batch",
-                                       ProtocolError::bad_progress);
-        }
         history.set_sync_progress(progress, downloadable_bytes, version_info); // Throws
         return;
     }
 
     std::vector<ProtocolErrorInfo> pending_compensating_write_errors;
     auto transact = get_db()->start_read();
-    history.integrate_server_changesets(
-        progress, downloadable_bytes, received_changesets, version_info, download_batch_state, logger, transact,
-        [&](const Transaction&, util::Span<Changeset> changesets) {
-            gather_pending_compensating_writes(changesets, &pending_compensating_write_errors);
-        }); // Throws
+    history.integrate_server_changesets(progress, downloadable_bytes, received_changesets, version_info, logger,
+                                        transact, [&](const Transaction&, util::Span<Changeset> changesets) {
+                                            gather_pending_compensating_writes(changesets,
+                                                                               &pending_compensating_write_errors);
+                                        }); // Throws
     if (received_changesets.size() == 1) {
         logger.debug("1 remote changeset integrated, producing client version %1",
                      version_info.sync_version.version); // Throws
@@ -2144,8 +2138,8 @@ Status Session::receive_download_message(const DownloadMessage& message)
                  "downloadable_bytes=%7, num_changesets=%8, ...)",
                  progress.download.server_version, progress.download.last_integrated_client_version,
                  progress.latest_server_version.version, progress.latest_server_version.salt,
-                 progress.upload.client_version, progress.upload.last_integrated_server_version,
-                 message.downloadable.as_bytes(), message.changesets.size()); // Throws
+                 progress.upload.client_version, progress.upload.last_integrated_server_version, message.downloadable,
+                 message.changesets.size()); // Throws
 
     // Ignore download messages when the client detects an error. This is to prevent transforming the same bad
     // changeset over and over again.
@@ -2201,18 +2195,18 @@ Status Session::receive_download_message(const DownloadMessage& message)
         }
     }
 
-    auto hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageReceived, progress, message.batch_state,
-                                       message.changesets.size());
+    auto hook_action =
+        call_debug_hook(SyncClientHookEvent::DownloadMessageReceived, progress, message.changesets.size());
     if (hook_action == SyncClientHookAction::EarlyReturn) {
         return Status::OK();
     }
     TESSERA_ASSERT_EX(hook_action == SyncClientHookAction::NoAction, hook_action);
 
-    initiate_integrate_changesets(message.downloadable.as_bytes(), message.batch_state, progress,
+    initiate_integrate_changesets(message.downloadable, progress,
                                   message.changesets); // Throws
 
-    hook_action = call_debug_hook(SyncClientHookEvent::DownloadMessageIntegrated, progress, message.batch_state,
-                                  message.changesets.size());
+    hook_action =
+        call_debug_hook(SyncClientHookEvent::DownloadMessageIntegrated, progress, message.changesets.size());
     if (hook_action == SyncClientHookAction::EarlyReturn) {
         return Status::OK();
     }

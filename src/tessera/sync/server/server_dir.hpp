@@ -22,17 +22,13 @@ struct VirtualPathComponents {
     // The virtual path as canonical_virtual_path() gives it.
     std::string virt_path;
     std::string real_realm_path;
-    bool is_partial_view = false;
-    std::string reference_path;
-    std::string user_identity;
 };
 
 // parse_virtual_path() validates and parses a virtual path. The format of a
-// virtual path, also called a server path, is described in docs/protocol.md.
+// virtual path, also called a server path, is described in docs/server_path.md.
 //
 // The return value is a VirtualPathComponents struct. If the member is_valid
-// is false, no other members must be used. reference_path and user_identity
-// only make sense if is_partial_view is true.
+// is false, no other members must be used.
 //
 // The argument root_path can be any valid path and is only used as a base
 // directory for realm_realm_path.
@@ -51,10 +47,6 @@ std::string canonical_virtual_path(const std::string& virt_path);
 bool map_virt_to_real_realm_path(const std::string& root_path, const std::string& virt_path, std::string& real_path);
 
 std::string map_virt_to_real_realm_path(const std::string& root_path, const std::string& virt_path);
-
-bool map_partial_to_reference_virt_path(const std::string& partial_path, std::string& reference_path);
-
-std::string map_partial_to_reference_virt_path(const std::string& partial_path);
 
 // Creates the directories that the file for `virt_path` goes in. `virt_path` must
 // be valid and canonical.
@@ -83,14 +75,6 @@ inline std::string map_virt_to_real_realm_path(const std::string& root_path, con
     if (map_virt_to_real_realm_path(root_path, virt_path, real_path))
         return real_path;
     throw util::runtime_error("Bad virtual path");
-}
-
-inline std::string map_partial_to_reference_virt_path(const std::string& partial_path)
-{
-    std::string reference_path;
-    if (map_partial_to_reference_virt_path(partial_path, reference_path))
-        return reference_path;
-    throw util::runtime_error("Not a virtual path of a partial file");
 }
 
 inline std::set<std::string> find_realm_files(const std::string& root_dir)

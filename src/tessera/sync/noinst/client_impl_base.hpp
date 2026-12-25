@@ -778,7 +778,7 @@ public:
     /// To be used in connection with implementations of
     /// initiate_integrate_changesets().
     void integrate_changesets(const SyncProgress&, std::uint_fast64_t downloadable_bytes, const ReceivedChangesets&,
-                              VersionInfo&, DownloadBatchState batch_state);
+                              VersionInfo&);
 
     /// It is an error to call this function before activation of the session
     /// (Connection::activate_session()), or after initiation of deactivation
@@ -873,8 +873,8 @@ private:
     ///
     /// This function is guaranteed to not be called before activation, and also
     /// not after initiation of deactivation.
-    void initiate_integrate_changesets(std::uint_fast64_t downloadable_bytes, DownloadBatchState batch_state,
-                                       const SyncProgress& progress, const ReceivedChangesets&);
+    void initiate_integrate_changesets(std::uint_fast64_t downloadable_bytes, const SyncProgress& progress,
+                                       const ReceivedChangesets&);
 
     /// See request_download_completion_notification().
     void on_download_completion();
@@ -1069,7 +1069,7 @@ private:
     Status check_received_sync_progress(const SyncProgress&) noexcept;
     void check_for_download_completion();
 
-    SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const SyncProgress&, DownloadBatchState, size_t);
+    SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const SyncProgress&, size_t);
     SyncClientHookAction call_debug_hook(SyncClientHookEvent event, const ProtocolErrorInfo* = nullptr);
     SyncClientHookAction call_debug_hook(const SyncClientHookData& data);
 

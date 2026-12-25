@@ -169,7 +169,6 @@ inline std::ostream& operator<<(std::ostream& os, SyncClientHookAction action)
 struct SyncClientHookData {
     SyncClientHookEvent event;
     sync::SyncProgress progress;
-    sync::DownloadBatchState batch_state;
     size_t num_changesets;
     const sync::ProtocolErrorInfo* error_info = nullptr;
 };

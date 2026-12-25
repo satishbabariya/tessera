@@ -85,18 +85,6 @@ bool _impl::map_virt_to_real_realm_path(const std::string& root_path, const std:
 }
 
 
-bool _impl::map_partial_to_reference_virt_path(const std::string& partial_path, std::string& reference_path)
-{
-    std::string root_path = "";                                                 // Immaterial
-    VirtualPathComponents result = parse_virtual_path(root_path, partial_path); // Throws
-    if (result.is_valid && result.is_partial_view) {
-        reference_path = std::move(result.reference_path);
-        return true;
-    }
-    return false;
-}
-
-
 void _impl::make_dirs(const std::string& root_path, const std::string& virt_path)
 {
     TESSERA_ASSERT(!virt_path.empty() && virt_path.front() == '/');
