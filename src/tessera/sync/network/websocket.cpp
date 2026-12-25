@@ -610,7 +610,7 @@ public:
         req.headers["Sec-WebSocket-Version"] = sec_websocket_version;
         req.headers["Sec-WebSocket-Protocol"] = sec_websocket_protocol;
 
-        m_logger.trace(util::LogCategory::network, "HTTP request =\n%1", req);
+        m_logger.trace(util::LogCategory::network, "HTTP request =\n%1", LoggableHTTPRequest{req});
 
         auto handler = [this](HTTPResponse response, std::error_code ec) {
             // If the operation is aborted, the WebSocket object may have been destroyed.

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+* **The sync server no longer writes access tokens to its log.** A handshake
+  that arrived without its `Upgrade` or `Connection` header, as when a proxy
+  strips them, was logged whole at `error` level, so the token in its URL
+  reached the log at the default level. At `debug` every handshake did, and the
+  client did the same at `trace`. Credentials now print as `<redacted>`. If you
+  keep server logs from an earlier version, treat the tokens in them as exposed
+  until they expire. See `docs/findings/3-tokens-in-the-log.md`. (since v0.3.0)
+* **One request could abort a sync server logging at `debug` or below.** An
+  HTTP `CONNECT` with no `Host` header, from anyone who could reach the port,
+  failed an assertion in the code that printed it. (since v0.3.0)
+
 ## 0.7.1 (2026-12-22)
 
 ### What 0.7.1 changes for you

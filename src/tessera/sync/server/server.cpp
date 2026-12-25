@@ -1686,7 +1686,7 @@ util::Optional<AccessToken> m_access_token;
     {
         StringData path = request.path;
 
-        logger.debug("HTTP request received, request = %1", request);
+        logger.debug("HTTP request received, request = %1", LoggableHTTPRequest{request});
 
         m_is_sending = true;
         m_last_activity_at = steady_clock_now();
@@ -1942,7 +1942,7 @@ util::Optional<AccessToken> m_access_token;
                 logger.error("The header Sec-WebSocket-Key is missing");
             }
 
-            logger.error("The HTTP request with the error is:\n%1", request);
+            logger.error("The HTTP request with the error is:\n%1", LoggableHTTPRequest{request});
             logger.error("Check the proxy configuration and make sure that the "
                          "HTTP request is a valid Websocket request.");
             close_due_to_error(ec);

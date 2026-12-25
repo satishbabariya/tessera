@@ -3,6 +3,7 @@
 #include <tessera/sync/network/http.hpp>
 #include <tessera/sync/network/network.hpp>
 
+#include <sstream>
 #include <thread>
 
 using namespace tessera;
@@ -511,4 +512,40 @@ TEST(HTTPParser_ChunkedEncoding)
           "MongoDB Realm in \r\nchunks.");
     // Empty
     CHECK(parser_with_body("0\r\n\r\n0\r\n\r\n\0") == "");
+}
+
+TEST(HTTP_LoggableRequestHidesCredentials)
+{
+    auto log = [](const HTTPRequest& req) {
+        std::ostringstream ss;
+        ss << LoggableHTTPRequest{req};
+        return ss.str();
+    };
+
+    HTTPRequest req;
+    req.path = "/tessera-sync?access_token=SECRET:SIG&x=1&access_token=SECRET2";
+    req.headers["Host"] = "example.com";
+    req.headers["authorization"] = "Bearer SECRET3";
+    req.headers["Proxy-Authorization"] = "Basic SECRET4";
+    req.headers["Content-Length"] = "7";
+    req.body = std::string("SECRET5");
+    std::string out = log(req);
+    CHECK_EQUAL(out.find("SECRET"), std::string::npos);
+    CHECK_EQUAL(out.find("SIG"), std::string::npos);
+    // What is left still has to be useful for diagnosing a bad handshake.
+    CHECK_NOT_EQUAL(out.find("GET /tessera-sync?access_token=<redacted>&x=1&access_token=<redacted> HTTP/1.1"),
+                    std::string::npos);
+    CHECK_NOT_EQUAL(out.find("Host: example.com"), std::string::npos);
+
+    // The wire form must keep the token, or no client could authenticate.
+    std::ostringstream wire;
+    wire << req;
+    CHECK_NOT_EQUAL(wire.str().find("access_token=SECRET:SIG&"), std::string::npos);
+
+    // A peer may send a CONNECT with no Host. Serializing one for the wire
+    // aborts, and logging one used to go through the same function.
+    HTTPRequest connect;
+    connect.method = HTTPMethod::Connect;
+    connect.path = "x";
+    CHECK_EQUAL(log(connect), "CONNECT x HTTP/1.1\r\n");
 }

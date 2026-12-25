@@ -185,8 +185,20 @@ struct HTTPResponse {
 };
 
 
-/// Serialize HTTP request to output stream.
+/// Serialize HTTP request to output stream, exactly as it goes on the wire.
+///
+/// Do not use this for logging. A sync client's access token is part of the
+/// request path, so this writes the credential out in full. Log
+/// `LoggableHTTPRequest{request}` instead.
 std::ostream& operator<<(std::ostream&, const HTTPRequest&);
+
+/// Prints a request for a log: credentials are replaced by `<redacted>` and the
+/// body by its size. Unlike the wire serialization it accepts any request,
+/// including one a peer sent that could not legally be sent back.
+struct LoggableHTTPRequest {
+    const HTTPRequest& request;
+};
+std::ostream& operator<<(std::ostream&, const LoggableHTTPRequest&);
 /// Serialize HTTP response to output stream.
 std::ostream& operator<<(std::ostream&, const HTTPResponse&);
 /// Serialize HTTP method to output stream ("GET", "POST", etc.).

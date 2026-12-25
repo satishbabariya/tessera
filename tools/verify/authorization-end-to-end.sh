@@ -180,6 +180,41 @@ else
 fi
 rm -rf "$contend_dir"
 
+# Requests the server logs rather than serves. The first is a handshake whose
+# Upgrade header went missing, as behind a misconfigured proxy, which is logged
+# at error level. The second is a CONNECT with no Host, which used to fail an
+# assertion in the code that printed it and take the server down.
+raw_request() {
+    ( exec 3<> "/dev/tcp/localhost/$PORT" && printf "$@" >&3 && timeout_read <&3 ) > /dev/null 2>&1 || true
+}
+timeout_read() { read -r -t 5 _ || true; }
+raw_request 'GET /tessera-sync?access_token=%s HTTP/1.1\r\nHost: localhost\r\nSec-WebSocket-Protocol: io.tessera.sync#1\r\n\r\n' "$SCOPED"
+raw_request 'CONNECT x HTTP/1.1\r\n\r\n'
+
+if ! grep -q 'The HTTP request with the error is' "$WORK/srv.log" \
+    || ! grep -q 'CONNECT x HTTP/1.1' "$WORK/srv.log"; then
+    say "requests the server logs" "FAIL: they never reached the log"; failures=1
+elif ! kill -0 "$SERVER_PID" 2> /dev/null; then
+    say "a CONNECT with no Host header" "FAIL: the server died"; failures=1
+else
+    say "a CONNECT with no Host header" "survived"
+fi
+
+# The server ran at debug level throughout, so if any token it was handed can
+# reach the log, it has by now. The redaction marker has to be there too: a log
+# with no requests in it would pass the first half for the wrong reason.
+leaked=0
+for t in "$SCOPED" "$READONLY" "$EXPIRED"; do
+    if grep -qF "${t:0:40}" "$WORK/srv.log"; then leaked=1; fi
+done
+if [ "$leaked" -ne 0 ]; then
+    say "access tokens in the server log" "FAIL: found"; failures=1
+elif ! grep -q 'access_token=<redacted>' "$WORK/srv.log"; then
+    say "access tokens in the server log" "FAIL: no request was logged"; failures=1
+else
+    say "access tokens in the server log" "redacted"
+fi
+
 # TLS. The certificates come from certificate-authority/, which already holds a
 # chain issued for localhost -- test_sync.cpp uses the same ones. A self-signed
 # CN=Test certificate is refused by the client, correctly, and using one here
@@ -252,4 +287,4 @@ if [ "$failures" -ne 0 ]; then
     exit 1
 fi
 
-echo "PASS: path scoping, upload privilege, expiry, conflict convergence and TLS sync hold end to end"
+echo "PASS: path scoping, upload privilege, expiry, conflict convergence, log redaction and TLS sync hold end to end"
