@@ -198,7 +198,9 @@ TEST(Sync_OneDatabaseByAnyOfItsPaths)
     const char* paths[] = {"/dir/test", "dir/test", "\"dir/test\"", "/\"dir\"/test"};
     int64_t id = 0;
     for (const char* path : paths) {
-        TEST_CLIENT_DB(db);
+        // The client can have the previous file open for a little longer
+        DBTestPathGuard db_path{get_test_path(test_context.get_test_name(), util::format(".client_%1.tess", id))};
+        DBRef db = DB::create(make_client_replication(), std::string(db_path));
         Session session = fixture.make_bound_session(db, path);
         CHECK(session.wait_for_download_complete_or_client_stopped());
         CHECK_EQUAL(db->start_read()->has_table("class_foo") ? db->start_read()->get_table("class_foo")->size() : 0,

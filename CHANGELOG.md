@@ -1,15 +1,60 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-25)
+
+### What 0.9.0 changes for you
+
+**Make a backup of the server's files before you upgrade the server.** 0.9.0
+upgrades each file when it opens it, and an older server cannot open that file
+afterwards. Clients' files are not affected.
+
+**Your server's files grow much less.** The server now removes changes that later
+ones have replaced, once every client has them. You do not have to turn anything
+on, and nothing is removed that a client still needs.
+
+**Decide what to do about clients that never come back.** A lost phone or a
+reinstalled application keeps the history from its last visit on from getting
+smaller. By default the server waits for ever, as before. If you set
+`--history-retention`, a client that has been away for longer has to reset, and
+may lose changes it had not uploaded. 90 days is a reasonable start. Update
+clients to 0.8.0 or later first, because older ones cannot get through a reset.
+
+**Upgrade clients too if you keep lists, sets or dictionaries in `Mixed`
+properties.** Every earlier version can crash or damage the file when it adds or
+deletes objects in such a class. This is not only about sync: it affects local
+files as well.
+
+The sync protocol and the database file format are as they were, so 0.9.0 works
+with 0.7 and 0.8 clients and servers.
+
+### What 0.9.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- A server file still grows by a few dozen bytes for every change that is
+  uploaded, and by more if it is changed in ways that nothing replaces. A
+  list that is added to and removed from for ever, and never cleared, is the
+  main case. So is a client that never returns, unless you set a retention
+  period.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
 
 ### Added
 
 * **The sync server's files grow much less.** The server removes changes that
-  later ones have replaced, once every client has confirmed that it has them, and
-  uses the space again. A small record stays for every change that was uploaded. When it opens a file of which more than half
-  is free, it makes the file smaller, except on Windows. This is on by default, no client can tell,
-  and no client has to do anything. `tessera-sync-server --no-history-compaction`
-  or `Server::Config::history_compaction` turns it off.
+  later ones have replaced, once every client has confirmed that it has them,
+  and uses the space again. A small record stays for every change that was
+  uploaded. This is on by default, no client can tell, and no client has to do
+  anything. `tessera-sync-server --no-history-compaction` or
+  `Server::Config::history_compaction` turns it off.
+* **The sync server gives unused space back.** When it opens a file of at least 1
+  MiB of which more than half is free, it makes the file smaller, except on
+  Windows. The option above does not change this.
 * **You can limit how long the server waits for a client that is away.** One that
   never comes back keeps the history from its last visit on from being made
   smaller. With `tessera-sync-server --history-retention DAYS`, or

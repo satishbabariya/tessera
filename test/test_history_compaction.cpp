@@ -153,8 +153,8 @@ struct ServerFile {
     bool check(TestContext& test_context)
     {
         db->start_read()->verify();
-        SHARED_GROUP_TEST_PATH(path);
-        DBRef copy = DB::create(make_in_realm_history(), path);
+        SHARED_GROUP_TEST_PATH(copy_path);
+        DBRef copy = DB::create(make_in_realm_history(), copy_path);
         {
             auto tr = copy->start_write();
             InstructionApplier applier{*tr};
