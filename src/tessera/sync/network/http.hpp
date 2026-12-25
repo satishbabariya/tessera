@@ -185,8 +185,20 @@ struct HTTPResponse {
 };
 
 
-/// Serialize HTTP request to output stream.
+/// Serialize HTTP request to output stream, exactly as it goes on the wire.
+///
+/// Do not use this for logging. A sync client's access token is part of the
+/// request path, so this writes the credential out in full. Log
+/// `LoggableHTTPRequest{request}` instead.
 std::ostream& operator<<(std::ostream&, const HTTPRequest&);
+
+/// Prints a request for a log: credentials are replaced by `<redacted>` and the
+/// body by its size. Unlike the wire serialization it accepts any request,
+/// including one a peer sent that could not legally be sent back.
+struct LoggableHTTPRequest {
+    const HTTPRequest& request;
+};
+std::ostream& operator<<(std::ostream&, const LoggableHTTPRequest&);
 /// Serialize HTTP response to output stream.
 std::ostream& operator<<(std::ostream&, const HTTPResponse&);
 /// Serialize HTTP method to output stream ("GET", "POST", etc.).
@@ -222,8 +234,10 @@ struct HTTPParserBase {
     util::Optional<size_t> m_found_content_length;
     bool m_has_chunked_encoding = false;
     std::optional<std::stringstream> m_chunked_encoding_ss;
+    size_t m_chunked_body_size = 0;
     static const size_t read_buffer_size = 8192;
     static const size_t max_header_line_length = read_buffer_size;
+    static const size_t max_chunked_body_size = 1024 * 1024;
 
     /// Parses the contents of m_read_buffer as a HTTP header line,
     /// and calls on_header() as appropriate. on_header() will be called at
@@ -251,6 +265,11 @@ struct HTTPParserBase {
     /// appropriate values found in the response line.
     static bool parse_first_line_of_response(StringData line, HTTPStatus& out_status, StringData& out_reason,
                                              util::Logger& logger);
+
+    /// Interpret line, which includes its terminating newline, as the line that
+    /// introduces a chunk. Returns none unless it is a hexadecimal number and
+    /// nothing else.
+    static util::Optional<size_t> parse_chunk_size(StringData line);
 
     void set_write_buffer(const HTTPRequest&);
     void set_write_buffer(const HTTPResponse&);
@@ -332,23 +351,41 @@ struct HTTPParser : protected HTTPParserBase {
             m_socket.async_read(m_read_buffer.get(), *m_found_content_length, std::move(handler));
         }
         else if (m_has_chunked_encoding) {
-            auto content_length_handler = [this](std::error_code ec, size_t chunk_start_index) {
+            auto chunk_size_handler = [this](std::error_code ec, size_t n) {
                 if (ec == util::error::operation_aborted) {
+                    return;
+                }
+                if (ec) {
                     on_complete(ec);
                     return;
                 }
 
-                auto content_length =
-                    std::strtoul(std::string(m_read_buffer.get(), chunk_start_index - 2).c_str(), nullptr, 16);
-
-                if (content_length == 0) {
+                auto chunk_size = parse_chunk_size(StringData(m_read_buffer.get(), n));
+                if (!chunk_size) {
+                    on_complete(HTTPParserError::BadRequest);
+                    return;
+                }
+                if (*chunk_size == 0) {
                     on_body(m_chunked_encoding_ss->str());
-                    on_complete(ec);
+                    on_complete();
                     return;
                 }
+
+                // The size is the peer's claim. It must be checked against the
+                // buffer it is about to be read into, and chunks must not add
+                // up without limit either.
+                if (*chunk_size > read_buffer_size - 2 ||
+                    *chunk_size > max_chunked_body_size - m_chunked_body_size) {
+                    on_complete(HTTPParserError::ContentTooLong);
+                    return;
+                }
+                m_chunked_body_size += *chunk_size;
 
                 auto handler = [this](std::error_code ec, size_t n) {
                     if (ec == util::error::operation_aborted) {
+                        return;
+                    }
+                    if (ec) {
                         on_complete(ec);
                         return;
                     }
@@ -356,13 +393,13 @@ struct HTTPParser : protected HTTPParserBase {
                     *m_chunked_encoding_ss << chunk_data;
                     read_body();
                 };
-                m_socket.async_read(m_read_buffer.get(), content_length + 2,
+                m_socket.async_read(m_read_buffer.get(), *chunk_size + 2,
                                     std::move(handler)); // +2 to account for \r\n
             };
 
-            // First get the content-length
+            // First get the size of the chunk
             m_socket.async_read_until(m_read_buffer.get(), 8, '\n',
-                                      content_length_handler); // buffer of 8 is enough to read hex value
+                                      std::move(chunk_size_handler)); // buffer of 8 is enough to read hex value
         }
         else {
             // No body, just finish.

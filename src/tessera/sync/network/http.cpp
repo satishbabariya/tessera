@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <sstream>
 #include <ostream>
 
@@ -137,7 +138,8 @@ bool HTTPParserBase::parse_header_line(size_t len)
     auto colon = std::find(p, end, ':');
 
     if (colon == end) {
-        network_logger.error("Bad header line in HTTP message:\n%1", line);
+        // Not the line itself: it may be a mangled Authorization header.
+        network_logger.error("Bad header line in HTTP message (%1 bytes, no ':')", line.size());
         return false;
     }
 
@@ -153,7 +155,7 @@ bool HTTPParserBase::parse_header_line(size_t len)
     value = trim_whitespace(value);
 
     if (key.size() == 0) {
-        network_logger.error("Bad header line in HTTP message:\n%1", line);
+        network_logger.error("Bad header line in HTTP message (%1 bytes, no name before ':')", line.size());
         return false;
     }
 
@@ -181,10 +183,23 @@ bool HTTPParserBase::parse_header_line(size_t len)
     if ((key == "Transfer-Encoding" || key == "transfer-encoding") && (value == "Chunked" || value == "chunked")) {
         m_has_chunked_encoding = true;
         m_chunked_encoding_ss.emplace(std::stringstream());
+        m_chunked_body_size = 0;
     }
 
     this->on_header(key, value);
     return true;
+}
+
+
+util::Optional<size_t> HTTPParserBase::parse_chunk_size(StringData line)
+{
+    line = trim_whitespace(line);
+    auto end = line.data() + line.size();
+    size_t size = 0;
+    auto [ptr, ec] = std::from_chars(line.data(), end, size, 16);
+    if (ec != std::errc{} || ptr != end)
+        return none;
+    return size;
 }
 
 
@@ -463,6 +478,40 @@ std::ostream& operator<<(std::ostream& os, const HTTPRequest& request)
     bool body_exists = bool(request.body);
     TESSERA_ASSERT(content_length_exists == body_exists);
 
+    return os;
+}
+
+
+std::ostream& operator<<(std::ostream& os, const LoggableHTTPRequest& loggable)
+{
+    const HTTPRequest& request = loggable.request;
+    constexpr std::string_view redacted = "<redacted>";
+
+    // The access token travels as `?access_token=<token>`. Every occurrence is
+    // redacted, whatever precedes it, so that a mangled path does not leak what
+    // a well-formed one would not.
+    os << request.method << ' ';
+    constexpr std::string_view token_param = "access_token=";
+    std::string_view path = request.path;
+    for (;;) {
+        std::size_t pos = path.find(token_param);
+        if (pos == std::string_view::npos)
+            break;
+        os << path.substr(0, pos + token_param.size()) << redacted;
+        std::size_t end = path.find('&', pos);
+        path = end == std::string_view::npos ? std::string_view{} : path.substr(end);
+    }
+    os << path << " HTTP/1.1\r\n";
+
+    HeterogeneousCaseInsensitiveCompare less;
+    for (auto& [name, value] : request.headers) {
+        bool secret = false;
+        for (std::string_view s : {"Authorization", "Proxy-Authorization", "Cookie"})
+            secret = secret || (!less(name, s) && !less(s, name));
+        os << name << ": " << (secret ? redacted : std::string_view{value}) << "\r\n";
+    }
+    if (request.body)
+        os << "<body of " << request.body->size() << " bytes>\r\n";
     return os;
 }
 
