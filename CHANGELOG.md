@@ -49,10 +49,12 @@ with 0.7 and 0.8 clients and servers.
 * **The sync server's files grow much less.** The server removes changes that
   later ones have replaced, once every client has confirmed that it has them,
   and uses the space again. A small record stays for every change that was
-  uploaded. When it opens a file of which more than half is free, it makes the
-  file smaller, except on Windows. This is on by default, no client can tell,
-  and no client has to do anything. `tessera-sync-server
-  --no-history-compaction` or `Server::Config::history_compaction` turns it off.
+  uploaded. This is on by default, no client can tell, and no client has to do
+  anything. `tessera-sync-server --no-history-compaction` or
+  `Server::Config::history_compaction` turns it off.
+* **The sync server gives unused space back.** When it opens a file of at least 1
+  MiB of which more than half is free, it makes the file smaller, except on
+  Windows. The option above does not change this.
 * **You can limit how long the server waits for a client that is away.** One that
   never comes back keeps the history from its last visit on from being made
   smaller. With `tessera-sync-server --history-retention DAYS`, or
