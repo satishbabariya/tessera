@@ -45,8 +45,13 @@ public:
     /// It must not block waiting for sync.
     using Refresher = std::function<void(util::UniqueFunction<void(StatusWith<std::string>)> done)>;
 
+    /// `file_actions_path` names a file in which to keep pending file actions,
+    /// so that they survive the end of the process; see pending_file_actions().
+    /// It is created when there is an action to keep. Each user needs a file of
+    /// its own. If it is empty, pending actions are forgotten with the user.
     static std::shared_ptr<TokenUser> create(std::shared_ptr<SyncManager> sync_manager, std::string user_id,
-                                             std::string access_token, Refresher refresher = {});
+                                             std::string access_token, Refresher refresher = {},
+                                             std::string file_actions_path = {});
 
     /// Replace the access token. Sessions for this user reconnect with it. If
     /// the user was logged out, this does not log it back in; use log_in().
@@ -62,6 +67,13 @@ public:
     /// deleted, before it is opened again. Sync records these through
     /// create_file_action() while the file is still open, so it cannot act on
     /// them itself.
+    ///
+    /// With a `file_actions_path`, actions recorded by an earlier run of the
+    /// application are here from the start. That is the best time to carry them
+    /// out, because nothing has opened the files yet:
+    ///
+    ///     for (auto& action : user->pending_file_actions())
+    ///         user->run_file_action(action.original_path);
     struct FileAction {
         SyncFileAction action;
         std::string original_path;
@@ -72,7 +84,8 @@ public:
 
     /// Carry out the pending action for `original_path`, once every Realm open
     /// on it has been closed. Returns false, and leaves the action pending, if
-    /// there is no action for that path or the file is still open.
+    /// there is no action for that path, the file is still open, or the change
+    /// could not be recorded in `file_actions_path`.
     bool run_file_action(std::string_view original_path) REQUIRES(!m_mutex);
 
     /// When the current token expires, if the token says. Both token formats
@@ -104,14 +117,17 @@ private:
 
 public:
     TokenUser(Private, std::shared_ptr<SyncManager> sync_manager, std::string user_id, std::string access_token,
-              Refresher refresher);
+              Refresher refresher, std::string file_actions_path);
 
 private:
+    void load_file_actions() REQUIRES(m_mutex);
+    bool save_file_actions(const std::vector<FileAction>&) const noexcept;
     void change_state(State new_state, std::string new_token) REQUIRES(!m_mutex);
 
     const std::shared_ptr<SyncManager> m_sync_manager;
     const std::string m_user_id;
     const Refresher m_refresher;
+    const std::string m_file_actions_path;
 
     mutable util::CheckedMutex m_mutex;
     std::string m_access_token GUARDED_BY(m_mutex);

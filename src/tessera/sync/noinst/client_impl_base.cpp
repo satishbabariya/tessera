@@ -2329,7 +2329,14 @@ Status Session::receive_error_message(const ProtocolErrorInfo& info)
     }
 
     m_error_message_received = true;
-    suspend(SessionErrorInfo{info, std::move(status)});
+    SessionErrorInfo session_error{info, std::move(status)};
+    // JSON_ERROR tells the client what to do. ERROR, which is what Tessera's
+    // server sends, carries only the code, so what to do follows from that.
+    if (session_error.status == ErrorCodes::SyncClientResetRequired &&
+        session_error.server_requests_action == ProtocolErrorInfo::Action::NoAction) {
+        session_error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+    }
+    suspend(session_error);
     return Status::OK();
 }
 

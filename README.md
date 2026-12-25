@@ -270,7 +270,16 @@ auto realm = tessera::Realm::get_shared_realm(config);
 When the server refuses the token, at the handshake or because it expired
 while connected, sync calls the refresher and reconnects with what it returns.
 With no refresher, or if the refresher reports `AuthError`, the user is logged
-out and each session's error handler gets an `AuthError`. See
+out and each session's error handler gets an `AuthError`.
+
+If the server no longer knows a client's file, for instance because it was
+restored from a backup, `client_resync_mode` decides what happens. `Recover`
+downloads the database again and applies the changes that were never sent.
+`DiscardLocal` drops them. `Manual`, the default, reports the error and leaves
+the file to you: carry out `user->pending_file_actions()` with
+`run_file_action()` once the file is closed, or, if you give
+`TokenUser::create()` a `file_actions_path`, the next time the application
+starts. See
 [docs/findings/1-token-user.md](docs/findings/1-token-user.md).
 
 ### Backing it up
