@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+* **The sync server's files no longer grow without limit.** The server removes
+  changes that later ones have replaced, once every client has confirmed that it
+  has them, and uses the space again. When it opens a file of which more than half
+  is free, it makes the file smaller. This is on by default, no client can tell,
+  and no client has to do anything. `tessera-sync-server --no-history-compaction`
+  or `Server::Config::history_compaction` turns it off.
+* **You can limit how long the server waits for a client that is away.** One that
+  never comes back keeps the history from its last visit on from being made
+  smaller. With `tessera-sync-server --history-retention DAYS`, or
+  `Server::Config::history_retention`, a client that has been away for longer
+  has to reset when it returns. There is no limit unless you set one. The README
+  has the advice.
+
+### Changed
+
+* **A server older than this one cannot open a file that this one has opened.**
+  Make a backup before you upgrade if you may want to go back. Clients are not
+  affected, and the sync protocol is the same.
+
 ### Fixed
 
 * **A list, set or dictionary in a `Mixed` property could crash the program or
@@ -13,8 +34,8 @@
 
 ### Internal
 
-* `ChangesetCompactor` removes instructions from a sync history that later ones
-  have made redundant. Nothing uses it yet.
+* The server's history schema is version 21. Files are upgraded when the server
+  opens them.
 
 ## 0.8.0 (2026-12-25)
 

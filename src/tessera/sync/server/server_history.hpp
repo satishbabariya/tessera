@@ -17,6 +17,7 @@
 #include <tessera/transaction.hpp>
 #include <tessera/sync/server/clock.hpp>
 #include <tessera/sync/history.hpp>
+#include <tessera/sync/server/changeset_compactor.hpp>
 #include <tessera/merge/object_id.hpp>
 #include <tessera/merge/transform.hpp>
 #include <tessera/merge/instruction_replication.hpp>
@@ -97,10 +98,20 @@ namespace _impl {
 // 11..19 Reserved
 //
 // 20  ObjectIDHistoryState enhanced with m_table_map
+//
+// 21  The history can be compacted, that is, instructions that later ones have
+//     made redundant can be missing from every entry up to
+//     `compacted_until_version`. `last_compaction_timestamp` is zero while
+//     that is not finished.
+//
+//     `last_seen_timestamps` holds real times. Before, it held 1 for every
+//     direct client.
+//
+//     Added new column `read_versions` to the `client_files` table.
 
 constexpr int get_server_history_schema_version() noexcept
 {
-    return 20;
+    return 21;
 }
 
 
@@ -218,6 +229,31 @@ public:
         sync::VersionInfo version_info;
     };
 
+    /// A client that has been in contact with the server.
+    struct ClientAccess {
+        file_ident_type client_file_ident;
+        /// If the client is not allowed to upload, the version it has
+        /// downloaded up to. Otherwise zero.
+        version_type read_version;
+    };
+
+    struct CompactionParams {
+        /// How long a client can be out of contact before the history that it
+        /// needs may be rewritten. Unlimited if not specified.
+        util::Optional<std::int_fast64_t> retention_seconds;
+        /// Do not start before this much history can be compacted.
+        std::size_t min_size = 0;
+        /// End the transaction when this much history has been read.
+        std::size_t max_step_size = 0x400000; // 4 MiB
+    };
+
+    enum class CompactionResult {
+        nothing_to_do, // or not enough to be worth it, or a client still needs the history
+        in_progress,   // call again
+        complete
+    };
+
+    class CompactionState;
     class IntegrationReporter;
     class Context;
 
@@ -384,6 +420,35 @@ public:
                              std::uint_fast64_t& cumulative_byte_size_total,
                              std::size_t accum_byte_size_soft_limit = 0x20000) const;
 
+    /// Record that the specified clients are in contact with the server now.
+    ///
+    /// To avoid a transaction for each contact, a time is replaced only when it
+    /// is more than \a granularity_seconds old.
+    ///
+    /// \return True if, and only if a new Realm version (snapshot) was created,
+    /// in which case \a version_info is set.
+    bool record_client_accesses(const std::vector<ClientAccess>&, std::int_fast64_t granularity_seconds,
+                                sync::VersionInfo& version_info);
+
+    /// Remove redundant instructions from the part of the history that no
+    /// active client needs. This does one transaction, or none. As long as it
+    /// returns CompactionResult::in_progress, there is more to do.
+    ///
+    /// The part ends at the oldest version that an active client has confirmed.
+    /// A client is active until it has been out of contact for the retention
+    /// period. The other clients that need history from before that version are
+    /// marked as expired, before any history is changed.
+    ///
+    /// The transactions are independent. Clients can upload, download and
+    /// register between them, and the process can end after any of them.
+    ///
+    /// \param state Must be the same object each time for a particular file.
+    ///
+    /// \param version_info Set if a new Realm version (snapshot) was created.
+    /// No new server version is ever created.
+    CompactionResult compact_history(CompactionState& state, const CompactionParams&, sync::VersionInfo& version_info,
+                                     util::Logger&);
+
     /// The application must call this function before using the history as an
     /// upstream client history.
     ///
@@ -490,7 +555,7 @@ private:
 
     // Sizes of fixed-size arrays
     static constexpr int s_root_size = 11;
-    static constexpr int s_client_files_size = 8;
+    static constexpr int s_client_files_size = 9;
     static constexpr int s_sync_history_size = 6;
     static constexpr int s_upstream_status_size = 8;
     static constexpr int s_partial_sync_size = 5;
@@ -518,6 +583,7 @@ private:
     static constexpr int s_cf_client_types_iip = 5;           // column ref
     static constexpr int s_cf_last_seen_timestamps_iip = 6;   // column ref (UNIX timestamps in seconds)
     static constexpr int s_cf_locked_server_versions_iip = 7; // column ref
+    static constexpr int s_cf_read_versions_iip = 8;          // column ref
 
     // Slots in root array of `sync_history` table
     static constexpr int s_sh_version_salts_iip = 0;    // column ref
@@ -569,6 +635,7 @@ private:
         BPlusTree<int64_t> cf_client_types;
         BPlusTree<int64_t> cf_last_seen_timestamps;
         BPlusTree<int64_t> cf_locked_server_versions;
+        BPlusTree<int64_t> cf_read_versions;
 
         // Columns of Accessors::sync_history
         BPlusTree<int64_t> sh_version_salts;
@@ -668,6 +735,16 @@ private:
     void add_core_history_entry(BinaryData);
     void add_sync_history_entry(const HistoryEntry&);
     void trim_cont_transact_history();
+    version_type get_compacted_until_version() const noexcept;
+    version_type get_history_confirmed_by_client(std::size_t client_file_index) const noexcept;
+    bool is_client_active(std::size_t client_file_index, const CompactionParams&,
+                          std::int_fast64_t now) const noexcept;
+    bool is_rewritten_for_client(std::size_t client_file_index, version_type) const noexcept;
+    version_type find_compaction_limit(const CompactionParams&, std::int_fast64_t now) const noexcept;
+    void expire_clients_behind(version_type limit, const CompactionParams&, std::int_fast64_t now, util::Logger&);
+    bool begin_compaction(CompactionState&, const CompactionParams&, util::Logger&);
+    bool continue_compaction(CompactionState&, const CompactionParams&, util::Logger&);
+    void set_changeset(version_type, const sync::Changeset&);
     ChunkedBinaryData get_changeset(version_type server_version) const noexcept;
     version_type find_history_entry(file_ident_type remote_file_ident, version_type begin_version,
                                     version_type end_version, HistoryEntry&) const noexcept;
@@ -727,6 +804,7 @@ private:
 
     void fixup_state_and_changesets_for_assigned_file_ident(Transaction&, file_ident_type);
 
+    void migrate_to_schema_version_21();
     void record_current_schema_version();
     static void record_current_schema_version(Array& schema_versions, version_type snapshot_version);
 };
@@ -736,8 +814,35 @@ class ServerHistory::Context {
 public:
     virtual std::mt19937_64& server_history_get_random() noexcept = 0;
 
+    /// The time to record when a client is in contact, in seconds since the
+    /// epoch. Must be greater than zero.
+    virtual std::int_fast64_t server_history_get_time() noexcept;
+
 protected:
     Context() noexcept = default;
+};
+
+
+/// What compact_history() has to remember between calls. If it is lost, the
+/// compaction starts over, which takes time but does no harm.
+class ServerHistory::CompactionState {
+public:
+    bool in_progress() const noexcept
+    {
+        return m_limit != 0;
+    }
+
+private:
+    // The history is being compacted up to this version. Zero if it is not
+    // being compacted.
+    version_type m_limit = 0;
+    // The changesets producing versions after this one, up to `m_limit`, are
+    // done.
+    version_type m_position = 0;
+    std::uint_fast64_t m_size_before = 0;
+    ChangesetCompactor m_compactor;
+
+    friend class ServerHistory;
 };
 
 
@@ -810,6 +915,7 @@ inline ServerHistory::Accessors::Accessors(Allocator& alloc) noexcept
     , cf_client_types{alloc}
     , cf_last_seen_timestamps{alloc}
     , cf_locked_server_versions{alloc}
+    , cf_read_versions{alloc}
     , sh_version_salts{alloc}
     , sh_origin_files{alloc}
     , sh_client_versions{alloc}
@@ -832,6 +938,7 @@ inline ServerHistory::Accessors::Accessors(Allocator& alloc) noexcept
     cf_client_types.set_parent(&client_files, s_cf_client_types_iip);
     cf_last_seen_timestamps.set_parent(&client_files, s_cf_last_seen_timestamps_iip);
     cf_locked_server_versions.set_parent(&client_files, s_cf_locked_server_versions_iip);
+    cf_read_versions.set_parent(&client_files, s_cf_read_versions_iip);
 
     sh_version_salts.set_parent(&sync_history, s_sh_version_salts_iip);
     sh_origin_files.set_parent(&sync_history, s_sh_origin_files_iip);

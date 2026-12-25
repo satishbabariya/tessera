@@ -432,10 +432,12 @@ public:
 
         bool disable_upload_compaction = false;
 
+        // Unlike a real server, compact the history as soon as there is anything
+        // to compact, so that every test shows that no client can tell.
         bool disable_history_compaction = false;
-        std::chrono::seconds history_ttl = std::chrono::seconds::max();
-        std::chrono::seconds history_compaction_interval = std::chrono::seconds{3600};
-        const Clock* history_compaction_clock = nullptr;
+        size_t history_compaction_threshold = 0;
+        std::chrono::seconds history_retention{0}; // Clients never expire
+        const Clock* history_clock = nullptr;
 
         size_t max_download_size = 0x1000000; // 16 MB as in Server::Config
 
@@ -458,6 +460,8 @@ public:
         std::optional<std::array<char, 64>> server_encryption_key;
 
         int server_max_protocol_version = 0;
+
+        bool server_enable_download_bootstrap_cache = false;
 
         std::set<file_ident_type> server_disable_download_for;
 
@@ -515,6 +519,10 @@ public:
             if (!config.server_public_key_path.empty())
                 public_key = PKey::load_public(config.server_public_key_path);
             Server::Config config_2;
+            config_2.history_compaction = !config.disable_history_compaction;
+            config_2.history_compaction_threshold = config.history_compaction_threshold;
+            config_2.history_retention = config.history_retention;
+            config_2.history_clock = config.history_clock;
             config_2.max_open_files = config.server_max_open_files;
             config_2.logger = m_server_loggers[i];
             config_2.token_expiration_clock = &m_fake_token_expiration_clock;
@@ -527,6 +535,7 @@ public:
             config_2.tcp_no_delay = true;
             config_2.authorization_header_name = config.authorization_header_name;
             config_2.encryption_key = config.server_encryption_key;
+            config_2.enable_download_bootstrap_cache = config.server_enable_download_bootstrap_cache;
             config_2.max_protocol_version = config.server_max_protocol_version;
             config_2.disable_download_for = std::move(config.server_disable_download_for);
             config_2.session_bootstrap_callback = std::move(config.server_session_bootstrap_callback);

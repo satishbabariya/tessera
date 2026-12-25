@@ -85,6 +85,9 @@ Abstract history schema
     int client_type
     int last_seen (UNIX timestamp)
     int locked_server_version
+    // For a client that is not allowed to upload, the version up to which it had
+    // downloaded the history when it was last seen. Otherwise zero.
+    int read_version
 
   // Server version on which the first entry in `sync_history` is based. This
   // will be zero unless the history has been trimmed (note, history trimming is
@@ -96,6 +99,10 @@ Abstract history schema
   // Server version until which the history has been compacted. This can never
   // decrease.
   int compacted_until_version
+
+  // When the last compaction finished. Zero if the one that set
+  // `compacted_until_version` did not finish.
+  int last_compaction_timestamp
 
   // Salt attached to `history_base_version`. This is required to be zero if
   // `history_base_version` is zero.
@@ -180,6 +187,8 @@ History representation
         file_indet -> unix_timestamp
       7 -> int_bptree_ref cf_locked_server_versions:
         file_ident -> locked_server_version
+      8 -> int_bptree_ref cf_read_versions:
+        file_ident -> read_version
     1 -> tagged_int history_base_version
     2 -> tagged_int base_version_salt
     3 -> mixed_array_ref sync_history:
@@ -414,6 +423,13 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
                             goto error;
                     }
                     RemoteChangeset changeset{ic};
+                    // Merging with history that was rewritten after the client
+                    // read it would leave the two different.
+                    if (TESSERA_UNLIKELY(is_rewritten_for_client(client_file_index,
+                                                                 ic.upload_cursor.last_integrated_server_version))) {
+                        current_error_potential = ExtendedIntegrationError::client_file_expired;
+                        goto error;
+                    }
                     changesets.push_back(changeset);             // Throws
                     result.integrated_changesets.push_back(&ic); // Throws
                 }
@@ -676,7 +692,7 @@ void ServerHistory::add_client_file(salt_type file_ident_salt, file_ident_type p
     std::int_fast64_t last_seen_timestamp = 0;
     std::int_fast64_t locked_server_version = 0;
     if (is_direct_client(client_type)) {
-        last_seen_timestamp = 1;
+        last_seen_timestamp = m_context.server_history_get_time();
     }
     m_acc->cf_ident_salts.insert(tessera::npos, std::int_fast64_t(file_ident_salt));  // Throws
     m_acc->cf_client_versions.insert(tessera::npos, client_version);                  // Throws
@@ -686,6 +702,7 @@ void ServerHistory::add_client_file(salt_type file_ident_salt, file_ident_type p
     m_acc->cf_client_types.insert(tessera::npos, std::int_fast64_t(client_type));     // Throws
     m_acc->cf_last_seen_timestamps.insert(tessera::npos, last_seen_timestamp);        // Throws
     m_acc->cf_locked_server_versions.insert(tessera::npos, locked_server_version);    // Throws
+    m_acc->cf_read_versions.insert(tessera::npos, 0);                                 // Throws
     std::size_t max_size = std::numeric_limits<std::size_t>::max();
     if (m_num_client_files == max_size)
         throw util::overflow_error{"Client file index"};
@@ -753,9 +770,11 @@ auto ServerHistory::do_bootstrap_client_session(SaltedFileIdent client_file_iden
     // never done on server-side files.
     //
     // NOTE: For an overview of the in-place history compaction mechanism, see
-    // `/doc/history_compaction.md` in the `realm-sync` Git repository.
+    // ServerHistory::compact_history().
     std::int_fast64_t last_seen_timestamp = m_acc->cf_last_seen_timestamps.get(client_file_index);
     bool expired_due_to_compaction = (last_seen_timestamp == 0);
+    if (is_rewritten_for_client(client_file_index, download_progress.server_version))
+        expired_due_to_compaction = true;
     if (TESSERA_UNLIKELY(expired_due_to_compaction)) {
         logger.debug("Client expired because history has been compacted");
         return BootstrapError::client_file_expired;
@@ -1241,7 +1260,13 @@ bool ServerHistory::integrate_remote_changesets(file_ident_type remote_file_iden
     }
 
     if (from_downstream && dirty) {
-        m_acc->cf_last_seen_timestamps.set(remote_file_index, 1);
+        m_acc->cf_last_seen_timestamps.set(remote_file_index, m_context.server_history_get_time()); // Throws
+        // From here on, the versions that it confirms are what counts, unless
+        // it is still behind the compacted part of the history.
+        auto confirmed_version = version_type(m_acc->cf_rh_base_versions.get(remote_file_index));
+        if (m_acc->cf_read_versions.get(remote_file_index) != 0 &&
+            !is_rewritten_for_client(remote_file_index, confirmed_version))
+            m_acc->cf_read_versions.set(remote_file_index, 0); // Throws
     }
 
     return dirty;
@@ -1316,12 +1341,54 @@ void ServerHistory::upgrade_history_schema(int stored_schema_version)
     TESSERA_ASSERT(stored_schema_version >= 1);
     int orig_schema_version = stored_schema_version;
     int schema_version = orig_schema_version;
+    if (schema_version < 21) {
+        migrate_to_schema_version_21(); // Throws
+        schema_version = 21;
+    }
     // NOTE: Future migration steps go here.
 
     TESSERA_ASSERT(schema_version == get_server_history_schema_version());
 
     // Record migration event
     record_current_schema_version(); // Throws
+
+    // The steps above went around the accessors
+    discard_accessors();
+    update_from_parent(m_db->get_version_of_latest_snapshot()); // Throws
+}
+
+
+void ServerHistory::migrate_to_schema_version_21()
+{
+    using gf = _impl::GroupFriend;
+    Allocator& alloc = gf::get_alloc(*m_group);
+    ref_type ref = gf::get_history_ref(*m_group);
+    TESSERA_ASSERT(ref != 0);
+    Array root{alloc};
+    gf::set_history_parent(*m_group, root);
+    root.init_from_ref(ref);
+    Array client_files{alloc};
+    client_files.set_parent(&root, s_client_files_iip);
+    client_files.init_from_parent();
+    TESSERA_ASSERT_RELEASE(client_files.size() == 8);
+
+    BPlusTree<int64_t> last_seen_timestamps{alloc};
+    last_seen_timestamps.set_parent(&client_files, s_cf_last_seen_timestamps_iip);
+    last_seen_timestamps.init_from_parent();
+    std::size_t num_client_files = last_seen_timestamps.size();
+
+    client_files.add(0); // Throws
+    BPlusTree<int64_t> read_versions{alloc};
+    read_versions.set_parent(&client_files, s_cf_read_versions_iip);
+    read_versions.create(); // Throws
+
+    // When a client was last seen is not known, so its time starts now
+    std::int_fast64_t now = m_context.server_history_get_time();
+    for (std::size_t i = 0; i < num_client_files; ++i) {
+        if (last_seen_timestamps.get(i) != 0)
+            last_seen_timestamps.set(i, now); // Throws
+        read_versions.add(0);                 // Throws
+    }
 }
 
 
@@ -1439,6 +1506,7 @@ void ServerHistory::verify() const
     m_acc->cf_client_types.verify();
     m_acc->cf_last_seen_timestamps.verify();
     m_acc->cf_locked_server_versions.verify();
+    m_acc->cf_read_versions.verify();
     m_acc->sh_version_salts.verify();
     m_acc->sh_origin_files.verify();
     m_acc->sh_client_versions.verify();
@@ -1459,6 +1527,7 @@ void ServerHistory::verify() const
     TESSERA_ASSERT(m_acc->cf_client_types.size() == m_num_client_files);
     TESSERA_ASSERT(m_acc->cf_last_seen_timestamps.size() == m_num_client_files);
     TESSERA_ASSERT(m_acc->cf_locked_server_versions.size() == m_num_client_files);
+    TESSERA_ASSERT(m_acc->cf_read_versions.size() == m_num_client_files);
 
     TESSERA_ASSERT(m_acc->sh_version_salts.size() == m_history_size);
     TESSERA_ASSERT(m_acc->sh_origin_files.size() == m_history_size);
@@ -1475,6 +1544,12 @@ void ServerHistory::verify() const
 
     // Check history entries
     std::int_fast64_t accum_byte_size = 0;
+    // The sizes are corrected at the end of a compaction, so until then they
+    // are those from before it.
+    bool compaction_unfinished =
+        (get_compacted_until_version() != 0 &&
+         m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0);
+    TESSERA_ASSERT(get_compacted_until_version() <= get_server_version());
     struct ClientFile {
         version_type last_integrated_client_version;
     };
@@ -1533,7 +1608,10 @@ void ServerHistory::verify() const
 
         std::size_t changeset_size = ChunkedBinaryData(m_acc->sh_changesets, i).size();
         accum_byte_size += changeset_size;
-        TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.get(i) == accum_byte_size);
+        if (compaction_unfinished)
+            TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.get(i) >= accum_byte_size);
+        else
+            TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.get(i) == accum_byte_size);
     }
 
     // Check client file entries
@@ -1719,6 +1797,7 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type realm
     TESSERA_ASSERT(m_acc->cf_client_types.size() == m_num_client_files);
     TESSERA_ASSERT(m_acc->cf_last_seen_timestamps.size() == m_num_client_files);
     TESSERA_ASSERT(m_acc->cf_locked_server_versions.size() == m_num_client_files);
+    TESSERA_ASSERT(!m_acc->cf_read_versions.is_attached() || m_acc->cf_read_versions.size() == m_num_client_files);
 
     m_history_base_version = version_type(m_acc->root.get_as_ref_or_tagged(s_history_base_version_iip).get_as_int());
     m_history_size = m_acc->sh_changesets.size();
@@ -1761,6 +1840,9 @@ void ServerHistory::Accessors::init_from_ref(ref_type ref)
     cf_client_types.init_from_parent();           // Throws
     cf_last_seen_timestamps.init_from_parent();   // Throws
     cf_locked_server_versions.init_from_parent(); // Throws
+    // The column is missing until the file has been migrated to schema version 21
+    if (client_files.size() > s_cf_read_versions_iip)
+        cf_read_versions.init_from_parent();      // Throws
     sh_version_salts.init_from_parent();          // Throws
     sh_origin_files.init_from_parent();           // Throws
     sh_client_versions.init_from_parent();        // Throws
@@ -1808,6 +1890,7 @@ void ServerHistory::create_empty_history()
         m_acc->cf_client_types.insert(tessera::npos, 0);           // Throws
         m_acc->cf_last_seen_timestamps.insert(tessera::npos, 0);   // Throws
         m_acc->cf_locked_server_versions.insert(tessera::npos, 0); // Throws
+        m_acc->cf_read_versions.insert(tessera::npos, 0);          // Throws
         ++m_num_client_files;
     }
 }
@@ -1849,6 +1932,7 @@ void ServerHistory::Accessors::create()
     cf_client_types.create();           // Throws
     cf_last_seen_timestamps.create();   // Throws
     cf_locked_server_versions.create(); // Throws
+    cf_read_versions.create();          // Throws
 
     sh_version_salts.create();    // Throws
     sh_origin_files.create();     // Throws
@@ -1961,6 +2045,282 @@ void ServerHistory::trim_cont_transact_history()
         m_ct_base_version += num_entries_to_erase;
         m_ct_history_size -= num_entries_to_erase;
     }
+}
+
+
+std::int_fast64_t ServerHistory::Context::server_history_get_time() noexcept
+{
+    return std::int_fast64_t(std::time(nullptr));
+}
+
+
+auto ServerHistory::get_compacted_until_version() const noexcept -> version_type
+{
+    return version_type(m_acc->root.get_as_ref_or_tagged(s_compacted_until_version_iip).get_as_int());
+}
+
+
+// The client never needs history up to this version again.
+auto ServerHistory::get_history_confirmed_by_client(std::size_t client_file_index) const noexcept -> version_type
+{
+    auto confirmed_version = version_type(m_acc->cf_rh_base_versions.get(client_file_index));
+    // Zero means that the client does not use this
+    auto locked_server_version = version_type(m_acc->cf_locked_server_versions.get(client_file_index));
+    if (locked_server_version != 0)
+        confirmed_version = std::min(confirmed_version, locked_server_version);
+    // A client that is not allowed to upload never confirms anything
+    auto read_version = version_type(m_acc->cf_read_versions.get(client_file_index));
+    return std::max(confirmed_version, read_version);
+}
+
+
+bool ServerHistory::is_client_active(std::size_t client_file_index, const CompactionParams& params,
+                                     std::int_fast64_t now) const noexcept
+{
+    if (!params.retention_seconds)
+        return true;
+    std::int_fast64_t last_seen_timestamp = m_acc->cf_last_seen_timestamps.get(client_file_index);
+    return now - last_seen_timestamp < *params.retention_seconds;
+}
+
+
+// Whether the client is at a version that was compacted because of its
+// `read_version`, and so may have been compacted after the client read it. It
+// happens if the client was given permission to upload changes it had made
+// before, or if its file was replaced by an older copy.
+//
+// Any other client that is not expired either has confirmed every compacted
+// version, or was registered after the compaction, which cannot go further until
+// that client has confirmed the versions.
+bool ServerHistory::is_rewritten_for_client(std::size_t client_file_index, version_type version) const noexcept
+{
+    auto read_version = version_type(m_acc->cf_read_versions.get(client_file_index));
+    return version < std::min(read_version, get_compacted_until_version());
+}
+
+
+auto ServerHistory::find_compaction_limit(const CompactionParams& params,
+                                          std::int_fast64_t now) const noexcept -> version_type
+{
+    version_type limit = get_server_version();
+    for (std::size_t i = 0; i < m_num_client_files; ++i) {
+        if (m_acc->cf_last_seen_timestamps.get(i) == 0)
+            continue; // Expired, or not a direct client
+        version_type confirmed_version = get_history_confirmed_by_client(i);
+        if (confirmed_version < limit && is_client_active(i, params, now))
+            limit = confirmed_version;
+    }
+    return limit;
+}
+
+
+bool ServerHistory::record_client_accesses(const std::vector<ClientAccess>& accesses,
+                                           std::int_fast64_t granularity_seconds, VersionInfo& version_info)
+{
+    TransactionRef tr = m_db->start_write(); // Throws
+    version_type realm_version = tr->get_version();
+    ensure_updated(realm_version); // Throws
+    prepare_for_write();           // Throws
+
+    bool dirty = false;
+    std::int_fast64_t now = m_context.server_history_get_time();
+    for (const ClientAccess& access : accesses) {
+        std::size_t i = std::size_t(access.client_file_ident);
+        TESSERA_ASSERT(i < m_num_client_files);
+        std::int_fast64_t last_seen_timestamp = m_acc->cf_last_seen_timestamps.get(i);
+        bool expired = (last_seen_timestamp == 0);
+        if (expired)
+            continue;
+        if (now - last_seen_timestamp > granularity_seconds) {
+            m_acc->cf_last_seen_timestamps.set(i, now); // Throws
+            dirty = true;
+        }
+        if (access.read_version > get_history_confirmed_by_client(i)) {
+            m_acc->cf_read_versions.set(i, std::int_fast64_t(access.read_version)); // Throws
+            dirty = true;
+        }
+    }
+    if (!dirty)
+        return false;
+
+    version_info.realm_version = tr->commit(); // Throws
+    version_info.sync_version = get_salted_server_version();
+    return true;
+}
+
+
+auto ServerHistory::compact_history(CompactionState& state, const CompactionParams& params, VersionInfo& version_info,
+                                    util::Logger& logger) -> CompactionResult
+{
+    TransactionRef tr = m_db->start_write(); // Throws
+    version_type realm_version = tr->get_version();
+    ensure_updated(realm_version); // Throws
+    prepare_for_write();           // Throws
+
+    // Not supported in a star topology server cluster
+    if (m_acc->upstream_status.is_attached())
+        return CompactionResult::nothing_to_do;
+
+    bool proceed = (state.in_progress() ? continue_compaction(state, params, logger)
+                                        : begin_compaction(state, params, logger)); // Throws
+    if (!proceed)
+        return CompactionResult::nothing_to_do;
+
+    version_info.realm_version = tr->commit(); // Throws
+    version_info.sync_version = get_salted_server_version();
+    return (state.in_progress() ? CompactionResult::in_progress : CompactionResult::complete);
+}
+
+
+// The clients that are left behind have to be marked before the history they need
+// is changed.
+void ServerHistory::expire_clients_behind(version_type limit, const CompactionParams& params, std::int_fast64_t now,
+                                          util::Logger& logger)
+{
+    Allocator& alloc = m_acc->root.get_alloc();
+    for (std::size_t i = 0; i < m_num_client_files; ++i) {
+        if (m_acc->cf_last_seen_timestamps.get(i) == 0 || get_history_confirmed_by_client(i) >= limit)
+            continue;
+        TESSERA_ASSERT_RELEASE(!is_client_active(i, params, now));
+        logger.info("Client file %1 expired: It needs history after version %2, and was last seen at %3", i,
+                    get_history_confirmed_by_client(i), m_acc->cf_last_seen_timestamps.get(i)); // Throws
+        m_acc->cf_last_seen_timestamps.set(i, 0);                                               // Throws
+        if (ref_type ref = to_ref(m_acc->cf_recip_hist_refs.get(i))) {
+            m_acc->cf_recip_hist_refs.set(i, 0); // Throws
+            Array::destroy_deep(ref, alloc);
+        }
+    }
+}
+
+
+bool ServerHistory::begin_compaction(CompactionState& state, const CompactionParams& params, util::Logger& logger)
+{
+    TESSERA_ASSERT(m_history_base_version == 0);
+    version_type compacted_until_version = get_compacted_until_version();
+    version_type current_version = get_server_version();
+
+    // An empty changeset takes up space too
+    const std::uint_fast64_t entry_overhead = 40;
+    auto get_size = [&](version_type begin, version_type end) -> std::uint_fast64_t {
+        auto cumul_byte_size = [&](version_type version) {
+            return version == 0 ? 0 : m_acc->sh_cumul_byte_sizes.get(std::size_t(version - 1));
+        };
+        return std::uint_fast64_t(cumul_byte_size(end) - cumul_byte_size(begin)) + entry_overhead * (end - begin);
+    };
+
+    bool unfinished = (compacted_until_version != 0 &&
+                       m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0);
+
+    // Each compaction reads the whole history, so the time it takes is in
+    // proportion to the writes only if there is less and less often one as the
+    // history gets longer.
+    std::uint_fast64_t min_size = 0;
+    if (!unfinished) {
+        min_size = std::max<std::uint_fast64_t>(params.min_size, get_size(0, compacted_until_version) / 2);
+        // Avoid looking at every client when there cannot be enough
+        if (current_version == compacted_until_version ||
+            get_size(compacted_until_version, current_version) < min_size)
+            return false;
+    }
+
+    // The time may pass the end of a client's retention period at any moment, so
+    // look at it only once.
+    std::int_fast64_t now = m_context.server_history_get_time();
+    version_type limit = find_compaction_limit(params, now);
+    if (limit < compacted_until_version)
+        return false;
+    if (!unfinished && (limit == compacted_until_version || get_size(compacted_until_version, limit) < min_size))
+        return false;
+
+    expire_clients_behind(limit, params, now, logger); // Throws
+
+    m_acc->root.set(s_compacted_until_version_iip, RefOrTagged::make_tagged(limit)); // Throws
+    m_acc->root.set(s_last_compaction_timestamp_iip, RefOrTagged::make_tagged(0));   // Throws
+
+    state.m_limit = limit;
+    state.m_position = limit;
+    state.m_size_before = get_size(0, limit) - entry_overhead * limit;
+    state.m_compactor = {};
+    logger.debug("Compacting history up to version %1 of %2", limit, current_version); // Throws
+    return true;
+}
+
+
+bool ServerHistory::continue_compaction(CompactionState& state, const CompactionParams& params, util::Logger& logger)
+{
+    TESSERA_ASSERT_RELEASE(state.m_limit == get_compacted_until_version());
+
+    // A client that was registered after the last step has to have the same
+    // history as the server until it has confirmed it.
+    std::int_fast64_t now = m_context.server_history_get_time();
+    if (find_compaction_limit(params, now) < state.m_limit)
+        return false;
+    expire_clients_behind(state.m_limit, params, now, logger); // Throws
+
+    std::size_t size = 0;
+    version_type begin_position = state.m_position;
+    while (state.m_position > 0 && size < params.max_step_size && begin_position - state.m_position < 10'000) {
+        version_type version = state.m_position--;
+        ChunkedBinaryData data = get_changeset(version);
+        if (data.size() == 0)
+            continue;
+        size += data.size();
+        Changeset changeset;
+        try {
+            ChunkedBinaryInputStream in{data};
+            parse_changeset(in, changeset); // Throws
+        }
+        catch (const BadChangesetError& e) {
+            // It is up to the clients to complain about it. What it does to
+            // the earlier ones is unknown.
+            logger.error("Could not read the changeset of version %1: %2", version, e.what()); // Throws
+            state.m_compactor.forget();
+            continue;
+        }
+        if (state.m_compactor.compact(changeset, version)) // Throws
+            set_changeset(version, changeset);             // Throws
+    }
+
+    for (const auto& [version, adjustments] : state.m_compactor.take_adjustments()) {
+        Changeset changeset;
+        ChunkedBinaryInputStream in{get_changeset(version)};
+        parse_changeset(in, changeset);                                // Throws
+        ChangesetCompactor::apply_adjustments(changeset, adjustments); // Throws
+        set_changeset(version, changeset);                             // Throws
+    }
+
+    if (state.m_position > 0)
+        return true;
+
+    // Done
+    std::int_fast64_t cumul_byte_size = 0;
+    std::uint_fast64_t compacted_size = 0;
+    for (std::size_t i = 0; i < m_history_size; ++i) {
+        cumul_byte_size += ChunkedBinaryData(m_acc->sh_changesets, i).size();
+        if (m_acc->sh_cumul_byte_sizes.get(i) != cumul_byte_size)
+            m_acc->sh_cumul_byte_sizes.set(i, cumul_byte_size); // Throws
+        if (i + 1 == state.m_limit)
+            compacted_size = std::uint_fast64_t(cumul_byte_size);
+    }
+    m_acc->root.set(s_last_compaction_timestamp_iip,
+                    RefOrTagged::make_tagged(m_context.server_history_get_time())); // Throws
+    logger.info("Compacted history up to version %1 from %2 to %3 bytes", state.m_limit, state.m_size_before,
+                compacted_size); // Throws
+    state = {};
+    return true;
+}
+
+
+void ServerHistory::set_changeset(version_type server_version, const Changeset& changeset)
+{
+    ChangesetEncoder encoder;
+    if (!changeset.empty() && changeset.size() != 0)
+        encoder.encode_single_without_unreferenced_strings(changeset); // Throws
+    // BinaryColumn::set() takes a null pointer to mean null
+    BinaryData data{"", 0};
+    if (encoder.buffer().size() != 0)
+        data = BinaryData{encoder.buffer().data(), encoder.buffer().size()};
+    m_acc->sh_changesets.set(std::size_t(server_version - m_history_base_version - 1), data); // Throws
 }
 
 

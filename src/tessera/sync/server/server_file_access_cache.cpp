@@ -52,8 +52,39 @@ void ServerFileAccessCache::Slot::open()
     m_cache.m_logger.detail("Opening database file: %1", realm_path); // Throws
 
     m_file.reset(new File{*this}); // Throws
+    shrink();                      // Throws
 
     m_cache.insert(*this);
     m_cache.m_first_open_file = this;
     ++m_cache.m_num_open_files;
+}
+
+
+// Space that is freed inside a file is used again, but not given back to the file
+// system. This can be done only while nothing else has the file open, which for a
+// file on a running server is when it is opened for the first time, or again
+// after having been closed because too many others were open.
+void ServerFileAccessCache::Slot::shrink()
+{
+    std::size_t file_size = std::size_t(util::File::get_size_static(realm_path)); // Throws
+    if (file_size < 0x100000)
+        return;
+    std::size_t used_size = m_file->shared_group->start_read()->get_used_space(); // Throws
+    if (used_size >= file_size / 2)
+        return;
+
+    try {
+        if (!m_file->shared_group->compact()) // Throws
+            return;                           // Also open somewhere else
+    }
+    catch (const std::exception& e) {
+        // Such as when the disk does not have room for the copy. The original is
+        // still there, but may not be open any more.
+        m_cache.m_logger.warn("Could not shrink database file: %1: %2", realm_path, e.what()); // Throws
+        m_file.reset();
+        m_file.reset(new File{*this}); // Throws
+        return;
+    }
+    m_cache.m_logger.info("Shrunk database file from %1 to %2 bytes: %3", file_size,
+                          util::File::get_size_static(realm_path), realm_path); // Throws
 }

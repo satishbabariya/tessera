@@ -1,6 +1,7 @@
 #ifndef TESSERA_SYNC_SERVER_HPP
 #define TESSERA_SYNC_SERVER_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -208,6 +209,36 @@ public:
         /// FIXME: Part of a very poor man's substitute for a proper
         /// backpressure scheme.
         std::size_t max_upload_backlog = 0;
+
+        /// Remove changes from the stored history when later changes have
+        /// replaced them and every client has confirmed that it has them. The
+        /// space is used again for new changes.
+        ///
+        /// Nothing that a client can see is changed, and no client is affected
+        /// by it unless \ref history_retention is set. But it cannot be undone.
+        bool history_compaction = true;
+
+        /// How long a client can be out of contact with the server, and still
+        /// have the history that it needs kept for it. A client that is gone for
+        /// longer has to reset: The server answers with
+        /// `ProtocolError::client_file_expired`, and the client does what its
+        /// `client_resync_mode` says about changes that it has not uploaded.
+        ///
+        /// If zero, history is kept until every client that ever connected has
+        /// confirmed it, so that a client that never comes back stops the
+        /// compaction of everything after it. A client that is connected never
+        /// expires. Without \ref history_compaction, this has no effect.
+        std::chrono::seconds history_retention{0};
+
+        /// How many bytes of new history there must be in a file before it is
+        /// compacted. There must also be half as much as was left by the last
+        /// compaction.
+        std::size_t history_compaction_threshold = 0x40000; // 256 KiB
+
+        /// An optional custom clock to be used to tell for how long a client has
+        /// been out of contact. If no clock is specified, the server will use the
+        /// system clock.
+        const Clock* history_clock = nullptr;
 
         /// Disable sync to disk (fsync(), msync()) for all realm files managed
         /// by this server.

@@ -128,8 +128,8 @@ it:
 #include <tessera/sync/server/crypto_server.hpp>  // PKey, for the constructor
 ```
 
-Three rather than the ten the directory holds. The other seven are the history
-format, the file-access cache, the on-disk directory layout and the
+Three rather than the eleven the directory holds. The other eight are the history
+format and its compaction, the file-access cache, the on-disk directory layout and the
 access-control internals -- nothing a caller names, and the things most likely
 to change. Publishing a header is a promise about it.
 
@@ -242,6 +242,46 @@ See [docs/findings/0b-server-has-no-auth.md](docs/findings/0b-server-has-no-auth
 for what was missing and
 [docs/findings/0b-keyless-still-demanded-a-token.md](docs/findings/0b-keyless-still-demanded-a-token.md)
 for why the keyless case is a branch of its own.
+
+### How large the server's files get
+
+A server keeps the changes made to a database, because a client that has been
+away needs the ones it missed. When every client has confirmed that it has a
+change, and a later change has replaced it, the server removes it and uses the
+space again. So the size of a file follows how much data there is, and not how
+often it was changed. It costs no client anything, and `--no-history-compaction`
+turns it off.
+
+A client that never comes back, such as a lost phone, never confirms anything.
+Nothing after its last visit can be removed, and the file grows from then on. To
+prevent that, say how long a client can be away:
+
+```console
+$ tessera-sync-server --root /srv/tessera --public-key public.pem \
+      --history-retention 90
+```
+
+A client that has been away for more than 90 days may then have to reset. It gets
+the database anew, and does what its `client_resync_mode` says with the changes
+it had not uploaded: `Recover` keeps them. There is no limit unless you set one,
+because the choice can cost a client its changes. 90 days is a good start for
+applications that people use every month. Clients need version 0.8.0 or later; an
+older one stops with an error instead of resetting. A client that stays connected
+never expires.
+
+Space inside a file is used again but not given back while the file is open. When
+a server opens a file of which more than half is free, it makes the file smaller,
+so a restart is what shrinks a file that has become much too large. That needs
+room on the disk for a copy of the data.
+
+Removed changes cannot be brought back, and **a server older than 0.9.0 cannot
+open a file that 0.9.0 has opened**. Make a backup of the directory before you
+upgrade if you may want to go back.
+
+A program that embeds the server sets `history_retention` and
+`history_compaction` in `Server::Config`. See
+[docs/findings/4-what-the-server-can-forget.md](docs/findings/4-what-the-server-can-forget.md)
+for how it works.
 
 ### Connecting a client
 
