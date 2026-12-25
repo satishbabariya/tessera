@@ -320,7 +320,8 @@ void encode_string(util::AppendBuffer<char>& buffer, uint32_t index, std::string
 
 #define CHECK_BADCHANGESET(buffer, msg)                                                                              \
     do {                                                                                                             \
-        util::SimpleInputStream stream{buffer};                                                                      \
+        const auto& input = buffer; /* May be a temporary */                                                         \
+        util::SimpleInputStream stream{input};                                                                       \
         Changeset parsed;                                                                                            \
         CHECK_THROW_EX(parse_changeset(stream, parsed), sync::BadChangesetError,                                     \
                        StringData(e.what()).contains(msg));                                                          \
@@ -439,6 +440,95 @@ TEST(ChangesetParser_BadInternString_InvalidUse)
     encode_instruction(buffer, char(sync::Instruction::Type::CreateObject));
     encode_int(buffer, 0); // Index
     CHECK_BADCHANGESET(buffer, "Invalid interned string");
+}
+
+namespace {
+
+// An Update of field f of object 0 of table T, up to where the value starts.
+util::AppendBuffer<char> encode_update_header()
+{
+    util::AppendBuffer<char> buffer;
+    encode_string(buffer, 0, "T");
+    encode_string(buffer, 1, "f");
+    encode_instruction(buffer, char(sync::Instruction::Type::Update));
+    encode_int(buffer, 0);                                              // Table
+    encode_int(buffer, int64_t(sync::Instruction::Payload::Type::Int)); // Primary key
+    encode_int(buffer, 0);
+    encode_int(buffer, 1); // Field
+    encode_int(buffer, 0); // Path length
+    return buffer;
+}
+
+} // unnamed namespace
+
+TEST(ChangesetParser_BadTimestamp)
+{
+    auto encode = [](int64_t seconds, int64_t nanoseconds) {
+        auto buffer = encode_update_header();
+        encode_int(buffer, int64_t(sync::Instruction::Payload::Type::Timestamp));
+        encode_int(buffer, seconds);
+        encode_int(buffer, nanoseconds);
+        encode_int(buffer, 0); // Is default
+        return buffer;
+    };
+    for (auto [seconds, nanoseconds] : {std::pair{1, 999'999'999}, {-1, -999'999'999}, {0, 5}, {0, -5}}) {
+        auto buffer = encode(seconds, nanoseconds);
+        util::SimpleInputStream stream{buffer};
+        Changeset parsed;
+        CHECK_NOTHROW(parse_changeset(stream, parsed));
+    }
+    CHECK_BADCHANGESET(encode(1, 1'000'000'000), "timestamp out of range");
+    CHECK_BADCHANGESET(encode(-1, -1'000'000'000), "timestamp out of range");
+    CHECK_BADCHANGESET(encode(0, std::numeric_limits<int64_t>::min()), "timestamp out of range");
+    CHECK_BADCHANGESET(encode(1, -1), "opposite signs");
+    CHECK_BADCHANGESET(encode(-1, 1), "opposite signs");
+}
+
+// The length must not be believed before the bytes are there: this one is more
+// than can be allocated.
+TEST(ChangesetParser_BinaryLengthTooLong)
+{
+    auto buffer = encode_update_header();
+    encode_int(buffer, int64_t(sync::Instruction::Payload::Type::Binary));
+    encode_int(buffer, std::numeric_limits<int64_t>::max());
+    buffer.append("abc", 3);
+    CHECK_BADCHANGESET(buffer, "truncated input");
+}
+
+TEST(ChangesetParser_BadPathIndex)
+{
+    util::AppendBuffer<char> buffer;
+    encode_string(buffer, 0, "T");
+    encode_string(buffer, 1, "f");
+    encode_instruction(buffer, char(sync::Instruction::Type::ArrayErase));
+    encode_int(buffer, 0);
+    encode_int(buffer, int64_t(sync::Instruction::Payload::Type::Int));
+    encode_int(buffer, 0);
+    encode_int(buffer, 1);
+    encode_int(buffer, 1);                // Path length
+    encode_int(buffer, int64_t(1) << 32); // Would be index 0 if truncated
+    encode_int(buffer, 1);                // Prior size
+    CHECK_BADCHANGESET(buffer, "path index out of range");
+}
+
+TEST(ChangesetParser_BadColumnType)
+{
+    using Type = sync::Instruction::Payload::Type;
+    auto encode = [](Type type, bool nullable) {
+        util::AppendBuffer<char> buffer;
+        encode_string(buffer, 0, "T");
+        encode_string(buffer, 1, "f");
+        encode_instruction(buffer, char(sync::Instruction::Type::AddColumn));
+        encode_int(buffer, 0);
+        encode_int(buffer, 1);
+        encode_int(buffer, int64_t(type));
+        encode_int(buffer, nullable);
+        encode_int(buffer, int64_t(sync::Instruction::CollectionType::Single));
+        return buffer;
+    };
+    for (Type type : {Type::GlobalKey, Type::Erased, Type::Set, Type::List, Type::Dictionary, Type::ObjectValue})
+        CHECK_BADCHANGESET(encode(type, true), "Invalid column type");
+    CHECK_BADCHANGESET(encode(Type::Null, false), "not nullable");
 }
 
 // What the server records after removing an asymmetric table's instructions

@@ -13,6 +13,30 @@
   or proxy could do the same to them. **Every version from 0.1.0 is affected:
   upgrade any server that others can reach.** Inherited from realm-core. See
   `docs/findings/3-a-length-the-peer-chose.md`.
+* **A malformed upload could stop the sync server, or corrupt its memory.** A
+  client allowed to upload to one database could send a changeset that the
+  server's checks missed, such as one setting an element past the end of a list,
+  and take down the server and every database on it. In Release builds, a
+  changeset that treated a list as one of another type was applied to it anyway.
+  Such changesets are now refused, and only the client that sent them is
+  affected. Sync clients apply downloaded changesets with the same code.
+  **Every version from 0.1.0 is affected.** Inherited from realm-core. See
+  `docs/findings/3-a-changeset-the-server-believed.md`.
+* **A client could stop the sync server with the path of a database.** A path
+  that the file system refuses, such as a very long one, ended the server, as did
+  opening a damaged database. So did writing the path of an open database in
+  another way: `/db`, `db` and `"db"` are one file, and the server opened it once
+  for each. It now knows them for the same database, also when it checks which
+  path a token is for, and a database it cannot open is refused with an error to
+  that client alone. **Every version from 0.1.0 is affected.** A token
+  limited to one path did not let its holder do this. Inherited from realm-core.
+  See `docs/findings/3-one-file-by-several-names.md`.
+* **The sync server no longer allocates memory on a peer's word.** A few bytes
+  could claim a multi-gigabyte upload or WebSocket frame, and the server
+  allocated it at once. Without a token, HTTP headers could be sent without end;
+  they may now total 64 KiB.
+* A malicious server could make a sync client read past the end of a compressed
+  message.
 * **The sync server no longer writes access tokens to its log.** A handshake
   that arrived without its `Upgrade` or `Connection` header, as when a proxy
   strips them, was logged whole at `error` level, so the token in its URL

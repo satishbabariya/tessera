@@ -224,7 +224,15 @@ int main(int argc, char** argv)
                      tls ? "TLS" : "no TLS");
 
         std::thread signals(wait_for_signal_then_stop);
-        server.run();
+        try {
+            server.run();
+        }
+        catch (...) {
+            // It still waits for a signal, and destroying a thread that has not
+            // been joined ends the process without saying what went wrong.
+            signals.detach();
+            throw;
+        }
         signals.join();
         logger->info("Stopped");
         return 0;

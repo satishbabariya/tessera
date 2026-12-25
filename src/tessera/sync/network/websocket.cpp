@@ -332,6 +332,9 @@ private:
     char header_buffer[14];
     char* m_masking_key;
     size_t m_payload_size;
+
+    // How much of the payload has been received and unmasked.
+    size_t m_payload_received = 0;
     websocket::Opcode m_opcode = websocket::Opcode::continuation;
     bool m_fin = false;
     bool m_mask = false;
@@ -356,6 +359,12 @@ private:
     // a larger message has been delivered.
     static const size_t s_message_buffer_min_size = 2048;
 
+    // Payloads are read in pieces of at most this size, so that the message
+    // buffer grows with what has arrived and not with what the frame header
+    // claims will. It is a multiple of the length of the masking key, so every
+    // piece starts at the beginning of the key.
+    static constexpr size_t s_max_read_size = 1024 * 1024;
+
     enum class Stage { init, header_beginning, header_end, payload, delivery };
     Stage m_stage = Stage::init;
 
@@ -366,18 +375,25 @@ private:
 
     void set_payload_buffer()
     {
-        read_size = m_payload_size;
+        m_payload_received = 0;
+        set_next_payload_buffer();
+    }
+
+    void set_next_payload_buffer()
+    {
+        read_size = std::min(m_payload_size - m_payload_received, s_max_read_size);
 
         if (m_opcode == websocket::Opcode::close || m_opcode == websocket::Opcode::ping ||
             m_opcode == websocket::Opcode::pong) {
             read_buffer = control_buffer;
         }
         else {
-            size_t required_size = m_message_size + m_payload_size;
+            size_t received = m_message_size + m_payload_received;
+            size_t required_size = received + read_size;
             if (m_message_buffer.size() < required_size)
                 m_message_buffer.resize(required_size);
 
-            read_buffer = m_message_buffer.data() + m_message_size;
+            read_buffer = m_message_buffer.data() + received;
         }
     }
 
@@ -521,7 +537,11 @@ private:
     void stage_payload()
     {
         if (m_mask)
-            mask_payload(m_masking_key, read_buffer, m_payload_size, read_buffer);
+            mask_payload(m_masking_key, read_buffer, read_size, read_buffer);
+
+        m_payload_received += read_size;
+        if (m_payload_received < m_payload_size)
+            return set_next_payload_buffer();
 
         if (m_opcode == websocket::Opcode::close || m_opcode == websocket::Opcode::ping ||
             m_opcode == websocket::Opcode::pong) {

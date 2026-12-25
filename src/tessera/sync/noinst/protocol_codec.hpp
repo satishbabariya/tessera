@@ -151,6 +151,15 @@ private:
     std::string_view m_sv;
 };
 
+// Whether a body of `compressed_size` bytes can decompress to `uncompressed_size`
+// bytes. Both sizes are the sender's claims, and the second decides how much
+// memory is allocated. Deflate cannot do better than 1032:1.
+inline bool is_possible_uncompressed_size(std::size_t uncompressed_size, std::size_t compressed_size) noexcept
+{
+    constexpr std::size_t max_ratio = 1032;
+    return uncompressed_size / max_ratio <= compressed_size;
+}
+
 class ClientProtocol {
 public:
     // clang-format off
@@ -299,9 +308,9 @@ public:
                             }
 
                             sync::CompensatingWriteErrorInfo cwei;
-                            cwei.reason = rejected_update["reason"];
-                            cwei.object_name = rejected_update["table"];
-                            std::string_view pk = rejected_update["pk"].get<std::string_view>();
+                            cwei.reason = rejected_update.at("reason");
+                            cwei.object_name = rejected_update.at("table");
+                            std::string_view pk = rejected_update.at("pk").get<std::string_view>();
                             cwei.primary_key = sync::parse_base64_encoded_primary_key(pk);
                             info.compensating_writes.push_back(std::move(cwei));
                         }
@@ -321,6 +330,10 @@ public:
                     // however, additional optional fields may be added in the future.
                     return report_error("Failed to parse 'json_error' with error_code %1: '%2'", info.raw_error_code,
                                         e.what());
+                }
+                catch (const sync::BadChangesetError& e) {
+                    return report_error("Bad primary key in 'json_error' with error_code %1: '%2'",
+                                        info.raw_error_code, e.what());
                 }
                 connection.receive_error_message(info, session_ident); // Throws
             }
@@ -393,10 +406,14 @@ private:
         std::unique_ptr<char[]> uncompressed_body_buffer;
         // if is_body_compressed == true, we must decompress the received body.
         if (is_body_compressed) {
+            auto compressed_body = msg.read_sized_data<BinaryData>(compressed_body_size);
+            if (!is_possible_uncompressed_size(uncompressed_body_size, compressed_body_size)) {
+                return report_error(ErrorCodes::LimitExceeded, "Impossible uncompressed body size: %1 from %2",
+                                    uncompressed_body_size, compressed_body_size);
+            }
             uncompressed_body_buffer = std::make_unique<char[]>(uncompressed_body_size);
-            std::error_code ec =
-                util::compression::decompress({msg.remaining().data(), compressed_body_size},
-                                              {uncompressed_body_buffer.get(), uncompressed_body_size});
+            std::error_code ec = util::compression::decompress(
+                compressed_body, {uncompressed_body_buffer.get(), uncompressed_body_size});
 
             if (ec) {
                 return report_error(ErrorCodes::RuntimeError, "compression::inflate: %1", ec.message());
@@ -684,8 +701,13 @@ public:
                 std::unique_ptr<char[]> uncompressed_body_buffer;
                 // if is_body_compressed == true, we must decompress the received body.
                 if (is_body_compressed) {
-                    uncompressed_body_buffer = std::make_unique<char[]>(uncompressed_body_size);
                     auto compressed_body = msg.read_sized_data<BinaryData>(compressed_body_size);
+                    if (!is_possible_uncompressed_size(uncompressed_body_size, compressed_body_size)) {
+                        return report_error(ErrorCodes::LimitExceeded,
+                                            "Impossible uncompressed body size: %1 from %2", uncompressed_body_size,
+                                            compressed_body_size);
+                    }
+                    uncompressed_body_buffer = std::make_unique<char[]>(uncompressed_body_size);
 
                     std::error_code ec = util::compression::decompress(
                         compressed_body, {uncompressed_body_buffer.get(), uncompressed_body_size});

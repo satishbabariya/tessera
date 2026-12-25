@@ -42,10 +42,11 @@ jobs:
       # reworks exactly this code, so a clean baseline here is worth more than
       # one for the suite that will not change.
       #
-      # Only under TSan. The sync tests are slow, and address and undefined
-      # behaviour are already covered by CoreTests over the same engine.
-      - name: SyncTests under thread sanitizer
-        if: matrix.san == 'thread'
+      # Under all three. It used to run only under TSan, on the grounds that
+      # CoreTests covers address and undefined behaviour in the same engine.
+      # CoreTests has no network in it: a heap overflow in the sync server's
+      # HTTP parser went unseen. See docs/findings/3-a-length-the-peer-chose.md.
+      - name: SyncTests under ${{ matrix.san }}
         run: |
           export TMPDIR="$(mktemp -d)/"
           "$(tools/verify/test-binary.sh build tessera-sync-tests)"
@@ -217,6 +218,44 @@ jobs:
           sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
       - name: A stranger can clone this and build it
         run: tools/verify/clean-clone-test.sh
+
+  # What the sync server and client read from the network, under ASan and UBSan:
+  # uploaded changesets through the server's own integration code, and the HTTP,
+  # WebSocket and sync protocol parsers. The seeds are written by the targets
+  # themselves, so they follow the formats. A failing input is printed, and can
+  # be replayed by the same target in any build: test/fuzz_sync/README.md.
+  fuzz-sync:
+    name: fuzz ${{ matrix.target }}
+    runs-on: ubuntu-24.04 # clang-18; see the sanitizers job
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_server_upload, fuzz_messages]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { submodules: recursive }
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
+      - name: Configure with libfuzzer, ASan and UBSan
+        env: { CC: clang-18, CXX: clang++-18 }
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTESSERA_LIBFUZZER=ON \
+                -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+      - run: cmake --build build --target ${{ matrix.target }} ${{ matrix.target }}-libfuzzer --parallel
+      - name: Fuzz for ten minutes
+        run: |
+          mkdir corpus artifacts
+          ./build/test/fuzz_sync/${{ matrix.target }} --write-seeds corpus
+          # Every allocation is sized by something the peer sent, so one of more
+          # than 256 MB is a finding too. Exits nonzero on any finding.
+          ./build/test/fuzz_sync/${{ matrix.target }}-libfuzzer corpus \
+              -max_total_time=600 -malloc_limit_mb=256 -rss_limit_mb=4096 \
+              -artifact_prefix=artifacts/ -print_final_stats=1
+      - name: Print the failing input
+        if: failure()
+        run: for f in artifacts/*; do echo "$f"; base64 "$f"; done
 
   # For a storage engine a bug corrupts a file rather than returning a wrong
   # answer, so fuzzing the allocator and cluster tree is worth more than most

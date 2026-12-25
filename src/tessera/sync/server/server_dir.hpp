@@ -19,6 +19,8 @@ namespace _impl {
 
 struct VirtualPathComponents {
     bool is_valid = false;
+    // The virtual path as canonical_virtual_path() gives it.
+    std::string virt_path;
     std::string real_realm_path;
     bool is_partial_view = false;
     std::string reference_path;
@@ -37,6 +39,13 @@ struct VirtualPathComponents {
 VirtualPathComponents parse_virtual_path(const std::string& root_path, const std::string& virt_path);
 
 
+// A virtual path may be written with or without its leading slash, and with
+// quotation marks, which clients put around partition values. All the ways of
+// writing a path name the same Realm file, so anything that compares paths, or
+// looks something up by path, must use the canonical one: a leading slash and
+// no quotation marks. Does not check that the path is valid.
+std::string canonical_virtual_path(const std::string& virt_path);
+
 // If virt_path is valid, the return value is the local Realm path corresponding to the
 // virtual path. If the virtual path is invalid, the return value is util::none.
 bool map_virt_to_real_realm_path(const std::string& root_path, const std::string& virt_path, std::string& real_path);
@@ -47,6 +56,8 @@ bool map_partial_to_reference_virt_path(const std::string& partial_path, std::st
 
 std::string map_partial_to_reference_virt_path(const std::string& partial_path);
 
+// Creates the directories that the file for `virt_path` goes in. `virt_path` must
+// be valid and canonical.
 void make_dirs(const std::string& root_path, const std::string& virt_path);
 
 /// Returns the set of virtual paths corresponding to the Realm files found
