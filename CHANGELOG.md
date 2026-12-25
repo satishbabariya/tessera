@@ -11,6 +11,11 @@
   debug builds stopped at an assertion. Every version before this one is
   affected.
 
+### Internal
+
+* `ChangesetCompactor` removes instructions from a sync history that later ones
+  have made redundant. Nothing uses it yet.
+
 ## 0.8.0 (2026-12-25)
 
 ### What 0.8.0 changes for you

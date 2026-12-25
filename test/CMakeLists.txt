@@ -207,6 +207,7 @@ add_bundled_test(CoreTests)
 if(TESSERA_ENABLE_SYNC)
     set(SYNC_TESTS
         test_array_sync.cpp
+        test_changeset_compactor.cpp
         test_changeset_encoding.cpp
         test_client_reset.cpp
         test_crypto.cpp

@@ -1,0 +1,272 @@
+#ifndef TESSERA_TEST_RANDOM_WRITER_HPP
+#define TESSERA_TEST_RANDOM_WRITER_HPP
+
+#include <string>
+
+#include <tessera/dictionary.hpp>
+#include <tessera/group.hpp>
+#include <tessera/list.hpp>
+#include <tessera/set.hpp>
+#include <tessera/table.hpp>
+
+#include "util/random.hpp"
+
+namespace tessera {
+namespace test_util {
+
+// Makes random changes of every kind, with few objects and property values so
+// that they often hit each other.
+class RandomWriter {
+public:
+    RandomWriter(Random& random)
+        : m_random{random}
+    {
+    }
+
+    void create_schema(Group& group)
+    {
+        TableRef embedded = group.add_table("class_e", Table::Type::Embedded);
+        embedded->add_column(type_Int, "int");
+        embedded->add_column_list(type_Int, "ints");
+        embedded->add_column(*embedded, "child");
+        for (const char* name : {"class_a", "class_b"}) {
+            TableRef table = (name[6] == 'a') ? group.add_table_with_primary_key(name, type_Int, "pk")
+                                              : group.add_table_with_primary_key(name, type_String, "pk");
+            table->add_column(type_Int, "int");
+            table->add_column(type_Int, "int?", true);
+            table->add_column(type_String, "string", true);
+            table->add_column(type_Mixed, "mixed");
+            table->add_column(*embedded, "embedded");
+            table->add_column_list(type_Int, "ints");
+            table->add_column_list(*embedded, "embeddeds");
+            table->add_column_set(type_Int, "set");
+            table->add_column_dictionary(type_Mixed, "dict");
+        }
+        for (const char* name : {"class_a", "class_b"}) {
+            TableRef table = group.get_table(name);
+            table->add_column(*group.get_table("class_a"), "link");
+            table->add_column_list(*group.get_table("class_b"), "links");
+        }
+    }
+
+    void write(Group& group)
+    {
+        int n = draw(6) + 1;
+        for (int i = 0; i < n; ++i)
+            change(group);
+    }
+
+private:
+    Random& m_random;
+
+    int draw(int n)
+    {
+        return m_random.draw_int_mod(n);
+    }
+
+    Obj any_object(Table& table)
+    {
+        int pk = draw(4);
+        if (table.get_name() == "class_a")
+            return table.create_object_with_primary_key(pk);
+        return table.create_object_with_primary_key(util::format("%1", pk));
+    }
+
+    void change(Group& group)
+    {
+        TableRef table = group.get_table(draw(2) ? "class_a" : "class_b");
+        Obj obj = any_object(*table);
+        auto col = [&](const char* name) {
+            return table->get_column_key(name);
+        };
+        switch (draw(18)) {
+            case 0:
+            case 1:
+                obj.remove();
+                break;
+            case 2:
+                obj.set(col("int"), Int(draw(100)), draw(5) == 0);
+                break;
+            case 3:
+            case 4:
+                obj.add_int(col("int"), draw(100) - 50);
+                break;
+            case 5:
+                if (draw(3) == 0)
+                    obj.set_null(col("int?"));
+                else if (draw(2) == 0 || obj.is_null(col("int?")))
+                    obj.set(col("int?"), util::Optional<Int>{draw(100)});
+                else
+                    obj.add_int(col("int?"), draw(100));
+                break;
+            case 6:
+                if (draw(3) == 0)
+                    obj.set_null(col("string"));
+                else
+                    obj.set(col("string"), StringData{util::format("%1", draw(100))});
+                break;
+            case 7:
+            case 8:
+                change_mixed(obj, col("mixed"));
+                break;
+            case 9:
+                if (draw(3) == 0)
+                    obj.set_null(col("embedded"));
+                else
+                    change_embedded(obj, col("embedded"), 0);
+                break;
+            case 10:
+            case 11:
+                change_ints(obj.get_list<Int>(col("ints")));
+                break;
+            case 12: {
+                auto list = obj.get_linklist(col("embeddeds"));
+                std::size_t n = list.size();
+                if (draw(8) == 0)
+                    list.clear();
+                else if (n > 0 && draw(3) == 0)
+                    list.remove(draw(int(n)));
+                else if (n > 0 && draw(2) == 0)
+                    list.get_object(draw(int(n))).set("int", Int(draw(100)));
+                else
+                    list.create_and_insert_linked_object(draw(int(n + 1)));
+                break;
+            }
+            case 13: {
+                auto set = obj.get_set<Int>(col("set"));
+                if (draw(6) == 0)
+                    set.clear();
+                else if (draw(3) == 0)
+                    set.erase(draw(5));
+                else
+                    set.insert(draw(5));
+                break;
+            }
+            case 14: {
+                auto dict = obj.get_dictionary(col("dict"));
+                std::string key = util::format("%1", draw(4));
+                if (draw(6) == 0)
+                    dict.clear();
+                else if (draw(3) == 0)
+                    dict.try_erase(StringData{key});
+                else
+                    dict.insert(StringData{key}, draw(100));
+                break;
+            }
+            case 15:
+                if (draw(4) == 0)
+                    obj.set_null(col("link"));
+                else
+                    obj.set(col("link"), any_object(*group.get_table("class_a")).get_key());
+                break;
+            case 16:
+            case 17: {
+                Obj target = any_object(*group.get_table("class_b"));
+                auto list = obj.get_linklist(col("links"));
+                std::size_t n = list.size();
+                if (draw(8) == 0)
+                    list.clear();
+                else if (n > 0 && draw(3) == 0)
+                    list.remove(draw(int(n)));
+                else if (n > 1 && draw(3) == 0)
+                    list.move(0, n - 1);
+                else if (n > 0 && draw(3) == 0)
+                    list.set(draw(int(n)), target.get_key());
+                else
+                    list.insert(draw(int(n + 1)), target.get_key());
+                break;
+            }
+        }
+    }
+
+    void change_ints(Lst<Int> list)
+    {
+        std::size_t n = list.size();
+        if (draw(8) == 0)
+            list.clear();
+        else if (n > 0 && draw(4) == 0)
+            list.remove(draw(int(n)));
+        else if (n > 1 && draw(4) == 0)
+            list.move(0, n - 1);
+        else if (n > 0 && draw(3) == 0)
+            list.set(draw(int(n)), draw(100));
+        else
+            list.insert(draw(int(n + 1)), draw(100));
+    }
+
+    void change_embedded(Obj obj, ColKey col, int depth)
+    {
+        Obj child =
+            obj.is_null(col) || draw(6) == 0 ? obj.create_and_set_linked_object(col) : obj.get_linked_object(col);
+        ConstTableRef table = child.get_table();
+        switch (draw(4)) {
+            case 0:
+                child.set(table->get_column_key("int"), Int(draw(100)));
+                break;
+            case 1:
+                child.add_int(table->get_column_key("int"), draw(100));
+                break;
+            case 2:
+                change_ints(child.get_list<Int>(table->get_column_key("ints")));
+                break;
+            case 3:
+                if (depth < 2)
+                    change_embedded(child, table->get_column_key("child"), depth + 1);
+                break;
+        }
+    }
+
+    void change_mixed(Obj obj, ColKey col)
+    {
+        Mixed value = obj.get<Mixed>(col);
+        if (value.is_type(type_List) && draw(5) != 0) {
+            auto list = obj.get_list<Mixed>(col);
+            if (draw(8) == 0)
+                list.clear();
+            else if (list.size() > 0 && draw(3) == 0)
+                list.remove(draw(int(list.size())));
+            else if (list.size() > 0 && draw(3) == 0)
+                list.set_collection(draw(int(list.size())), CollectionType::Dictionary);
+            else
+                list.insert(draw(int(list.size() + 1)), Mixed{draw(100)});
+            return;
+        }
+        if (value.is_type(type_Dictionary) && draw(5) != 0) {
+            auto dict = obj.get_dictionary(col);
+            std::string key = util::format("%1", draw(4));
+            if (draw(8) == 0)
+                dict.clear();
+            else if (draw(3) == 0)
+                dict.insert_collection(StringData{key}, CollectionType::List);
+            else
+                dict.insert(StringData{key}, draw(100));
+            return;
+        }
+        if (value.is_type(type_Int) && draw(2) == 0) {
+            obj.add_int(col, draw(100));
+            return;
+        }
+        switch (draw(5)) {
+            case 0:
+                obj.set_collection(col, CollectionType::List);
+                break;
+            case 1:
+                obj.set_collection(col, CollectionType::Dictionary);
+                break;
+            case 2:
+                obj.set(col, Mixed{});
+                break;
+            case 3:
+                obj.set(col, Mixed{"text"});
+                break;
+            case 4:
+                obj.set(col, Mixed{draw(100)});
+                break;
+        }
+    }
+};
+
+} // namespace test_util
+} // namespace tessera
+
+#endif // TESSERA_TEST_RANDOM_WRITER_HPP
