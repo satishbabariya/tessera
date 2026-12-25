@@ -377,7 +377,8 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
     SECTION("manual leaves a file action for the application") {
         auto config = open(new_server, ClientResyncMode::Manual);
         config.sync_config->error_handler = set_error;
-        auto user = std::static_pointer_cast<TokenUser>(config.sync_config->user);
+        // Qualified, because windows.h has an enumerator of the same name.
+        auto user = std::static_pointer_cast<tessera::TokenUser>(config.sync_config->user);
         auto realm = Realm::get_shared_realm(config);
         auto future = error.get_future();
         REQUIRE(future.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
