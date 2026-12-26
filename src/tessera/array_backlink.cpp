@@ -190,6 +190,43 @@ ObjKey ArrayBacklink::get_backlink(size_t ndx, size_t index) const
     return ObjKey(backlink_list.get(index));
 }
 
+#ifdef TESSERA_DEBUG
+namespace {
+
+bool contains_link(const CollectionBase& collection, ObjLink link);
+
+// Whether the value is the link, or a collection with the link in it, at any
+// depth.
+bool contains_link(TableRef table, Mixed value, ObjLink link)
+{
+    if (value.is_type(type_List)) {
+        DummyParent parent(table, value.get_ref());
+        return contains_link(Lst<Mixed>(parent, 0), link);
+    }
+    if (value.is_type(type_Dictionary)) {
+        DummyParent parent(table, value.get_ref());
+        return contains_link(Dictionary(parent, 0), link);
+    }
+    return value.is_type(type_TypedLink) && value.get_link() == link;
+}
+
+bool contains_link(const CollectionBase& collection, ObjLink link)
+{
+    // Unlike get_any(), this does not hide links to deleted objects
+    if (collection.find_any(link) != npos)
+        return true;
+    for (size_t i = 0; i < collection.size(); ++i) {
+        Mixed value = collection.get_any(i);
+        if (value.is_type(type_List, type_Dictionary) &&
+            contains_link(collection.get_table().cast_away_const(), value, link))
+            return true;
+    }
+    return false;
+}
+
+} // anonymous namespace
+#endif
+
 void ArrayBacklink::verify() const
 {
 #ifdef TESSERA_DEBUG
@@ -210,30 +247,15 @@ void ArrayBacklink::verify() const
         auto cnt = get_backlink_count(i);
         for (size_t j = 0; j < cnt; ++j) {
             Obj src_obj = src_table->get_object(get_backlink(i, j));
-            if (src_col_key.is_dictionary()) {
-                TESSERA_ASSERT(src_obj.get_dictionary_ptr(src_col_key)->find_any(target_link) != npos);
-                continue;
-            }
-
-            if (src_col_key.get_type() == col_type_Mixed) {
+            if (src_col_key.is_dictionary() || src_col_key.get_type() == col_type_Mixed) {
                 if (src_col_key.is_collection()) {
-                    TESSERA_ASSERT(src_obj.get_collection_ptr(src_col_key)->find_any(target_link) != npos);
+                    TESSERA_ASSERT(contains_link(*src_obj.get_collection_ptr(src_col_key), target_link));
                 }
                 else {
-                    auto val = src_obj.get<Mixed>(src_col_key);
-                    if (val.is_type(type_TypedLink)) {
-                        TESSERA_ASSERT(src_obj.get<Mixed>(src_col_key).get_link() == target_link);
-                    }
-                    else if (val.is_type(type_List)) {
-                        DummyParent parent(src_table, val.get_ref());
-                        Lst<Mixed> list(parent, 0);
-                        TESSERA_ASSERT(list.find_any(target_link) != npos);
-                    }
-                    else if (val.is_type(type_Dictionary)) {
-                        DummyParent parent(src_table, val.get_ref());
-                        Dictionary dict(parent, 0);
-                        TESSERA_ASSERT(dict.find_any(target_link) != npos);
-                    }
+                    // A link to a deleted object reads as null
+                    Mixed value = src_obj.get<Mixed>(src_col_key);
+                    TESSERA_ASSERT(contains_link(src_table, value, target_link) ||
+                                   (value.is_null() && target_key.is_unresolved()));
                 }
                 continue;
             }

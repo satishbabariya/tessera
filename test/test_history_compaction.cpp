@@ -238,7 +238,7 @@ TEST(HistoryCompaction_ConflictingClients)
         auto seed = std::uint_fast32_t(produce_nondeterministic_random_seed());
         test_context.logger->info("Seed is %1", seed);
         Random random{seed};
-        RandomWriter writer{random, true};
+        RandomWriter writer{random};
 
         TEST_DIR(server_dir);
         ClientServerFixture::Config config;
@@ -333,7 +333,7 @@ TEST(HistoryCompaction_Interrupted)
     auto seed = std::uint_fast32_t(produce_nondeterministic_random_seed());
     test_context.logger->info("Seed is %1", seed);
     Random random{seed};
-    RandomWriter writer{random, true};
+    RandomWriter writer{random};
     auto write_some = [&](int n) {
         for (int i = 0; i < n; ++i) {
             write(random.draw_bool() ? *db_1 : *db_2, [&](Group& group) {

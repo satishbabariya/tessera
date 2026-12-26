@@ -223,6 +223,7 @@ if(TESSERA_ENABLE_SYNC)
         test_sync_protocol_codec.cpp
         test_sync_error_backoff.cpp
         test_transform_collections_mixed.cpp
+        test_transform_random.cpp
         test_transform.cpp
         test_util_buffer_stream.cpp
         test_util_circular_buffer.cpp
