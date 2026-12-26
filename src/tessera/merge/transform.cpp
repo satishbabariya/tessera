@@ -1630,7 +1630,9 @@ DEFINE_MERGE(Instruction::EraseColumn, Instruction::Update)
 DEFINE_MERGE(Instruction::ArrayInsert, Instruction::Update)
 {
     if (same_container(left, right)) {
-        TESSERA_ASSERT(right.is_array_update());
+        if (!right.is_array_update()) {
+            bad_merge(right_side, right, "Merge error: right.is_array_update()");
+        }
         if (!(left.prior_size == right.prior_size)) {
             bad_merge(left_side, left, "Merge error: left.prior_size == right.prior_size");
         }
@@ -1650,7 +1652,9 @@ DEFINE_MERGE(Instruction::ArrayInsert, Instruction::Update)
 DEFINE_MERGE(Instruction::ArrayMove, Instruction::Update)
 {
     if (same_container(left, right)) {
-        TESSERA_ASSERT(right.is_array_update());
+        if (!right.is_array_update()) {
+            bad_merge(right_side, right, "Merge error: right.is_array_update()");
+        }
 
         if (!(left.index() < left.prior_size)) {
             bad_merge(left_side, left, "Merge error: left.index() < left.prior_size");
@@ -1667,7 +1671,9 @@ DEFINE_MERGE(Instruction::ArrayMove, Instruction::Update)
 DEFINE_MERGE(Instruction::ArrayErase, Instruction::Update)
 {
     if (same_container(left, right)) {
-        TESSERA_ASSERT(right.is_array_update());
+        if (!right.is_array_update()) {
+            bad_merge(right_side, right, "Merge error: right.is_array_update()");
+        }
         if (!(left.prior_size == right.prior_size)) {
             bad_merge(left_side, left, "Merge error: left.prior_size == right.prior_size");
         }

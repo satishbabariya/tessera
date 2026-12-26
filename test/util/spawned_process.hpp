@@ -41,6 +41,8 @@ struct SpawnedProcess {
     bool is_child();
     static bool is_parent();
     int wait_for_child_to_finish();
+    // End the child at once, wherever it is, and wait until it is gone.
+    void kill();
 
 #ifdef _WIN32
     void set_pid(PROCESS_INFORMATION pi);

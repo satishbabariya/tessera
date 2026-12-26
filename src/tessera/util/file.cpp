@@ -1407,9 +1407,38 @@ bool File::try_remove(const std::string& path)
 void File::create_with_same_access(const std::string& path, const std::string& other_path)
 {
 #ifdef _WIN32
-    static_cast<void>(other_path);
-    File file;
-    file.open(path, access_ReadWrite, create_Must, 0); // Throws
+    auto wide_other_path = u8path(other_path);
+    DWORD size = 0;
+    SetLastError(ERROR_SUCCESS);
+    ::GetFileSecurityW(wide_other_path.c_str(), DACL_SECURITY_INFORMATION, nullptr, 0, &size);
+    DWORD err = GetLastError(); // Eliminate any risk of clobbering
+    // Some file systems have no permissions. There is nothing to protect then.
+    bool has_permissions = (err != ERROR_NOT_SUPPORTED && err != ERROR_INVALID_FUNCTION);
+    std::vector<char> security_descriptor(size); // Throws
+    if (has_permissions && !::GetFileSecurityW(wide_other_path.c_str(), DACL_SECURITY_INFORMATION,
+                                               security_descriptor.data(), size, &size)) {
+        err = GetLastError(); // Eliminate any risk of clobbering
+        throw FileAccessError(err == ERROR_FILE_NOT_FOUND ? ErrorCodes::FileNotFound
+                                                          : ErrorCodes::FileOperationFailed,
+                              get_last_error_msg("GetFileSecurity() failed: ", err), other_path, int(err));
+    }
+    SECURITY_ATTRIBUTES security_attributes = {};
+    security_attributes.nLength = sizeof security_attributes;
+    security_attributes.lpSecurityDescriptor = security_descriptor.data();
+    CREATEFILE2_EXTENDED_PARAMETERS params = {};
+    params.dwSize = sizeof params;
+    params.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+    if (has_permissions)
+        params.lpSecurityAttributes = &security_attributes;
+    WindowsFileHandleHolder handle(
+        ::CreateFile2(u8path(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0, CREATE_NEW, &params));
+    if (handle == INVALID_HANDLE_VALUE) {
+        err = GetLastError(); // Eliminate any risk of clobbering
+        std::string msg = get_last_error_msg("CreateFile() failed: ", err);
+        if (err == ERROR_FILE_EXISTS)
+            throw Exists(msg, path);
+        throw FileAccessError(ErrorCodes::FileOperationFailed, msg, path, int(err));
+    }
 #else
     struct stat statbuf;
     if (::stat(other_path.c_str(), &statbuf) != 0) {
@@ -1467,6 +1496,34 @@ void File::move(const std::string& old_path, const std::string& new_path)
         default:
             throw FileAccessError(ErrorCodes::FileOperationFailed, msg, old_path, err);
     }
+#endif
+}
+
+
+void File::replace(const std::string& path, const std::string& new_file_path)
+{
+#ifdef _WIN32
+    // NTFS records a rename as a whole in its log, so a crash leaves the one file or
+    // the other. Not allowing a copy makes sure that it is a rename. Without the
+    // last flag, it could reach the disk later than what is written to the new
+    // file afterwards.
+    if (::MoveFileExW(u8path(new_file_path).c_str(), u8path(path).c_str(),
+                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return;
+    DWORD err = GetLastError(); // Eliminate any risk of clobbering
+    std::string msg = get_last_error_msg("MoveFileEx() failed: ", err);
+    switch (err) {
+        case ERROR_SHARING_VIOLATION:
+        case ERROR_ACCESS_DENIED:
+            throw FileAccessError(ErrorCodes::PermissionDenied, msg, path, int(err));
+        case ERROR_FILE_NOT_FOUND:
+        case ERROR_PATH_NOT_FOUND:
+            throw FileAccessError(ErrorCodes::FileNotFound, msg, new_file_path, int(err));
+        default:
+            throw FileAccessError(ErrorCodes::FileOperationFailed, msg, path, int(err));
+    }
+#else
+    move(new_file_path, path); // Throws
 #endif
 }
 

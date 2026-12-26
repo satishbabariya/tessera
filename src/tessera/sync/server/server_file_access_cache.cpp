@@ -73,7 +73,6 @@ void ServerFileAccessCache::Slot::open()
 // after having been closed because too many others were open.
 void ServerFileAccessCache::Slot::shrink()
 {
-#ifndef _WIN32 // DB::compact() is not crash safe there
     std::size_t file_size = std::size_t(util::File::get_size_static(realm_path)); // Throws
     if (file_size < 0x100000)
         return;
@@ -86,8 +85,9 @@ void ServerFileAccessCache::Slot::shrink()
             return;                           // Also open somewhere else
     }
     catch (const std::exception& e) {
-        // Such as when the disk does not have room for the copy. The original is
-        // still there, but may not be open any more.
+        // Such as when the disk does not have room for the copy, or, on Windows,
+        // when another program is reading the file. The original is still there,
+        // but may not be open any more.
         m_cache.m_logger.warn("Could not shrink database file: %1: %2", realm_path, e.what()); // Throws
         m_file.reset();
         m_file.reset(new File{*this}); // Throws
@@ -95,5 +95,4 @@ void ServerFileAccessCache::Slot::shrink()
     }
     m_cache.m_logger.info("Shrunk database file from %1 to %2 bytes: %3", file_size,
                           util::File::get_size_static(realm_path), realm_path); // Throws
-#endif
 }

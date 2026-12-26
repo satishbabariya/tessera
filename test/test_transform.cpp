@@ -3114,4 +3114,47 @@ TEST(Transform_SetNullDefaultVsSetDefault)
     CHECK_EQUAL(obj.get_any(col_int), Mixed(6));
 }
 
+// One client regards a property as a list and the other one as a dictionary. That
+// must be an error, not the end of the server.
+TEST(Transform_ListVsDictionaryIsRefused)
+{
+    struct TestTransformer : Transformer {
+        using Transformer::merge_changesets;
+    };
+    auto set_path = [](Changeset& changeset, Instruction::PathInstruction& instr, auto element) {
+        instr.table = changeset.intern_string("table");
+        instr.object = int64_t(1);
+        instr.field = changeset.intern_string("mixed");
+        instr.path.push_back(element);
+    };
+    auto check = [&](auto instr, bool swap) {
+        Changeset changeset_1, changeset_2;
+        changeset_1.version = changeset_2.version = 2;
+        changeset_1.origin_file_ident = 2;
+        changeset_2.origin_file_ident = 3;
+        set_path(changeset_1, instr, uint32_t(0));
+        instr.prior_size = 2;
+        changeset_1.push_back(instr);
+        Instruction::Update update;
+        update.value = Instruction::Payload{int64_t(5)};
+        update.prior_size = 2;
+        set_path(changeset_2, update, changeset_2.intern_string("key"));
+        changeset_2.push_back(update);
+
+        TestTransformer transformer;
+        Changeset& theirs = swap ? changeset_2 : changeset_1;
+        Changeset* ours = swap ? &changeset_1 : &changeset_2;
+        CHECK_THROW(transformer.merge_changesets(1, {&theirs, 1}, {&ours, 1}, *test_context.logger), TransformError);
+    };
+    for (bool swap : {false, true}) {
+        Instruction::ArrayInsert insert;
+        insert.value = Instruction::Payload{int64_t(5)};
+        check(insert, swap);
+        Instruction::ArrayMove move;
+        move.ndx_2 = 1;
+        check(move, swap);
+        check(Instruction::ArrayErase{}, swap);
+    }
+}
+
 } // unnamed namespace

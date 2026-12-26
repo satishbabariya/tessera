@@ -11,6 +11,9 @@
   the whole collection was cleared or replaced. This includes collections inside
   other collections and embedded objects. A small record stays for every
   dictionary key and every member of a set that was ever used.
+* **A server embedded in a program on Windows also makes its files smaller when it
+  opens them**, as it does elsewhere since 0.9.0. `DB::compact()` is now safe there
+  if the process or the system crashes, on NTFS, and keeps the file's permissions.
 
 ### Fixed
 
@@ -18,6 +21,13 @@
   damaged the file.** The moved collection was destroyed, but still referred to.
   Every earlier version does this, with and without sync. A file where that
   happened can stay damaged after the upgrade.
+* **A client could stop the server** with an upload that treats a list as a
+  dictionary while another client changes the list. The server now refuses the
+  upload.
+* A debug build, or one with `TESSERA_ENABLE_ASSERTIONS`, could not open a file any
+  more if the process had ended just as `DB::compact()` finished, or while a file
+  made by `DB::write_copy()` was opened for the first time. Other release builds
+  were not affected.
 
 ### Internal
 
