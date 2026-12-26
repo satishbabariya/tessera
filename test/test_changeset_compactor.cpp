@@ -46,9 +46,19 @@ std::string encode(const Changeset& changeset)
 struct History {
     std::vector<std::string> entries;
 
-    // Rewrite the newest `num_entries` entries of those before `end`.
+    // What the compactor added at the beginning of an entry. Must be zero when
+    // starting with a new compactor.
+    std::size_t num_pending = 0;
+
+    // Rewrite the newest `num_entries` entries of those before `end`, where all
+    // after `end` were passed to the compactor before.
     void compact(ChangesetCompactor& compactor, std::size_t end, std::size_t num_entries)
     {
+        if (num_pending != 0) {
+            Changeset changeset = parse(entries[end]);
+            ChangesetCompactor::remove_pending(changeset, num_pending);
+            entries[end] = encode(changeset);
+        }
         for (std::size_t i = end; i > end - num_entries; --i) {
             Changeset changeset = parse(entries[i - 1]);
             if (compactor.compact(changeset, i))
@@ -59,12 +69,17 @@ struct History {
             ChangesetCompactor::apply_adjustments(changeset, adjustments);
             entries[version - 1] = encode(changeset);
         }
+        std::string& oldest = entries[end - num_entries];
+        Changeset changeset = parse(oldest);
+        num_pending = compactor.add_pending(changeset);
+        oldest = encode(changeset);
     }
 
     void compact()
     {
         ChangesetCompactor compactor;
         compact(compactor, entries.size(), entries.size());
+        TESSERA_ASSERT(num_pending == 0);
     }
 
     std::size_t num_instructions() const
@@ -347,6 +362,201 @@ TEST(ChangesetCompactor_ClearedCollections)
     fixture.check(history);
 }
 
+// Elements are added at the end and removed from the beginning for ever
+TEST(ChangesetCompactor_Queue)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_list(type_Int, "list");
+        table->create_object_with_primary_key(1);
+    });
+    for (int i = 0; i < 50; ++i) {
+        fixture.write([&](Group& group) {
+            auto list = group.get_table("class_a")->begin()->get_list<Int>(col);
+            list.add(i);
+            if (list.size() > 3)
+                list.remove(0);
+        });
+    }
+    History history = fixture.get_history();
+    CHECK_EQUAL(get_all<Instruction::ArrayInsert>(history).size(), 50);
+
+    // Interrupted after every changeset
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    CHECK_EQUAL(get_all<Instruction::ArrayInsert>(history).size(), 3);
+    CHECK_EQUAL(get_all<Instruction::ArrayErase>(history).size(), 0);
+
+    // The rest can be removed when there is more history
+    fixture.write([&](Group& group) {
+        group.get_table("class_a")->begin()->get_list<Int>(col).remove(0, 2);
+    });
+    History longer = fixture.get_history();
+    std::copy(history.entries.begin(), history.entries.end(), longer.entries.begin());
+    longer.compact();
+    CHECK_EQUAL(get_all<Instruction::ArrayInsert>(longer).size(), 1);
+    CHECK_EQUAL(get_all<Instruction::ArrayErase>(longer).size(), 0);
+    fixture.check(longer);
+}
+
+TEST(ChangesetCompactor_ReorderedList)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_list(type_Int, "list");
+        auto list = table->create_object_with_primary_key(1).get_list<Int>(col);
+        for (int i = 0; i < 5; ++i)
+            list.add(i);
+    });
+    for (int i = 0; i < 30; ++i) {
+        fixture.write([&](Group& group) {
+            auto list = group.get_table("class_a")->begin()->get_list<Int>(col);
+            list.move(i % 5, (i * 3 + 1) % 5 == i % 5 ? (i + 1) % 5 : (i * 3 + 1) % 5);
+            list.set(i % 5, 100 + i);
+        });
+    }
+    History history = fixture.get_history();
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    CHECK_EQUAL(get_all<Instruction::ArrayMove>(history).size(), 0);
+    CHECK_EQUAL(get_all<Instruction::ArrayInsert>(history).size(), 5);
+    CHECK_LESS_EQUAL(get_all<Instruction::Update>(history).size(), 5);
+}
+
+// Lists inside the elements of a list, and in other places that have a path
+TEST(ChangesetCompactor_NestedCollections)
+{
+    Fixture fixture{test_context};
+    ColKey col_list, col_dict, col_child, col_ints;
+    fixture.write([&](Group& group) {
+        TableRef embedded = group.add_table("class_e", Table::Type::Embedded);
+        col_ints = embedded->add_column_list(type_Int, "ints");
+        TableRef table = group.add_table_with_primary_key("class_a", type_String, "pk");
+        col_list = table->add_column_list(*embedded, "list");
+        col_dict = table->add_column_dictionary(type_Mixed, "dict");
+        col_child = table->add_column(*embedded, "child");
+        Obj obj = table->create_object_with_primary_key("x");
+        obj.get_linklist(col_list).create_and_insert_linked_object(0);
+        obj.create_and_set_linked_object(col_child);
+        obj.get_dictionary(col_dict).insert_collection("ints", CollectionType::List);
+    });
+    for (int i = 0; i < 20; ++i) {
+        fixture.write([&](Group& group) {
+            Obj obj = *group.get_table("class_a")->begin();
+            auto change = [&](auto&& ints) {
+                ints.insert(0, i);
+                if (ints.size() > 2)
+                    ints.remove(1);
+            };
+            auto list = obj.get_linklist(col_list);
+            // The other element comes and goes, so that the index changes
+            if (list.size() == 1)
+                list.create_and_insert_linked_object(0);
+            else
+                list.remove(0);
+            change(list.get_object(list.size() - 1).get_list<Int>(col_ints));
+            change(obj.get_linked_object(col_child).get_list<Int>(col_ints));
+            auto dict = obj.get_dictionary(col_dict);
+            auto ints = dict.get_list("ints");
+            ints->insert(0, i);
+            if (ints->size() > 2)
+                ints->remove(1);
+            dict.insert("value", i);
+        });
+    }
+    History history = fixture.get_history();
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    CHECK_EQUAL(get_all<Instruction::ArrayInsert>(history).size(), 7);
+    CHECK_EQUAL(get_all<Instruction::ArrayErase>(history).size(), 0);
+    // For the child, the list in the dictionary, and the value
+    CHECK_LESS_EQUAL(get_all<Instruction::Update>(history).size(), 4);
+}
+
+TEST(ChangesetCompactor_Sets)
+{
+    Fixture fixture{test_context};
+    ColKey col_ints, col_mixed;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col_ints = table->add_column_set(type_Int, "ints");
+        col_mixed = table->add_column_set(type_Mixed, "mixed");
+        table->create_object_with_primary_key(1);
+    });
+    for (int i = 0; i < 20; ++i) {
+        fixture.write([&](Group& group) {
+            Obj obj = *group.get_table("class_a")->begin();
+            obj.get_set<Int>(col_ints).insert(i % 3);
+            obj.get_set<Int>(col_ints).erase((i + 1) % 3);
+        });
+    }
+    History history = fixture.get_history();
+    history.compact();
+    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 3);
+    fixture.check(history);
+
+    // The set keeps the first of two numbers that are equal
+    fixture.write([&](Group& group) {
+        auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col_mixed);
+        set.insert(1);
+        set.insert(1.0);
+        set.insert(1);
+    });
+    history = fixture.get_history();
+    history.compact();
+    CHECK(get_all<Instruction::SetInsert>(history)[0].value.type == Instruction::Payload::Type::Int);
+    fixture.check(history);
+}
+
+// A list that is much longer than what is remembered of it
+TEST(ChangesetCompactor_LongList)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    const int num_elements = 5000;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_list(type_Int, "list");
+        auto list = table->create_object_with_primary_key(1).get_list<Int>(col);
+        for (int i = 0; i < num_elements; ++i)
+            list.add(i);
+    });
+    for (int i = 0; i < 10; ++i) {
+        fixture.write([&](Group& group) {
+            auto list = group.get_table("class_a")->begin()->get_list<Int>(col);
+            for (int j = 0; j < num_elements / 10; ++j) {
+                list.move(j, num_elements - 1 - j);
+                list.remove(j * 3);
+                list.insert(j * 7, -j);
+                list.set(j * 5, i);
+            }
+        });
+    }
+    for (std::size_t max_tracked : {100, 1'000'000}) {
+        History history = fixture.get_history();
+        ChangesetCompactor compactor{std::size_t(max_tracked)};
+        history.compact(compactor, history.entries.size(), 5);
+        fixture.check(history);
+        history.compact(compactor, history.entries.size() - 5, history.entries.size() - 5);
+        fixture.check(history);
+        if (max_tracked > 100)
+            CHECK_EQUAL(get_all<Instruction::ArrayInsert>(history).size(), num_elements);
+    }
+}
+
 TEST(ChangesetCompactor_RandomHistories)
 {
     const int num_rounds = 10 * TEST_DURATION + 10;
@@ -376,6 +586,7 @@ TEST(ChangesetCompactor_RandomHistories)
         while (good && end < history.entries.size()) {
             end = random.draw_int(end + 1, history.entries.size());
             ChangesetCompactor compactor{random.draw_int_mod(3) == 0 ? std::size_t(10) : std::size_t(100'000)};
+            history.num_pending = 0;
             std::size_t position = end;
             while (good && position > 0) {
                 std::size_t n = random.draw_int(std::size_t(1), position);
@@ -390,8 +601,8 @@ TEST(ChangesetCompactor_RandomHistories)
             test_context.logger->error("Failed with seed %1", seed);
             break;
         }
-        ChangesetCompactor compactor;
-        history.compact(compactor, history.entries.size(), history.entries.size());
+        history.num_pending = 0;
+        history.compact();
         fixture.check(history);
         num_after += history.num_instructions();
     }

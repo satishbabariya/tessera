@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include <tessera/util/buffer.hpp>
+#include <tessera/util/function_ref.hpp>
 #include <tessera/util/logger.hpp>
 #include <tessera/util/backtrace.hpp>
 #include <tessera/chunked_binary.hpp>
@@ -747,6 +748,7 @@ private:
     bool begin_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     bool continue_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     bool finish_compaction(CompactionState&, const CompactionParams&, util::Logger&);
+    void modify_changeset(version_type, util::FunctionRef<void(sync::Changeset&)>);
     void set_changeset(version_type, const sync::Changeset&);
     ChunkedBinaryData get_changeset(version_type server_version) const noexcept;
     version_type find_history_entry(file_ident_type remote_file_ident, version_type begin_version,
@@ -844,6 +846,10 @@ private:
     version_type m_position = 0;
     std::uint_fast64_t m_size_before = 0;
     ChangesetCompactor m_compactor;
+    // The oldest changeset that was passed to the compactor, or zero, and how
+    // many instructions at its beginning are there only until the next step.
+    version_type m_oldest_version = 0;
+    std::size_t m_num_pending = 0;
     // When all changesets are done, the byte sizes of this many history entries
     // have been added up again, and this is their sum.
     std::size_t m_num_sizes_done = 0;

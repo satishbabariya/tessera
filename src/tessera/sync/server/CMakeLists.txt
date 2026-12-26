@@ -13,6 +13,7 @@ set(SERVER_HEADERS
     access_token.hpp
     changeset_compactor.hpp
     clock.hpp
+    compacted_list.hpp
     crypto_server.hpp
     permissions.hpp
     server.hpp

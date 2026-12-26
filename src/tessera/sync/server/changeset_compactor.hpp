@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -24,18 +24,22 @@ namespace _impl {
 /// as applying the original one.
 ///
 /// That also holds if only the newest changesets of the history have been
-/// passed so far, once the adjustments returned by take_adjustments() have been
-/// applied. So the rewriting can be stopped and committed after any changeset.
+/// passed so far, once the adjustments returned by take_adjustments() and the
+/// instructions added by add_pending() are in place. So the rewriting can be
+/// stopped and committed after any changeset.
 ///
 /// What is removed:
 ///
-///  - A write to a property that a later write replaces, and everything done
-///    inside the value it held.
+///  - A write to a property, a list element or a dictionary key that a later
+///    write replaces, and everything done inside the value it held.
 ///  - Everything done to an object that is later deleted, except the last
 ///    deletion.
 ///  - Changes to the contents of a collection that is later cleared.
-///  - Every increment of an integer but the last one since it was last set. The
-///    last one gets the sum.
+///  - Everything done to a list element that is later erased, with the erasure.
+///  - Movements of list elements. The elements are inserted in their final place.
+///  - Every insertion or erasure of a value in a set but the last one.
+///  - Every increment of an integer property but the last one since it was last
+///    set. The last one gets the sum. This is not done inside embedded objects.
 ///
 /// Schema instructions are never removed.
 class ChangesetCompactor {
@@ -47,13 +51,14 @@ public:
     /// passed to compact(). The key identifies the object and the property.
     using Adjustments = std::map<std::string, std::int64_t>;
 
-    /// \param max_tracked How many objects and properties to remember. When
-    /// there are more, all are forgotten before the next changeset. The result
-    /// is still correct, but some redundant instructions stay.
-    explicit ChangesetCompactor(std::size_t max_tracked = 500'000) noexcept
-        : m_max_tracked{max_tracked}
-    {
-    }
+    /// \param max_tracked How many objects, properties and list elements to
+    /// remember. When there are more, all are forgotten before the next
+    /// changeset. The result is still correct, but some redundant instructions
+    /// stay.
+    explicit ChangesetCompactor(std::size_t max_tracked = 500'000);
+    ~ChangesetCompactor();
+    ChangesetCompactor(ChangesetCompactor&&) noexcept;
+    ChangesetCompactor& operator=(ChangesetCompactor&&) noexcept;
 
     /// Remove the redundant instructions of \a changeset, which must be older
     /// than every changeset passed earlier. Returns true if it was modified.
@@ -66,39 +71,42 @@ public:
 
     static void apply_adjustments(sync::Changeset&, const Adjustments&);
 
+    /// The erasure and movement of a list element disappear from the history
+    /// only together with its insertion. Where that has not been seen yet, the
+    /// erasure or movement has to be done before anything that has been
+    /// rewritten. This function adds the instructions for that at the beginning
+    /// of \a changeset, which must be the one that was last passed to compact(),
+    /// as it was left by that. Returns how many there are.
+    ///
+    /// They must be taken out again with remove_pending() if compact() is called
+    /// for another changeset.
+    std::size_t add_pending(sync::Changeset& changeset) const;
+    static void remove_pending(sync::Changeset& changeset, std::size_t num_instructions);
+
     /// Forget every changeset seen so far, such as when one of them could not be
-    /// read. It is as if the history ended before the next one.
+    /// read. It is as if the history ended before the next one. What
+    /// add_pending() adds has to stay in this case.
     void forget() noexcept;
 
 private:
-    struct Property {
-        // A later instruction replaces the whole value.
-        bool value_replaced = false;
-        // A later instruction clears the collection.
-        bool contents_replaced = false;
-        // Version of the changeset holding a later increment, or zero.
-        version_type increment_version = 0;
-        // Version of the changeset holding the latest seen instruction that
-        // increments cannot be moved across, or zero.
-        version_type barrier_version = 0;
-    };
-
-    struct Object {
-        // A later instruction deletes the object.
-        bool erased = false;
-        std::unordered_map<std::string, Property> properties;
-    };
+    struct Value;
+    struct Object;
+    class PendingBuilder;
 
     std::size_t m_max_tracked;
-    std::size_t m_num_tracked = 0;
+    // Has an address that does not change when the compactor is moved
+    std::unique_ptr<std::size_t> m_num_tracked;
     std::unordered_map<std::string, Object> m_objects;
     std::map<version_type, Adjustments> m_adjustments;
 
     // Version of the latest seen changeset that removes a table or a column
     version_type m_barrier_version = 0;
 
-    bool is_redundant(const sync::Changeset&, const Instruction&, version_type);
-    Object& get_object(const std::string& key);
+    enum class Action { keep, modified, remove };
+
+    Action process(const sync::Changeset&, Instruction&, version_type);
+    Action process_in_value(const sync::Changeset&, Instruction&, Value& property, version_type);
+    std::vector<Instruction> get_pending(sync::Changeset&) const;
 };
 
 } // namespace _impl

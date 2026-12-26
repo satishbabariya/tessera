@@ -4008,6 +4008,12 @@ void ServerFile::finalize_work_stage_2()
     }
 
     if (m_work.compact_history) {
+        // A client's changes are merged with the history as it is now, and the
+        // result can depend on what was removed from it, such as list elements.
+        // So the client must not be given the history as it was before. One that
+        // is waiting for a file identifier gets it further down.
+        m_download_cache.body = {};
+
         // Look again at a time that keeps this a small part of all work
         m_next_history_compaction_check = steady_clock_now() + 10 * m_work.history_compaction_time;
         if (m_work.history_compaction_in_progress) {
