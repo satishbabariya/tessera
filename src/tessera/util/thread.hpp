@@ -298,6 +298,10 @@ public:
     /// involve undefined behavior, so it is only safe to assume that this
     /// function will run correctly when it is known that the mutex object is
     /// valid.
+    ///
+    /// If the previous owner died while it had the lock, the mutex is usable
+    /// again after this, and the next call of lock() or try_lock() will not call
+    /// its recover function.
     bool is_valid() noexcept;
 
     friend class CondVar;

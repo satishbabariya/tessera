@@ -3075,10 +3075,34 @@ NONCONCURRENT_TEST_IF(Shared_CompactKilled, testing_supports_spawn_process)
                 known_number = std::stoll(line);
         }
         CHECK_GREATER(known_number, number);
+        // The system can keep the locks of a process for a while after it has died,
+        // such as when another program is looking at its memory. The lock file is
+        // not initialized again then.
+        File lock_file;
+        std::thread unlocker;
+        if (i % 2 == 1) {
+            lock_file.open(DB::get_core_file(path, DB::CoreFileType::Lock), File::mode_Update);
+            lock_file.set_fifo_path(DB::get_core_file(path, DB::CoreFileType::Management), "lock.fifo");
+            lock_file.rw_lock_shared();
+        }
         std::this_thread::sleep_for(std::chrono::microseconds(fastrand(20'000)));
         process->kill();
+        if (lock_file.is_attached()) {
+            unlocker = std::thread([&] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                lock_file.rw_unlock();
+                lock_file.close();
+            });
+        }
 
+        // More than one can be waiting for the lock file
+        std::thread other_opener{[&] {
+            create_db();
+        }};
         DBRef db = create_db();
+        other_opener.join();
+        if (unlocker.joinable())
+            unlocker.join();
         auto tr = db->start_read();
         tr->verify();
         number = get_number(*tr);
