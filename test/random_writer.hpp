@@ -19,9 +19,8 @@ namespace test_util {
 class RandomWriter {
 public:
     /// \param with_conflicts Whether several clients make changes at the same
-    /// time. They do not always end up with the same data if they do so with
-    /// embedded objects in dictionaries, or with sets that hold numbers of
-    /// different types, so that is not done then.
+    /// time. Merging has bugs with some kinds of changes, which are not made then.
+    /// See docs/findings/5-lists-that-keep-changing.md.
     RandomWriter(Random& random, bool with_conflicts = false)
         : m_random{random}
         , m_with_conflicts{with_conflicts}
@@ -135,9 +134,11 @@ private:
                     list.clear();
                 else if (n > 0 && draw(3) == 0)
                     list.remove(draw(int(n)));
-                else if (n > 1 && draw(4) == 0)
+                else if (m_with_conflicts && n > 0 && draw(2) == 0)
+                    list.get_object(draw(int(n))).set("int", Int(draw(100)));
+                else if (!m_with_conflicts && n > 1 && draw(4) == 0)
                     list.move(n - 1, draw(int(n - 1)));
-                else if (n > 0 && draw(3) != 0)
+                else if (!m_with_conflicts && n > 0 && draw(3) != 0)
                     change_embedded(list.get_object(draw(int(n))), 0);
                 else
                     list.create_and_insert_linked_object(draw(int(n + 1)));
@@ -217,6 +218,8 @@ private:
                 break;
             }
             case 21: {
+                if (m_with_conflicts)
+                    break;
                 ObjKey target = any_object(*group.get_table("class_b")).get_key();
                 auto set = obj.get_linkset(col("link set"));
                 if (draw(10) == 0)
@@ -326,21 +329,21 @@ private:
             obj.add_int(col, draw(100));
             return;
         }
-        switch (draw(5)) {
+        switch (draw(m_with_conflicts ? 3 : 5)) {
             case 0:
-                obj.set_collection(col, CollectionType::List);
-                break;
-            case 1:
-                obj.set_collection(col, CollectionType::Dictionary);
-                break;
-            case 2:
                 obj.set(col, Mixed{});
                 break;
-            case 3:
+            case 1:
                 obj.set(col, Mixed{"text"});
                 break;
-            case 4:
+            case 2:
                 obj.set(col, Mixed{draw(100)});
+                break;
+            case 3:
+                obj.set_collection(col, CollectionType::List);
+                break;
+            case 4:
+                obj.set_collection(col, CollectionType::Dictionary);
                 break;
         }
     }

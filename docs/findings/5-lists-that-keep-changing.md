@@ -2,7 +2,7 @@
 
 Date: 2026-12-26
 Task: 0.10.0, closing what 0.9.0 left open about the size of the server's files
-Status: done, with one older bug found and not fixed
+Status: done, with older bugs in merging found and not fixed
 
 0.9.0 removed replaced changes from the server's history, but kept every change to
 a list until the list was cleared or replaced
@@ -69,23 +69,38 @@ now thrown away when history is rewritten.
   properties of objects that are not embedded.
 - Schema changes.
 
-## Not fixed: embedded objects in dictionaries
+## Not fixed: conflicts that are not merged correctly
 
-The random test with conflicting clients was given more to do: embedded objects in
-dictionaries, and sets that hold numbers of different types. It failed, and it
-failed just as often with compaction turned off, so this is older.
+The random test with conflicting clients was given more to do, and
+`compare_groups()` now looks into nested collections, which it did not before. It
+then found that clients can end up with different data for good, or that the server
+refuses an upload with an error such as `ArrayInsert: Invalid prior_size`, after
+which that client cannot continue.
 
-- When two clients put an embedded object under the same key of a dictionary at the
-  same time, or one does while another changes the object that is there, they can
-  end up with different data. The server can also refuse an upload with
-  `ArrayInsert: Index out of bounds`, and that client cannot continue. Merging
-  regards creating an embedded object as something that does nothing if there is
-  one, as is true for a property. Applying it to a dictionary replaces the object.
-- Two clients that insert 1 and 1.0 into the same set at the same time can end up
-  with a different one of the two.
+Compaction has nothing to do with it. These are the runs that did not pass, each
+with several clients that make many changes of one kind to few objects:
 
-`RandomWriter` leaves both out when there are conflicts, so that the test can find
-other problems.
+| Changes at the same time to | Compaction off | Compaction on |
+|---|---|---|
+| Lists and dictionaries in `Mixed` properties | 60 of 80 | 59 of 80 |
+| Lists of embedded objects, with movements and changes inside the objects | 71 of 80 | not run to the end |
+| Sets of links, while linked objects are deleted | 17 of 80 | seen |
+| Dictionaries of embedded objects | seen | seen |
 
-The tests had not seen any of this because `compare_groups()` did not look into
-these collections. It does now.
+Also seen: two clients that insert 1 and 1.0 into the same set end up with a
+different one of the two.
+
+Every other kind passed 30 of 30 with compaction off: properties, increments,
+lists of integers and links with movements, sets of integers, dictionaries of
+values, and embedded objects in properties. The whole mix of these passed 280 of
+280 with compaction on.
+
+What is known about the causes:
+
+- Creating an embedded object is merged as something that does nothing if there is
+  one, as is true for a property. In a dictionary it replaces the object.
+- `ArrayMove to same location`: a movement can be left with nothing to do after the
+  elements that it passed were erased, and is refused instead of dropped.
+
+`RandomWriter` leaves these kinds out when there are conflicts, so that the test
+can find other problems. Without conflicts it makes all of them.
