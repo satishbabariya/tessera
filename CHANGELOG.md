@@ -12,6 +12,13 @@
   other collections and embedded objects. A small record stays for every
   dictionary key and every member of a set that was ever used.
 
+### Fixed
+
+* **Moving or swapping a list or dictionary inside a list in a `Mixed` property
+  damaged the file.** The moved collection was destroyed, but still referred to.
+  Every earlier version does this, with and without sync. A file where that
+  happened can stay damaged after the upgrade.
+
 ### Internal
 
 * The comparison of databases in tests also compares what is inside collections in

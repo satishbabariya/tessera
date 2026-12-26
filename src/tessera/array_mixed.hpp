@@ -99,6 +99,13 @@ public:
     void set_key(size_t ndx, int64_t key);
     int64_t get_key(size_t ndx) const;
 
+    /// Leave null at \a ndx and return the key, if any, or zero. Unlike when a
+    /// value is replaced, a collection is not destroyed, so what get() returned
+    /// for it can be passed to put(). This is for moving it to another place.
+    int64_t take(size_t ndx);
+    /// Put what was taken from another place at \a ndx, where there must be null.
+    void put(size_t ndx, Mixed value, int64_t key);
+
     void verify() const;
 
 private:

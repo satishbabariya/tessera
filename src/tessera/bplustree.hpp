@@ -419,6 +419,8 @@ public:
 
     void swap(size_t ndx1, size_t ndx2) override
     {
+        if (ndx1 == ndx2)
+            return;
         if constexpr (std::is_same_v<T, StringData> || std::is_same_v<T, BinaryData>) {
             struct SwapBuffer {
                 std::string val;
@@ -449,8 +451,22 @@ public:
             if (tmp2.is_type(type_String, type_Binary)) {
                 tmp2.use_buffer(buf2);
             }
-            set(ndx1, tmp2);
-            set(ndx2, tmp1);
+            // A collection must not be destroyed when it is replaced by the other
+            // value, and it is found by its key.
+            int64_t key1 = 0;
+            int64_t key2 = 0;
+            m_root->bptree_access(ndx1, [&](BPlusTreeNode* node, size_t ndx) {
+                key1 = static_cast<LeafNode*>(node)->take(ndx);
+            });
+            m_root->bptree_access(ndx2, [&](BPlusTreeNode* node, size_t ndx) {
+                key2 = static_cast<LeafNode*>(node)->take(ndx);
+            });
+            m_root->bptree_access(ndx1, [&](BPlusTreeNode* node, size_t ndx) {
+                static_cast<LeafNode*>(node)->put(ndx, tmp2, key2);
+            });
+            m_root->bptree_access(ndx2, [&](BPlusTreeNode* node, size_t ndx) {
+                static_cast<LeafNode*>(node)->put(ndx, tmp1, key1);
+            });
         }
         else {
             T tmp = get(ndx1);

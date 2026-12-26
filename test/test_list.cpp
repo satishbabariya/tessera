@@ -827,6 +827,123 @@ TEST(List_Nested_InMixed)
 }
 
 
+TEST(List_NestedCollection_MoveAndSwap)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_in_realm_history(), path);
+    auto tr = db->start_write();
+    TableRef table = tr->add_table("table");
+    ColKey col = table->add_column(type_Mixed, "any");
+    Obj obj = table->create_object();
+    obj.set_collection(col, CollectionType::List);
+    auto list = obj.get_list_ptr<Mixed>(col);
+
+    // The same as the list, where a collection has its number as the only element.
+    // More than what is in one leaf of the tree.
+    struct Element {
+        char type;
+        int number;
+    };
+    std::vector<Element> expected;
+    auto insert = [&](size_t ndx, Element element) {
+        switch (element.type) {
+            case 'l':
+                list->insert_collection(ndx, CollectionType::List);
+                list->get_list(ndx)->add(Mixed{element.number});
+                break;
+            case 'd':
+                list->insert_collection(ndx, CollectionType::Dictionary);
+                list->get_dictionary(ndx)->insert("key", element.number);
+                break;
+            case 's':
+                list->insert(ndx, Mixed{util::to_string(element.number)});
+                break;
+            case 'i':
+                list->insert(ndx, Mixed{element.number});
+                break;
+            case 'n':
+                list->insert(ndx, Mixed{});
+                break;
+        }
+        expected.insert(expected.begin() + ndx, element);
+    };
+    auto check = [&](Lst<Mixed>& list) {
+        CHECK_EQUAL(list.size(), expected.size());
+        for (size_t i = 0; i < expected.size(); ++i) {
+            auto [type, number] = expected[i];
+            switch (type) {
+                case 'l':
+                    CHECK_EQUAL(list.get_list(i)->size(), 1);
+                    CHECK_EQUAL(list.get_list(i)->get(0), Mixed{number});
+                    break;
+                case 'd':
+                    CHECK_EQUAL(list.get_dictionary(i)->size(), 1);
+                    CHECK_EQUAL(list.get_dictionary(i)->get("key"), Mixed{number});
+                    break;
+                case 's':
+                    CHECK_EQUAL(list.get(i), Mixed{util::to_string(number)});
+                    break;
+                case 'i':
+                    CHECK_EQUAL(list.get(i), Mixed{number});
+                    break;
+                case 'n':
+                    CHECK(list.get(i).is_null());
+                    break;
+            }
+        }
+    };
+
+    Random random{random_int<unsigned long>()};
+    const int size = TESSERA_MAX_BPNODE_SIZE + 100;
+    for (int i = 0; i < size; ++i)
+        insert(random.draw_int_mod(expected.size() + 1), {"ldsin"[random.draw_int_mod(5)], i});
+    check(*list);
+
+    // An accessor of a collection stays with it
+    auto is_list = [](const Element& element) {
+        return element.type == 'l';
+    };
+    size_t pos = std::find_if(expected.begin(), expected.end(), is_list) - expected.begin();
+    Mixed number{expected[pos].number};
+    auto nested = list->get_list(pos);
+    size_t new_pos = expected.size() - 1 - pos;
+    list->move(pos, new_pos);
+    CHECK_EQUAL(nested->get(0), number);
+    list->swap(new_pos, pos);
+    list->swap(pos, new_pos);
+    CHECK_EQUAL(nested->get(0), number);
+    list->move(new_pos, pos);
+    CHECK_EQUAL(nested->get(0), number);
+    check(*list);
+
+    for (int round = 0; round < 5; ++round) {
+        for (int i = 0; i < 100; ++i) {
+            size_t from = random.draw_int_mod(expected.size());
+            size_t to = random.draw_int_mod(expected.size());
+            if (random.draw_bool()) {
+                list->move(from, to);
+                Element element = expected[from];
+                expected.erase(expected.begin() + from);
+                expected.insert(expected.begin() + to, element);
+            }
+            else {
+                list->swap(from, to);
+                std::swap(expected[from], expected[to]);
+            }
+        }
+        check(*list);
+        tr->verify();
+        tr->commit_and_continue_as_read();
+        tr->verify();
+        tr->promote_to_write();
+    }
+
+    // Everything that was stored for them is freed
+    list->clear();
+    tr->commit_and_continue_as_read();
+    tr->verify();
+}
+
 TEST(List_NestedCollection_Links)
 {
     SHARED_GROUP_TEST_PATH(path);
