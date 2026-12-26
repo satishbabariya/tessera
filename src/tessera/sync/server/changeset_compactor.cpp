@@ -1,8 +1,13 @@
 #include <tessera/sync/server/changeset_compactor.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <optional>
+#include <unordered_set>
 #include <utility>
 
+#include <tessera/sync/server/compacted_list.hpp>
 #include <tessera/util/overload.hpp>
 
 using namespace tessera;
@@ -20,11 +25,9 @@ void append_string(std::string& key, StringData string)
     key.append(string.data(), string.size());                      // Throws
 }
 
-std::string make_object_key(const Changeset& changeset, const Instruction::ObjectInstruction& instr)
+void append_primary_key(std::string& key, const Changeset& changeset, const Instruction::PrimaryKey& primary_key)
 {
-    std::string key;
-    append_string(key, changeset.get_string(instr.table)); // Throws
-    key.push_back(char(instr.object.index()));             // Throws
+    key.push_back(char(primary_key.index())); // Throws
     auto append_raw = [&](const auto& value) {
         key.append(reinterpret_cast<const char*>(&value), sizeof value); // Throws
     };
@@ -47,7 +50,14 @@ std::string make_object_key(const Changeset& changeset, const Instruction::Objec
                          append_raw(value.to_bytes());
                      },
                  },
-                 instr.object); // Throws
+                 primary_key); // Throws
+}
+
+std::string make_object_key(const Changeset& changeset, const Instruction::ObjectInstruction& instr)
+{
+    std::string key;
+    append_string(key, changeset.get_string(instr.table)); // Throws
+    append_primary_key(key, changeset, instr.object);      // Throws
     return key;
 }
 
@@ -58,19 +68,12 @@ std::string make_property_key(const Changeset& changeset, const Instruction::Pat
     return key;
 }
 
-const Instruction::PathInstruction* get_path_instruction(const Instruction& instr) noexcept
-{
-    return instr.get_if<Instruction::PathInstruction>();
-}
-
-// Whether an Update instruction leaves nothing of what the property held.
+// Whether an Update instruction leaves nothing of what was there.
 bool replaces_value(const Instruction::Update& instr) noexcept
 {
-    if (instr.path.size() != 0)
-        return false;
     // A default value loses to any other concurrent write, so it cannot stand in
     // for an earlier write that was not a default value.
-    if (instr.is_default)
+    if (!instr.is_array_update() && instr.is_default)
         return false;
     using Type = Instruction::Payload::Type;
     switch (instr.value.type) {
@@ -79,20 +82,296 @@ bool replaces_value(const Instruction::Update& instr) noexcept
         case Type::Dictionary:
         case Type::List:
         case Type::Set:
-        case Type::Erased:
             return false;
         default:
             return true;
     }
 }
 
+bool is_numeric(Instruction::Payload::Type type) noexcept
+{
+    using Type = Instruction::Payload::Type;
+    return type == Type::Int || type == Type::Float || type == Type::Double || type == Type::Decimal;
+}
+
+// Two values with the same key are the same to a set. Only numbers of different
+// types can be the same without having the same key.
+std::string make_set_value_key(const Changeset& changeset, const Instruction::Payload& value)
+{
+    using Type = Instruction::Payload::Type;
+    std::string key;
+    key.push_back(char(value.type)); // Throws
+    auto append_raw = [&](const auto& data) {
+        key.append(reinterpret_cast<const char*>(&data), sizeof data); // Throws
+    };
+    const auto& data = value.data;
+    switch (value.type) {
+        case Type::Int:
+            append_raw(data.integer);
+            break;
+        case Type::Bool:
+            append_raw(data.boolean);
+            break;
+        case Type::String:
+            append_string(key, changeset.get_string(data.str)); // Throws
+            break;
+        case Type::Binary:
+            append_string(key, changeset.get_string(data.binary)); // Throws
+            break;
+        case Type::Timestamp:
+            append_raw(data.timestamp.get_seconds());
+            append_raw(data.timestamp.get_nanoseconds());
+            break;
+        case Type::Float:
+            append_raw(data.fnum);
+            break;
+        case Type::Double:
+            append_raw(data.dnum);
+            break;
+        case Type::Decimal:
+            append_raw(*data.decimal.raw());
+            break;
+        case Type::Link:
+            append_string(key, changeset.get_string(data.link.target_table)); // Throws
+            append_primary_key(key, changeset, data.link.target);             // Throws
+            break;
+        case Type::ObjectId:
+            append_raw(data.object_id.to_bytes());
+            break;
+        case Type::UUID:
+            append_raw(data.uuid.to_bytes());
+            break;
+        case Type::GlobalKey:
+            append_raw(data.key.hi());
+            append_raw(data.key.lo());
+            break;
+        case Type::Null:
+        case Type::Erased:
+        case Type::ObjectValue:
+        case Type::Dictionary:
+        case Type::List:
+        case Type::Set:
+            break;
+    }
+    return key;
+}
+
 } // unnamed namespace
+
+
+// What later instructions do to a property, or to anything inside it that has a
+// path of its own.
+struct ChangesetCompactor::Value {
+    explicit Value(std::size_t& num_tracked)
+        : num_tracked{num_tracked}
+    {
+        ++num_tracked;
+    }
+    ~Value()
+    {
+        num_tracked -= 1 + later_set_values.size() + later_set_numbers.size();
+    }
+    Value(const Value&) = delete;
+    Value& operator=(const Value&) = delete;
+
+    std::size_t& num_tracked;
+
+    // A later instruction replaces the whole value.
+    bool replaced = false;
+    // A later instruction clears the collection.
+    bool contents_replaced = false;
+
+    // These two are used only for a property of an object that is not embedded.
+    //
+    // Version of the changeset holding a later increment, or zero.
+    version_type increment_version = 0;
+    // Version of the changeset holding the latest seen instruction that
+    // increments cannot be moved across, or zero.
+    version_type barrier_version = 0;
+
+    // By dictionary key, or by property of an embedded object
+    std::unordered_map<std::string, std::unique_ptr<Value>> children;
+    std::unique_ptr<CompactedList<Value>> list;
+
+    // Values that are later inserted into the set or erased from it, other than
+    // numbers
+    std::unordered_set<std::string> later_set_values;
+    // The same for numbers, all of the same type
+    std::unordered_set<std::string> later_set_numbers;
+    // Type of these numbers, or null.
+    Instruction::Payload::Type set_number_type = Instruction::Payload::Type::Null;
+
+    void forget_contents() noexcept
+    {
+        children.clear();
+        list.reset();
+        num_tracked -= later_set_values.size() + later_set_numbers.size();
+        later_set_values.clear();
+        later_set_numbers.clear();
+    }
+
+    Value& get_child(StringData key)
+    {
+        std::unique_ptr<Value>& child = children[key]; // Throws
+        if (!child)
+            child = std::make_unique<Value>(num_tracked); // Throws
+        return *child;
+    }
+
+    CompactedList<Value>& get_list()
+    {
+        if (!list)
+            list = std::make_unique<CompactedList<Value>>(num_tracked); // Throws
+        return *list;
+    }
+
+    // Returns false if a later instruction makes this one redundant
+    bool add_set_value(const Changeset& changeset, const Instruction::Payload& value)
+    {
+        bool numeric = is_numeric(value.type);
+        if (numeric && value.type != set_number_type) {
+            // A set regards 1 and 1.0 as the same value, but keeps the one that
+            // came first.
+            num_tracked -= later_set_numbers.size();
+            later_set_numbers.clear();
+            set_number_type = value.type;
+        }
+        auto& later_values = numeric ? later_set_numbers : later_set_values;
+        bool inserted = later_values.insert(make_set_value_key(changeset, value)).second; // Throws
+        num_tracked += inserted;
+        return inserted;
+    }
+};
+
+
+struct ChangesetCompactor::Object {
+    // A later instruction deletes the object.
+    bool erased = false;
+    std::unordered_map<std::string, std::unique_ptr<Value>> properties;
+
+    // The identity of the object, where `primary_key_string` is used if the
+    // primary key is a string.
+    std::string table;
+    Instruction::PrimaryKey primary_key;
+    std::string primary_key_string;
+};
+
+
+// Makes the instructions that turn the lists as they are before a changeset into
+// what the rewritten history needs.
+class ChangesetCompactor::PendingBuilder {
+public:
+    PendingBuilder(Changeset& changeset)
+        : m_changeset{changeset}
+    {
+    }
+
+    void add_object(const Object& object)
+    {
+        for (const auto& [name, value] : object.properties) {
+            m_table = &object.table;
+            m_object = &object;
+            m_field = &name;
+            add_value(*value); // Throws
+        }
+    }
+
+    std::vector<Instruction> instructions;
+
+private:
+    Changeset& m_changeset;
+    std::unordered_map<std::string, InternString> m_strings;
+    const std::string* m_table = nullptr;
+    const Object* m_object = nullptr;
+    const std::string* m_field = nullptr;
+    // Dictionary keys are not turned into interned strings before they are needed
+    std::vector<mpark::variant<const std::string*, std::uint32_t>> m_path;
+
+    // Changeset::intern_string() is slow
+    InternString intern(const std::string& string)
+    {
+        auto [i, inserted] = m_strings.try_emplace(string); // Throws
+        if (inserted)
+            i->second = m_changeset.intern_string(string); // Throws
+        return i->second;
+    }
+
+    template <class T>
+    T make_instruction(std::uint32_t index)
+    {
+        T instr{};
+        instr.table = intern(*m_table); // Throws
+        instr.object = m_object->primary_key;
+        if (mpark::holds_alternative<InternString>(instr.object))
+            instr.object = intern(m_object->primary_key_string); // Throws
+        instr.field = intern(*m_field);                          // Throws
+        instr.path.reserve(m_path.size() + 1);                   // Throws
+        for (const auto& element : m_path) {
+            if (auto key = mpark::get_if<const std::string*>(&element))
+                instr.path.push_back(intern(**key)); // Throws
+            else
+                instr.path.push_back(mpark::get<std::uint32_t>(element)); // Throws
+        }
+        instr.path.push_back(index); // Throws
+        return instr;
+    }
+
+    void add_value(const Value& value)
+    {
+        for (const auto& [key, child] : value.children) {
+            m_path.emplace_back(&key); // Throws
+            add_value(*child);         // Throws
+            m_path.pop_back();
+        }
+        if (!value.list)
+            return;
+        value.list->get_differences(
+            [&](std::uint32_t index, std::uint32_t prior_size) {
+                auto instr = make_instruction<Instruction::ArrayErase>(index); // Throws
+                instr.prior_size = prior_size;
+                instructions.push_back(std::move(instr)); // Throws
+            },
+            [&](std::uint32_t from, std::uint32_t to, std::uint32_t prior_size) {
+                auto instr = make_instruction<Instruction::ArrayMove>(from); // Throws
+                instr.ndx_2 = to;
+                instr.prior_size = prior_size;
+                instructions.push_back(std::move(instr)); // Throws
+            });                                           // Throws
+        // The elements have their new indexes now
+        value.list->for_each_state([&](std::uint32_t index, const Value& element) {
+            m_path.emplace_back(index); // Throws
+            add_value(element);         // Throws
+            m_path.pop_back();
+        }); // Throws
+    }
+};
+
+
+ChangesetCompactor::ChangesetCompactor(std::size_t max_tracked)
+    : m_max_tracked{max_tracked}
+    , m_num_tracked{std::make_unique<std::size_t>(0)} // Throws
+{
+}
+
+ChangesetCompactor::~ChangesetCompactor() = default;
+ChangesetCompactor::ChangesetCompactor(ChangesetCompactor&&) noexcept = default;
+
+ChangesetCompactor& ChangesetCompactor::operator=(ChangesetCompactor&& other) noexcept
+{
+    // The objects refer to the counter
+    m_objects = std::move(other.m_objects);
+    m_num_tracked = std::move(other.m_num_tracked);
+    m_max_tracked = other.m_max_tracked;
+    m_adjustments = std::move(other.m_adjustments);
+    m_barrier_version = other.m_barrier_version;
+    return *this;
+}
 
 
 void ChangesetCompactor::forget() noexcept
 {
     m_objects.clear();
-    m_num_tracked = 0;
+    *m_num_tracked = 0;
 }
 
 
@@ -102,119 +381,238 @@ auto ChangesetCompactor::take_adjustments() noexcept -> std::map<version_type, A
 }
 
 
-auto ChangesetCompactor::get_object(const std::string& key) -> Object&
+auto ChangesetCompactor::get_pending(Changeset& changeset) const -> std::vector<Instruction>
 {
-    auto [i, inserted] = m_objects.try_emplace(key); // Throws
-    if (inserted)
-        ++m_num_tracked;
-    return i->second;
+    PendingBuilder builder{changeset};
+    for (const auto& entry : m_objects)
+        builder.add_object(entry.second); // Throws
+    return std::move(builder.instructions);
 }
 
 
-bool ChangesetCompactor::is_redundant(const Changeset& changeset, const Instruction& instr, version_type version)
+std::size_t ChangesetCompactor::add_pending(Changeset& changeset) const
 {
-    if (instr.get_if<Instruction::EraseTable>() || instr.get_if<Instruction::EraseColumn>()) {
-        // What comes before is about another table or column of the same name.
-        forget();
-        m_barrier_version = version;
-        return false;
-    }
+    std::vector<Instruction> instructions = get_pending(changeset);                // Throws
+    changeset.insert(changeset.begin(), instructions.begin(), instructions.end()); // Throws
+    return instructions.size();
+}
 
+
+bool ChangesetCompactor::has_pending() const
+{
+    Changeset changeset;
+    return !get_pending(changeset).empty(); // Throws
+}
+
+
+void ChangesetCompactor::remove_pending(Changeset& changeset, std::size_t num_instructions)
+{
+    auto i = changeset.begin();
+    for (std::size_t n = 0; n < num_instructions; ++n) {
+        TESSERA_ASSERT_RELEASE(i != changeset.end() && *i);
+        changeset.erase_stable(i++);
+    }
+}
+
+
+auto ChangesetCompactor::process(const Changeset& changeset, Instruction& instr, version_type version) -> Action
+{
     auto object_instr = instr.get_if<Instruction::ObjectInstruction>();
     if (!object_instr)
-        return false;
+        return Action::keep;
 
-    Object& object = get_object(make_object_key(changeset, *object_instr)); // Throws
+    auto [i, inserted] = m_objects.try_emplace(make_object_key(changeset, *object_instr)); // Throws
+    Object& object = i->second;
+    if (inserted) {
+        ++*m_num_tracked;
+        object.table = changeset.get_string(object_instr->table); // Throws
+        object.primary_key = object_instr->object;
+        if (auto string = mpark::get_if<InternString>(&object.primary_key))
+            object.primary_key_string = changeset.get_string(*string); // Throws
+    }
     if (object.erased)
-        return true;
+        return Action::remove;
 
     if (instr.get_if<Instruction::EraseObject>()) {
         // The deletion itself stays. A client that made the same object while
         // offline has to learn about it.
-        m_num_tracked -= object.properties.size();
         object.properties.clear();
         object.erased = true;
-        return false;
+        return Action::keep;
     }
 
-    auto path_instr = get_path_instruction(instr);
+    auto path_instr = instr.get_if<Instruction::PathInstruction>();
     if (!path_instr)
-        return false; // CreateObject
+        return Action::keep; // CreateObject
 
-    auto [i, inserted] = object.properties.try_emplace(changeset.get_string(path_instr->field)); // Throws
-    if (inserted)
-        ++m_num_tracked;
-    Property& property = i->second;
+    std::unique_ptr<Value>& property = object.properties[changeset.get_string(path_instr->field)]; // Throws
+    if (!property)
+        property = std::make_unique<Value>(*m_num_tracked);        // Throws
+    return process_in_value(changeset, instr, *property, version); // Throws
+}
 
-    if (property.value_replaced)
-        return true;
 
-    bool is_set_instr = (instr.get_if<Instruction::SetInsert>() || instr.get_if<Instruction::SetErase>());
-    bool is_clear = bool(instr.get_if<Instruction::Clear>());
-    bool about_contents = (path_instr->path.size() != 0 || is_set_instr || is_clear);
-    if (property.contents_replaced && about_contents)
-        return true;
+auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instruction& instr, Value& property,
+                                          version_type version) -> Action
+{
+    auto& path = instr.get_if<Instruction::PathInstruction>()->path;
+    auto insert = instr.get_if<Instruction::ArrayInsert>();
+    auto move = instr.get_if<Instruction::ArrayMove>();
+    auto erase = instr.get_if<Instruction::ArrayErase>();
+    bool changes_list = (insert || move || erase);
 
-    if (about_contents) {
-        if (is_clear && path_instr->path.size() == 0)
-            property.contents_replaced = true;
-        return false;
+    // Find what the instruction is about, and change the indexes on the way to
+    // those in the rewritten lists.
+    Action action = Action::keep;
+    auto set_number = [&](std::uint32_t& number, std::uint32_t value) {
+        if (number != value) {
+            number = value;
+            action = Action::modified;
+        }
+    };
+    Value* value = &property;
+    std::size_t path_size = path.size() - (changes_list ? 1 : 0);
+    for (std::size_t i = 0; i < path_size; ++i) {
+        if (value->replaced || value->contents_replaced)
+            return Action::remove;
+        if (auto key = mpark::get_if<InternString>(&path[i])) {
+            value = &value->get_child(changeset.get_string(*key)); // Throws
+            continue;
+        }
+        auto& index = mpark::get<std::uint32_t>(path[i]);
+        CompactedList<Value>& list = value->get_list(); // Throws
+        auto update = instr.get_if<Instruction::Update>();
+        bool is_array_update = (update && i + 1 == path_size);
+        if (is_array_update)
+            list.set_size(update->prior_size); // Throws
+        auto element = list.find(index);       // Throws
+        if (!element)
+            return Action::remove; // Erased later
+        set_number(index, element->rewritten_index);
+        if (is_array_update)
+            set_number(update->prior_size, list.get_rewritten_size(update->prior_size));
+        if (!element->state)
+            element->state = std::make_unique<Value>(*m_num_tracked); // Throws
+        value = element->state.get();
+    }
+    if (value->replaced)
+        return Action::remove;
+
+    if (changes_list) {
+        if (value->contents_replaced)
+            return Action::remove;
+        CompactedList<Value>& list = value->get_list(); // Throws
+        if (erase) {
+            list.set_size(erase->prior_size - 1); // Throws
+            list.undo_erase(erase->index());      // Throws
+            return Action::remove;
+        }
+        if (move) {
+            list.set_size(move->prior_size);            // Throws
+            list.undo_move(move->index(), move->ndx_2); // Throws
+            return Action::remove;
+        }
+        list.set_size(insert->prior_size + 1);          // Throws
+        auto index = list.undo_insert(insert->index()); // Throws
+        if (!index)
+            return Action::remove;
+        set_number(insert->index(), *index);
+        set_number(insert->prior_size, list.get_rewritten_size(insert->prior_size));
+        return action;
+    }
+
+    if (instr.get_if<Instruction::Clear>()) {
+        if (value->contents_replaced)
+            return Action::remove;
+        value->contents_replaced = true;
+        value->forget_contents();
+        return action;
+    }
+
+    const Instruction::Payload* set_value = nullptr;
+    if (auto set_insert = instr.get_if<Instruction::SetInsert>())
+        set_value = &set_insert->value;
+    else if (auto set_erase = instr.get_if<Instruction::SetErase>())
+        set_value = &set_erase->value;
+    if (set_value) {
+        if (value->contents_replaced || !value->add_set_value(changeset, *set_value)) // Throws
+            return Action::remove;
+        return action;
     }
 
     if (auto update = instr.get_if<Instruction::Update>()) {
-        if (replaces_value(*update))
-            property.value_replaced = true;
+        if (replaces_value(*update)) {
+            value->replaced = true;
+            value->forget_contents();
+        }
         else {
             // An increment after this write cannot take over one from before it.
-            property.increment_version = 0;
-            property.barrier_version = version;
+            value->increment_version = 0;
+            value->barrier_version = version;
         }
-        return false;
+        return action;
     }
 
-    if (auto add = instr.get_if<Instruction::AddInteger>()) {
-        if (property.increment_version == 0) {
+    auto add = instr.get_if<Instruction::AddInteger>();
+    if (add && path.size() == 0) {
+        if (value->increment_version == 0) {
             // apply_adjustments() finds an increment by its property alone, so
             // only the last one in a changeset can take over earlier ones.
-            if (property.barrier_version != version && m_barrier_version != version)
-                property.increment_version = version;
-            return false;
+            if (value->barrier_version != version && m_barrier_version != version)
+                value->increment_version = version;
+            return action;
         }
         // Increments wrap around, so the order of addition does not matter.
-        std::int64_t& sum =
-            m_adjustments[property.increment_version][make_property_key(changeset, *path_instr)]; // Throws
+        std::int64_t& sum = m_adjustments[value->increment_version][make_property_key(changeset, *add)]; // Throws
         sum = std::int64_t(std::uint64_t(sum) + std::uint64_t(add->value));
-        return true;
+        return Action::remove;
     }
 
-    return false;
+    return action;
 }
 
 
 bool ChangesetCompactor::compact(Changeset& changeset, version_type version)
 {
-    if (m_num_tracked >= m_max_tracked)
-        forget();
-
-    std::vector<Changeset::iterator> positions;
-    for (auto i = changeset.begin(); i != changeset.end(); ++i) {
-        if (*i)
-            positions.push_back(i); // Throws
+    std::vector<Instruction> instructions;
+    for (Instruction* instr : changeset) {
+        if (instr)
+            instructions.push_back(std::move(*instr)); // Throws
     }
 
+    // From the last to the first
+    std::vector<Instruction> result;
     bool modified = false;
-    for (auto i = positions.rbegin(); i != positions.rend(); ++i) {
-        if (is_redundant(changeset, ***i, version)) { // Throws
-            changeset.erase_stable(*i);
-            modified = true;
+    for (auto i = instructions.rbegin(); i != instructions.rend(); ++i) {
+        if (i->get_if<Instruction::EraseTable>() || i->get_if<Instruction::EraseColumn>()) {
+            // What comes before is about another table or column of the same name.
+            std::vector<Instruction> pending = get_pending(changeset);               // Throws
+            std::move(pending.rbegin(), pending.rend(), std::back_inserter(result)); // Throws
+            modified = modified || !pending.empty();
+            forget();
+            m_barrier_version = version;
         }
+        Action action = process(changeset, *i, version); // Throws
+        if (action != Action::keep)
+            modified = true;
+        if (action != Action::remove)
+            result.push_back(std::move(*i)); // Throws
     }
+    changeset.clear();
+    changeset.insert(changeset.end(), std::make_move_iterator(result.rbegin()),
+                     std::make_move_iterator(result.rend())); // Throws
 
     // Increments whose last one is in this very changeset
     auto i = m_adjustments.find(version);
     if (i != m_adjustments.end()) {
         apply_adjustments(changeset, i->second); // Throws
         m_adjustments.erase(i);
+    }
+
+    if (*m_num_tracked >= m_max_tracked) {
+        if (add_pending(changeset) != 0) // Throws
+            modified = true;
+        forget();
     }
     return modified;
 }

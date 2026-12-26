@@ -44,9 +44,10 @@ cleared, and all but the last of a row of increments. Entries can become empty,
 but they stay, so that no version number changes. So a file still grows by a few
 dozen bytes for every change that is uploaded.
 
-It does not remove schema changes, and it does not try to understand lists.
-Moving and inserting depends on positions, so a list that is changed for ever
-without being cleared or replaced still makes a file grow.
+It does not remove schema changes. In 0.9.0 it did not try to understand lists
+either, so a list that was changed for ever without being cleared or replaced
+still made a file grow. [5-lists-that-keep-changing.md](5-lists-that-keep-changing.md)
+is about how that was solved.
 
 ## It can stop anywhere
 

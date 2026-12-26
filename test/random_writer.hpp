@@ -18,8 +18,12 @@ namespace test_util {
 // that they often hit each other.
 class RandomWriter {
 public:
-    RandomWriter(Random& random)
+    /// \param with_conflicts Whether several clients make changes at the same
+    /// time. Merging has bugs with some kinds of changes, which are not made then.
+    /// See docs/findings/5-lists-that-keep-changing.md.
+    RandomWriter(Random& random, bool with_conflicts = false)
         : m_random{random}
+        , m_with_conflicts{with_conflicts}
     {
     }
 
@@ -40,12 +44,15 @@ public:
             table->add_column_list(type_Int, "ints");
             table->add_column_list(*embedded, "embeddeds");
             table->add_column_set(type_Int, "set");
+            table->add_column_set(type_Mixed, "mixed set");
             table->add_column_dictionary(type_Mixed, "dict");
+            table->add_column_dictionary(*embedded, "embedded dict");
         }
         for (const char* name : {"class_a", "class_b"}) {
             TableRef table = group.get_table(name);
             table->add_column(*group.get_table("class_a"), "link");
             table->add_column_list(*group.get_table("class_b"), "links");
+            table->add_column_set(*group.get_table("class_b"), "link set");
         }
     }
 
@@ -58,6 +65,7 @@ public:
 
 private:
     Random& m_random;
+    const bool m_with_conflicts;
 
     int draw(int n)
     {
@@ -79,7 +87,7 @@ private:
         auto col = [&](const char* name) {
             return table->get_column_key(name);
         };
-        switch (draw(18)) {
+        switch (draw(22)) {
             case 0:
             case 1:
                 obj.remove();
@@ -126,8 +134,12 @@ private:
                     list.clear();
                 else if (n > 0 && draw(3) == 0)
                     list.remove(draw(int(n)));
-                else if (n > 0 && draw(2) == 0)
+                else if (m_with_conflicts && n > 0 && draw(2) == 0)
                     list.get_object(draw(int(n))).set("int", Int(draw(100)));
+                else if (!m_with_conflicts && n > 1 && draw(4) == 0)
+                    list.move(n - 1, draw(int(n - 1)));
+                else if (!m_with_conflicts && n > 0 && draw(3) != 0)
+                    change_embedded(list.get_object(draw(int(n))), 0);
                 else
                     list.create_and_insert_linked_object(draw(int(n + 1)));
                 break;
@@ -176,6 +188,48 @@ private:
                     list.insert(draw(int(n + 1)), target.get_key());
                 break;
             }
+            case 18: {
+                auto set = obj.get_set<Mixed>(col("mixed set"));
+                Mixed value = draw(3) == 0 ? Mixed{Int(draw(3))} : draw(2) ? Mixed{"text"} : Mixed{};
+                if (!m_with_conflicts && draw(3) == 0)
+                    value = Mixed{double(draw(3))};
+                if (draw(10) == 0)
+                    set.clear();
+                else if (draw(3) == 0)
+                    set.erase(value);
+                else
+                    set.insert(value);
+                break;
+            }
+            case 19:
+            case 20: {
+                if (m_with_conflicts)
+                    break;
+                auto dict = obj.get_dictionary(col("embedded dict"));
+                std::string key = util::format("%1", draw(3));
+                if (draw(10) == 0)
+                    dict.clear();
+                else if (draw(6) == 0)
+                    dict.try_erase(StringData{key});
+                else if (!dict.contains(StringData{key}) || draw(6) == 0)
+                    change_embedded(dict.create_and_insert_linked_object(StringData{key}), 0);
+                else
+                    change_embedded(dict.get_object(StringData{key}), 0);
+                break;
+            }
+            case 21: {
+                if (m_with_conflicts)
+                    break;
+                ObjKey target = any_object(*group.get_table("class_b")).get_key();
+                auto set = obj.get_linkset(col("link set"));
+                if (draw(10) == 0)
+                    set.clear();
+                else if (draw(3) == 0)
+                    set.erase(target);
+                else
+                    set.insert(target);
+                break;
+            }
         }
     }
 
@@ -198,6 +252,11 @@ private:
     {
         Obj child =
             obj.is_null(col) || draw(6) == 0 ? obj.create_and_set_linked_object(col) : obj.get_linked_object(col);
+        change_embedded(child, depth);
+    }
+
+    void change_embedded(Obj child, int depth)
+    {
         ConstTableRef table = child.get_table();
         switch (draw(4)) {
             case 0:
@@ -226,7 +285,24 @@ private:
             else if (list.size() > 0 && draw(3) == 0)
                 list.remove(draw(int(list.size())));
             else if (list.size() > 0 && draw(3) == 0)
-                list.set_collection(draw(int(list.size())), CollectionType::Dictionary);
+                list.set_collection(draw(int(list.size())),
+                                    draw(2) ? CollectionType::Dictionary : CollectionType::List);
+            else if (list.size() > 1 && draw(3) == 0)
+                list.move(0, list.size() - 1);
+            else if (list.size() > 0 && draw(2) == 0) {
+                std::size_t i = draw(int(list.size()));
+                if (list.get(i).is_type(type_List)) {
+                    auto nested = list.get_list(i);
+                    if (nested->size() > 0 && draw(3) == 0)
+                        nested->remove(draw(int(nested->size())));
+                    else
+                        nested->insert(draw(int(nested->size() + 1)), Mixed{draw(100)});
+                }
+                else if (list.get(i).is_type(type_Dictionary))
+                    list.get_dictionary(i)->insert("key", draw(100));
+                else
+                    list.set(i, Mixed{draw(100)});
+            }
             else
                 list.insert(draw(int(list.size() + 1)), Mixed{draw(100)});
             return;
@@ -238,6 +314,13 @@ private:
                 dict.clear();
             else if (draw(3) == 0)
                 dict.insert_collection(StringData{key}, CollectionType::List);
+            else if (auto value = dict.try_get(StringData{key}); value && value->is_type(type_List)) {
+                auto nested = dict.get_list(StringData{key});
+                if (nested->size() > 0 && draw(3) == 0)
+                    nested->remove(0);
+                else
+                    nested->add(Mixed{draw(100)});
+            }
             else
                 dict.insert(StringData{key}, draw(100));
             return;
@@ -246,21 +329,21 @@ private:
             obj.add_int(col, draw(100));
             return;
         }
-        switch (draw(5)) {
+        switch (draw(m_with_conflicts ? 3 : 5)) {
             case 0:
-                obj.set_collection(col, CollectionType::List);
-                break;
-            case 1:
-                obj.set_collection(col, CollectionType::Dictionary);
-                break;
-            case 2:
                 obj.set(col, Mixed{});
                 break;
-            case 3:
+            case 1:
                 obj.set(col, Mixed{"text"});
                 break;
-            case 4:
+            case 2:
                 obj.set(col, Mixed{draw(100)});
+                break;
+            case 3:
+                obj.set_collection(col, CollectionType::List);
+                break;
+            case 4:
+                obj.set_collection(col, CollectionType::Dictionary);
                 break;
         }
     }

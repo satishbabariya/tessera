@@ -250,8 +250,9 @@ away needs the ones it missed. When every client has confirmed that it has a
 change, and a later change has replaced it, the server removes it and uses the
 space again. So the size of a file mostly follows how much data there is, and not
 how often it was changed. A record of a few dozen bytes stays for every change
-that was uploaded. It costs no client anything, and `--no-history-compaction`
-turns it off.
+that was uploaded, and for every deleted object, every dictionary key and every
+member of a set that was ever used. It costs no client anything, and
+`--no-history-compaction` turns it off.
 
 A client that never comes back, such as a lost phone, never confirms anything.
 Nothing after its last visit can be removed, and the file grows from then on. To

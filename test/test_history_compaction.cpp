@@ -2,6 +2,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <tessera/db.hpp>
@@ -221,10 +222,12 @@ TEST(HistoryCompaction_ConflictingClients)
         auto seed = std::uint_fast32_t(produce_nondeterministic_random_seed());
         test_context.logger->info("Seed is %1", seed);
         Random random{seed};
-        RandomWriter writer{random};
+        RandomWriter writer{random, true};
 
         TEST_DIR(server_dir);
-        ClientServerFixture fixture{server_dir, test_context};
+        ClientServerFixture::Config config;
+        config.server_enable_download_bootstrap_cache = random.draw_bool();
+        ClientServerFixture fixture{server_dir, test_context, std::move(config)};
         fixture.start();
 
         std::vector<std::unique_ptr<DBTestPathGuard>> paths;
@@ -314,7 +317,7 @@ TEST(HistoryCompaction_Interrupted)
     auto seed = std::uint_fast32_t(produce_nondeterministic_random_seed());
     test_context.logger->info("Seed is %1", seed);
     Random random{seed};
-    RandomWriter writer{random};
+    RandomWriter writer{random, true};
     auto write_some = [&](int n) {
         for (int i = 0; i < n; ++i) {
             write(random.draw_bool() ? *db_1 : *db_2, [&](Group& group) {
@@ -473,6 +476,49 @@ TEST(HistoryCompaction_FileSize)
     // how far compaction gets behind the clients. Without compaction the file
     // would hold the data once for every round.
     SizeType data_size = num_objects * 1000;
+    CHECK_LESS(util::File::get_size_static(path), num_rounds / 2 * data_size);
+}
+
+
+// Neither must changing collections that are never cleared.
+TEST(HistoryCompaction_FileSizeWithCollections)
+{
+    TEST_DIR(server_dir);
+    TEST_CLIENT_DB(db_1);
+    TEST_CLIENT_DB(db_2);
+    const int num_elements = 200;
+    const int num_rounds = 150;
+    std::string path;
+    {
+        ClientServerFixture fixture{server_dir, test_context};
+        fixture.start();
+        path = fixture.map_virtual_to_real_path("/test");
+        write(*db_1, [&](Group& group) {
+            TableRef table = group.add_table_with_primary_key("class_table", type_Int, "id");
+            table->add_column_list(type_String, "list");
+            table->add_column_dictionary(type_String, "dictionary");
+            table->create_object_with_primary_key(0);
+        });
+        std::vector<Session> sessions;
+        sessions.push_back(fixture.make_session(db_1, "/test"));
+        sessions.push_back(fixture.make_session(db_2, "/test"));
+        for (int i = 0; i < num_rounds; ++i) {
+            write(*db_1, [&](Group& group) {
+                std::string value(1000, char('a' + i % 26));
+                Obj obj = *group.get_table("class_table")->begin();
+                auto list = obj.get_list<String>("list");
+                auto dictionary = obj.get_dictionary("dictionary");
+                for (int j = 0; j < num_elements / 2; ++j) {
+                    if (list.size() == num_elements / 2)
+                        list.remove(0);
+                    list.add(StringData{value});
+                    dictionary.insert(StringData{util::format("%1", j)}, StringData{value});
+                }
+            });
+            wait_for_all(sessions);
+        }
+    }
+    SizeType data_size = num_elements * 1000;
     CHECK_LESS(util::File::get_size_static(path), num_rounds / 2 * data_size);
 }
 
@@ -808,6 +854,70 @@ TEST(HistoryCompaction_DownloadCache)
             session_2.wait_for_upload_complete_or_client_stopped();
         }
     }
+}
+
+
+// The same, where the new client has made changes already. How they are merged
+// with the history depends on elements that are not in the list any more.
+TEST(HistoryCompaction_DownloadCacheAndOfflineChanges)
+{
+    TEST_DIR(server_dir);
+    TEST_CLIENT_DB(db_1);
+    TEST_CLIENT_DB(db_away);
+    TEST_CLIENT_DB(db_new);
+    TEST_CLIENT_DB(db_offline);
+    ClientServerFixture::Config config;
+    config.server_enable_download_bootstrap_cache = true;
+    ClientServerFixture fixture{server_dir, test_context, std::move(config)};
+    fixture.start();
+    auto create_list = [](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_table", type_Int, "id");
+        table->add_column_list(type_Int, "list");
+        table->create_object_with_primary_key(0);
+    };
+    auto get_list = [](const Group& group) {
+        return group.get_table("class_table")->begin()->get_list<Int>("list");
+    };
+    auto synchronize = [&](DBRef& db) {
+        Session session = fixture.make_session(db, "/test");
+        session.wait_for_upload_complete_or_client_stopped();
+        session.wait_for_download_complete_or_client_stopped();
+        session.wait_for_upload_complete_or_client_stopped();
+    };
+    write(*db_1, create_list);
+    synchronize(db_1);
+    // Nothing is compacted before this one has confirmed the rest
+    synchronize(db_away);
+
+    // Insertions in the same place are ordered by the time they were made
+    auto replace_element = [&](Int value) {
+        write(*db_1, [&](Group& group) {
+            auto list = get_list(group);
+            list.insert(0, value);
+            if (list.size() > 1)
+                list.remove(1);
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    };
+    replace_element(1);
+    write(*db_offline, [&](Group& group) {
+        create_list(group);
+        get_list(group).add(2);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    replace_element(3);
+    synchronize(db_1);
+
+    synchronize(db_new); // Makes the message
+    synchronize(db_away);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // Compacts the history
+    synchronize(db_offline);
+    synchronize(db_1);
+    synchronize(db_offline);
+    ReadTransaction rt_1{db_1};
+    ReadTransaction rt_2{db_offline};
+    CHECK_EQUAL(get_list(rt_1.get_group()).size(), 2);
+    CHECK(compare_groups(rt_1, rt_2, *test_context.logger));
 }
 
 

@@ -332,6 +332,26 @@ int64_t ArrayMixed::get_key(size_t ndx) const
     return 0;
 }
 
+int64_t ArrayMixed::take(size_t ndx)
+{
+    int64_t key = get_key(ndx);
+    if (key != 0)
+        set_key(ndx, 0);
+    erase_linked_payload(ndx, false);
+    m_composite.set(ndx, 0);
+    return key;
+}
+
+void ArrayMixed::put(size_t ndx, Mixed value, int64_t key)
+{
+    TESSERA_ASSERT(is_null(ndx));
+    set(ndx, value);
+    if (key != 0) {
+        ensure_keys();
+        set_key(ndx, key);
+    }
+}
+
 void ArrayMixed::verify() const
 {
     // TODO: Implement

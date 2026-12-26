@@ -1545,7 +1545,7 @@ void ServerHistory::verify() const
     // Check history entries
     std::int_fast64_t accum_byte_size = 0;
     // The sizes are corrected at the end of a compaction, so until then they
-    // are those from before it.
+    // are those from before it, and say nothing about single entries.
     bool compaction_unfinished =
         (get_compacted_until_version() != 0 &&
          m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0);
@@ -1608,10 +1608,7 @@ void ServerHistory::verify() const
 
         std::size_t changeset_size = ChunkedBinaryData(m_acc->sh_changesets, i).size();
         accum_byte_size += changeset_size;
-        if (compaction_unfinished)
-            TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.get(i) >= accum_byte_size);
-        else
-            TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.get(i) == accum_byte_size);
+        TESSERA_ASSERT(compaction_unfinished || m_acc->sh_cumul_byte_sizes.get(i) == accum_byte_size);
     }
 
     // Check client file entries
@@ -2260,6 +2257,20 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
         return false;
     expire_clients_behind(state.m_limit, params, now, logger); // Throws
 
+    if (state.m_num_pending != 0) {
+        modify_changeset(state.m_oldest_version, [&](Changeset& changeset) {
+            ChangesetCompactor::remove_pending(changeset, state.m_num_pending); // Throws
+        });                                                                     // Throws
+        state.m_num_pending = 0;
+    }
+    auto add_pending = [&] {
+        if (!state.m_compactor.has_pending()) // Throws
+            return;
+        modify_changeset(state.m_oldest_version, [&](Changeset& changeset) {
+            state.m_num_pending = state.m_compactor.add_pending(changeset); // Throws
+        });                                                                 // Throws
+    };
+
     std::size_t size = 0;
     version_type begin_position = state.m_position;
     while (state.m_position > 0 && size < params.max_step_size &&
@@ -2278,20 +2289,22 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
             // It is up to the clients to complain about it. What it does to
             // the earlier ones is unknown.
             logger.error("Could not read the changeset of version %1: %2", version, e.what()); // Throws
+            add_pending();                                                                     // Throws
+            state.m_num_pending = 0;                                                           // They stay
             state.m_compactor.forget();
             continue;
         }
         if (state.m_compactor.compact(changeset, version)) // Throws
             set_changeset(version, changeset);             // Throws
+        state.m_oldest_version = version;
     }
 
-    for (const auto& [version, adjustments] : state.m_compactor.take_adjustments()) {
-        Changeset changeset;
-        ChunkedBinaryInputStream in{get_changeset(version)};
-        parse_changeset(in, changeset);                                // Throws
-        ChangesetCompactor::apply_adjustments(changeset, adjustments); // Throws
-        set_changeset(version, changeset);                             // Throws
+    for (const auto& entry : state.m_compactor.take_adjustments()) {
+        modify_changeset(entry.first, [&](Changeset& changeset) {
+            ChangesetCompactor::apply_adjustments(changeset, entry.second); // Throws
+        });                                                                 // Throws
     }
+    add_pending(); // Throws
 
     if (state.m_position > 0)
         return true;
@@ -2320,6 +2333,19 @@ bool ServerHistory::finish_compaction(CompactionState& state, const CompactionPa
                 state.m_size_after); // Throws
     state = {};
     return true;
+}
+
+
+void ServerHistory::modify_changeset(version_type server_version, util::FunctionRef<void(Changeset&)> func)
+{
+    Changeset changeset;
+    ChunkedBinaryData data = get_changeset(server_version);
+    if (data.size() != 0) {
+        ChunkedBinaryInputStream in{data};
+        parse_changeset(in, changeset); // Throws
+    }
+    func(changeset);                          // Throws
+    set_changeset(server_version, changeset); // Throws
 }
 
 

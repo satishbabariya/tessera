@@ -139,6 +139,40 @@ different:
     return false;
 }
 
+// The same as above, but also compares what collections in the values contain.
+// Those are the same to operator==() if they are of the same kind.
+bool compare_mixed_dictionaries(const Dictionary& a, const Dictionary& b);
+
+bool compare_mixed_lists(const Lst<Mixed>& a, const Lst<Mixed>& b)
+{
+    if (!compare_arrays(a, b))
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a.get(i).is_type(type_List) && !compare_mixed_lists(*a.get_list(i), *b.get_list(i)))
+            return false;
+        if (a.get(i).is_type(type_Dictionary) &&
+            !compare_mixed_dictionaries(*a.get_dictionary(i), *b.get_dictionary(i)))
+            return false;
+    }
+    return true;
+}
+
+bool compare_mixed_dictionaries(const Dictionary& a, const Dictionary& b)
+{
+    if (!compare_dictionaries(a, b))
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto [key, value] = a.get_pair(i);
+        if (value.is_type(type_List) &&
+            !compare_mixed_lists(*a.get_list(key.get_string()), *b.get_list(key.get_string())))
+            return false;
+        if (value.is_type(type_Dictionary) &&
+            !compare_mixed_dictionaries(*a.get_dictionary(key.get_string()), *b.get_dictionary(key.get_string())))
+            return false;
+    }
+    return true;
+}
+
 struct Column {
     StringData name;
     ColKey key_1, key_2;
@@ -382,7 +416,7 @@ bool compare_lists(const Column& col, const Obj& obj_1, const Obj& obj_2, util::
         case type_Mixed: {
             auto a = obj_1.get_list<Mixed>(col.key_1);
             auto b = obj_2.get_list<Mixed>(col.key_2);
-            if (!compare_arrays(a, b)) {
+            if (!compare_mixed_lists(a, b)) {
                 logger.error("List mismatch in column '%1'", col.name);
                 return false;
             }
@@ -585,30 +619,18 @@ bool compare_sets(const Column& col, const Obj& obj_1, const Obj& obj_2, util::L
             auto target_table_1 = a.get_target_table();
             auto target_table_2 = b.get_target_table();
 
-            std::size_t n = a.size();
-            for (std::size_t i = 0; i < n; ++i) {
-                ObjKey link_1 = a.get(i);
-                ObjKey link_2 = b.get(i);
-
-                if (link_1.is_unresolved() || link_2.is_unresolved()) {
-                    // if one link is unresolved, the other should also be unresolved
-                    if (!link_1.is_unresolved() || !link_2.is_unresolved()) {
-                        logger.error("Value mismatch in column '%1' at index %2 of the link "
-                                     "set (%3 vs %4)",
-                                     col.name, i, link_1, link_2);
-                        return false;
-                    }
+            // The order is that of the object keys, which can be different
+            auto get_targets = [](const LnkSet& set, const Table& target_table) {
+                std::multiset<Mixed> targets;
+                for (std::size_t i = 0; i < set.size(); ++i) {
+                    ObjKey link = set.get(i);
+                    targets.insert(link.is_unresolved() ? Mixed{} : target_table.get_primary_key(link));
                 }
-                else {
-                    Mixed target_oid_1 = target_table_1->get_primary_key(link_1);
-                    Mixed target_oid_2 = target_table_2->get_primary_key(link_2);
-                    if (target_oid_1 != target_oid_2) {
-                        logger.error("Value mismatch in column '%1' at index %2 of the link "
-                                     "set (%3 vs %4)",
-                                     col.name, i, link_1, link_2);
-                        return false;
-                    }
-                }
+                return targets;
+            };
+            if (get_targets(a, *target_table_1) != get_targets(b, *target_table_2)) {
+                logger.error("Link set mismatch in column '%1'", col.name);
+                return false;
             }
             break;
         }
@@ -617,6 +639,25 @@ bool compare_sets(const Column& col, const Obj& obj_1, const Obj& obj_2, util::L
             break;
     }
 
+    return true;
+}
+
+bool compare_embedded_dictionaries(Dictionary& a, Dictionary& b, util::Logger& logger)
+{
+    if (a.size() != b.size())
+        return false;
+    std::vector<Column> columns;
+    bool schemas_equal = compare_schemas(*a.get_target_table(), *b.get_target_table(), logger, &columns);
+    TESSERA_ASSERT(schemas_equal);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto [key_1, value_1] = a.get_pair(i);
+        auto [key_2, value_2] = b.get_pair(i);
+        if (key_1 != key_2 || value_1.is_null() != value_2.is_null())
+            return false;
+        if (!value_1.is_null() &&
+            !compare_objects(a.get_object(key_1.get_string()), b.get_object(key_2.get_string()), columns, logger))
+            return false;
+    }
     return true;
 }
 
@@ -644,7 +685,13 @@ bool compare_objects(const Obj& obj_1, const Obj& obj_2, const std::vector<Colum
         if (col.is_dictionary()) {
             auto a = obj_1.get_dictionary(col.key_1);
             auto b = obj_2.get_dictionary(col.key_2);
-            if (!compare_dictionaries(a, b)) {
+            if (auto target_table = a.get_target_table(); target_table && target_table->is_embedded()) {
+                if (!compare_embedded_dictionaries(a, b, logger)) {
+                    logger.error("Dictionary mismatch in column '%1'", col.name);
+                    equal = false;
+                }
+            }
+            else if (!compare_mixed_dictionaries(a, b)) {
                 logger.error("Dictionary mismatch in column '%1'", col.name);
                 equal = false;
             }
@@ -777,6 +824,14 @@ bool compare_objects(const Obj& obj_1, const Obj& obj_2, const std::vector<Colum
                 auto b = obj_2.get<Mixed>(col.key_2);
                 if (a != b) {
                     logger.error("Value mismatch in column '%1' (%2 vs %3)", col.name, a, b);
+                    equal = false;
+                }
+                else if (a.is_type(type_List) ? !compare_mixed_lists(obj_1.get_list<Mixed>(col.key_1),
+                                                                     obj_2.get_list<Mixed>(col.key_2))
+                                              : a.is_type(type_Dictionary) &&
+                                                    !compare_mixed_dictionaries(obj_1.get_dictionary(col.key_1),
+                                                                                obj_2.get_dictionary(col.key_2))) {
+                    logger.error("Collection mismatch in column '%1'", col.name);
                     equal = false;
                 }
                 continue;

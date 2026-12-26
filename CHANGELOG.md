@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+* **Lists, sets and dictionaries that keep changing no longer make the sync
+  server's files grow without limit.** The server now also removes list elements
+  that were erased, movements of elements, and replaced elements, dictionary
+  values and set members, once every client has them. Before, it did so only when
+  the whole collection was cleared or replaced. This includes collections inside
+  other collections and embedded objects. A small record stays for every
+  dictionary key and every member of a set that was ever used.
+
+### Fixed
+
+* **Moving or swapping a list or dictionary inside a list in a `Mixed` property
+  damaged the file.** The moved collection was destroyed, but still referred to.
+  Every earlier version does this, with and without sync. A file where that
+  happened can stay damaged after the upgrade.
+
+### Internal
+
+* The comparison of databases in tests also compares what is inside collections in
+  `Mixed` values, and embedded objects in dictionaries.
+
 ## 0.9.0 (2026-12-25)
 
 ### What 0.9.0 changes for you

@@ -3490,6 +3490,8 @@ TEST(Sync_UploadDownloadProgress_4)
 
     ClientServerFixture::Config config;
     config.max_download_size = size_t(1e5);
+    // The second changeset replaces the value from the first one
+    config.disable_history_compaction = true;
     ClientServerFixture fixture(server_dir, test_context, std::move(config));
     fixture.start();
 
