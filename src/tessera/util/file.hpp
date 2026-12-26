@@ -470,10 +470,20 @@ public:
     /// particular reason).
     static void move(const std::string& old_path, const std::string& new_path);
 
+    /// Put the file at \a new_file_path in the place of the one at \a path, in
+    /// the same directory. If the process or the system crashes, there is either
+    /// the one or the other at \a path, as long as the new file was synced
+    /// before, and the file system makes renaming atomic, as NTFS and the usual
+    /// ones on other platforms do.
+    ///
+    /// On Windows, this fails if anyone has one of the files open. If it fails,
+    /// both files are as they were.
+    static void replace(const std::string& path, const std::string& new_file_path);
+
     /// Create an empty file that can be accessed by the same users as the file
-    /// at \a other_path, and never by others, not even for a moment. The owner
-    /// and group are also the same, if this process is allowed to set them. On
-    /// Windows, it is an ordinary new file.
+    /// at \a other_path, and never by others, not even for a moment. Except on
+    /// Windows, the owner and group are also the same, if this process is allowed
+    /// to set them.
     ///
     /// \throw Exists if there already is a file at \a path.
     static void create_with_same_access(const std::string& path, const std::string& other_path);

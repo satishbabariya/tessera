@@ -1574,9 +1574,9 @@ void DB::create_new_history(std::unique_ptr<Replication> repl)
     m_history = std::move(repl);
 }
 
-// WARNING / FIXME: compact() should NOT be exposed publicly on Windows because it's not crash safe! It may
-// corrupt your database if something fails.
-// Tracked by https://github.com/realm/realm-core/issues/4111
+// A crash during compact() leaves the original file or the complete new one: The
+// new one is on the disk before it takes the place of the original, and
+// File::replace() does that in one step.
 
 // A note about lock ordering.
 // The local mutex, m_mutex, guards transaction start/stop and map/unmap of the lock file.
@@ -1688,7 +1688,15 @@ bool DB::compact(bool bump_version_number, std::optional<const char*> output_enc
         tr->close_read_with_lock();
         m_alloc.detach();
 
-        util::File::move(tmp_path, m_db_path);
+        try {
+            File::replace(m_db_path, tmp_path); // Throws
+        }
+        catch (...) {
+            // Such as when another program has the file open on Windows. The
+            // original file is still in place.
+            File::try_remove(tmp_path);
+            throw;
+        }
 
         SlabAlloc::Config cfg;
         cfg.session_initiator = true;

@@ -994,7 +994,10 @@ ref_type SlabAlloc::read_and_validate_header(util::File& file, const std::string
             TESSERA_ASSERT_EX(header->m_mnemonic[2] == uint8_t('S'), header->m_mnemonic[2], path);
             TESSERA_ASSERT_EX(header->m_mnemonic[3] == uint8_t('S'), header->m_mnemonic[3], path);
             TESSERA_ASSERT_EX(header->m_top_ref[0] == 0xFFFFFFFFFFFFFFFFULL, header->m_top_ref[0], path);
-            TESSERA_ASSERT_EX(header->m_top_ref[1] == 0, header->m_top_ref[1], path);
+            // Already set if convert_from_streaming_form() was interrupted before it
+            // could select it. The conversion is then done again.
+            TESSERA_ASSERT_EX(header->m_top_ref[1] == 0 || header->m_top_ref[1] == footer->m_top_ref,
+                              header->m_top_ref[1], footer->m_top_ref, path);
             TESSERA_ASSERT_EX(footer->m_magic_cookie == footer_magic_cookie, footer->m_magic_cookie, path);
         }
         return top_ref;

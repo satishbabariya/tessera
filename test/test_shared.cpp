@@ -20,6 +20,7 @@
 #ifdef TEST_SHARED
 
 #include <condition_variable>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -39,6 +40,7 @@
 #define ENABLE_ROBUST_AGAINST_DEATH_DURING_WRITE
 #else
 #include <windows.h>
+#include <sddl.h>
 #endif
 
 #include <tessera.hpp>
@@ -2951,7 +2953,142 @@ TEST(Shared_CompactKeepsPermissions)
         CHECK(ReadTransaction{db}.has_table("table"));
     }
 }
+#else
+TEST(Shared_CompactKeepsPermissions)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(path);
+    {
+        WriteTransaction wt(db);
+        wt.add_table("table");
+        wt.commit();
+    }
+    std::wstring wide_path = std::filesystem::u8path(std::string(path)).wstring();
+    auto get_permissions = [&] {
+        DWORD size = 0;
+        GetFileSecurityW(wide_path.c_str(), DACL_SECURITY_INFORMATION, nullptr, 0, &size);
+        std::vector<char> descriptor(size);
+        CHECK(GetFileSecurityW(wide_path.c_str(), DACL_SECURITY_INFORMATION, descriptor.data(), size, &size));
+        LPSTR string = nullptr;
+        CHECK(ConvertSecurityDescriptorToStringSecurityDescriptorA(descriptor.data(), SDDL_REVISION_1,
+                                                                   DACL_SECURITY_INFORMATION, &string, nullptr));
+        std::string result = string ? string : "";
+        LocalFree(string);
+        return result;
+    };
+    std::string default_permissions = get_permissions();
+    // Only for the owner and administrators, and nothing from the directory
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    CHECK(ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;FA;;;OW)(A;;FA;;;BA)", SDDL_REVISION_1,
+                                                               &descriptor, nullptr));
+    CHECK(SetFileSecurityW(wide_path.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                           descriptor));
+    LocalFree(descriptor);
+    std::string permissions = get_permissions();
+    CHECK_NOT_EQUAL(permissions, default_permissions);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(db->compact());
+        CHECK_EQUAL(get_permissions(), permissions);
+        CHECK(ReadTransaction{db}.has_table("table"));
+    }
+}
+
+// Another program that reads the file keeps it from being replaced. Nothing must
+// be lost then.
+TEST(Shared_CompactWhileFileIsOpenElsewhere)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    {
+        DBRef db = DB::create(path);
+        {
+            WriteTransaction wt(db);
+            wt.add_table("table");
+            wt.commit();
+        }
+        File other{std::string(path)};
+        CHECK_THROW(db->compact(), FileAccessError);
+    }
+    CHECK_NOT(File::exists(std::string(path) + ".tmp_compaction_space"));
+    DBRef db = DB::create(path);
+    CHECK(ReadTransaction{db}.has_table("table"));
+    CHECK(db->compact());
+    CHECK(ReadTransaction{db}.has_table("table"));
+}
 #endif
+
+// A process that does nothing but write and compact is killed again and again.
+// What it had committed must be there every time.
+NONCONCURRENT_TEST_IF(Shared_CompactKilled, testing_supports_spawn_process)
+{
+    test_util::TestDirGuard test_dir(get_test_path(test_context.get_test_name(), ".test-dir"), false);
+    test_dir.do_remove = SpawnedProcess::is_parent();
+    const std::string path = std::string(test_dir) + "/db.tess";
+    // Holds how many transactions are known to have been committed
+    const std::string progress_path = std::string(test_dir) + "/progress";
+    auto create_db = [&] {
+        return DB::create(path, DBOptions(crypt_key()));
+    };
+    auto get_number = [](const Group& group) {
+        return group.get_table("table")->begin()->get<Int>("number");
+    };
+
+    if (SpawnedProcess::is_parent()) {
+        test_dir.clean_dir();
+        auto tr = create_db()->start_write();
+        TableRef table = tr->add_table("table");
+        table->add_column(type_Int, "number");
+        table->add_column(type_Binary, "data");
+        table->create_object();
+        tr->commit();
+    }
+
+    const int num_rounds = 20;
+    Int number = 0;
+    for (int i = 0; i < num_rounds; ++i) {
+        auto process = test_util::spawn_process(test_context.test_details.test_name, "compacting");
+        if (process->is_child()) {
+            DBRef db = create_db();
+            File progress{progress_path, File::mode_Write};
+            for (Int n = get_number(*db->start_read());;) {
+                for (int j = 0; j < 3; ++j) {
+                    auto tr = db->start_write();
+                    Obj obj = *tr->get_table("table")->begin();
+                    std::string data(100'000, char(++n % 128));
+                    obj.set("number", n);
+                    obj.set("data", BinaryData{data});
+                    tr->commit();
+                }
+                std::string line = util::format("%1\n", n);
+                progress.write(0, line.data(), line.size());
+                TESSERA_ASSERT_RELEASE(db->compact());
+            }
+        }
+        // Let it get going first
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+        Int known_number = 0;
+        while (known_number <= number && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::ifstream in{progress_path};
+            std::string line;
+            // Without the end of the line, it may be only a part of the number
+            if (std::getline(in, line) && !in.eof())
+                known_number = std::stoll(line);
+        }
+        CHECK_GREATER(known_number, number);
+        std::this_thread::sleep_for(std::chrono::microseconds(fastrand(20'000)));
+        process->kill();
+
+        DBRef db = create_db();
+        auto tr = db->start_read();
+        tr->verify();
+        number = get_number(*tr);
+        CHECK_GREATER_EQUAL(number, known_number);
+        BinaryData data = tr->get_table("table")->begin()->get<BinaryData>("data");
+        CHECK_EQUAL(data.size(), 100'000);
+        CHECK_EQUAL(int(data[0]), int(number % 128));
+        CHECK_EQUAL(int(data[data.size() - 1]), int(number % 128));
+    }
+}
 
 TEST_IF(Shared_CompactEncrypt, TESSERA_ENABLE_ENCRYPTION)
 {

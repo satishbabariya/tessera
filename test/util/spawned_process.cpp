@@ -122,6 +122,23 @@ int SpawnedProcess::wait_for_child_to_finish()
 #endif
 }
 
+void SpawnedProcess::kill()
+{
+    TESSERA_ASSERT_RELEASE(is_parent());
+#ifndef _WIN32
+    ::kill(m_pid, SIGKILL);
+    int ret = 0;
+    do {
+        ret = waitpid(m_pid, nullptr, 0);
+    } while (ret == -1 && errno == EINTR);
+    TESSERA_ASSERT_RELEASE_EX(ret != -1, errno, m_pid, m_test_name, m_identifier);
+#else
+    TerminateProcess(m_process.hProcess, 1);
+    auto status = WaitForSingleObject(m_process.hProcess, INFINITE);
+    TESSERA_ASSERT_RELEASE_EX(status == WAIT_OBJECT_0, status, m_test_name, m_identifier);
+#endif
+}
+
 static std::stringstream s_ss;
 static void signal_handler(int signal)
 {

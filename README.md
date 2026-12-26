@@ -274,8 +274,9 @@ never expires, and the server waits a few hours longer than you say.
 Space inside a file is used again but not given back while the file is open. When
 a server opens a file of which more than half is free, it makes the file smaller,
 so a restart is what shrinks a file that has become much too large. That needs
-room on the disk for a copy of the data. A server embedded in a program on Windows
-does not do this.
+room on the disk for a copy of the data. On Windows, it also needs that no other
+program has the file open at that moment; otherwise the server logs a warning and
+tries again the next time.
 
 Removed changes cannot be brought back, and **a server older than 0.9.0 cannot
 open a file that 0.9.0 has opened**. Make a backup of the directory before you
