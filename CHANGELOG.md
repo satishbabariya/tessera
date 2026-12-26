@@ -1,6 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-26)
+
+### What 0.10.0 changes for you
+
+**Upgrade clients and servers if you move elements of lists in `Mixed`
+properties.** Moving or swapping a list or dictionary that is inside such a list
+damaged the file, in every earlier version, with and without sync.
+
+**Upgrade the server if clients you do not control can connect to it.** An upload
+could stop it.
+
+**Your server's files stop growing with every change to a list, set or
+dictionary.** 0.9.0 did this for values that are replaced, and for collections
+only when they were cleared. You do not have to do anything, and files that have
+already grown get smaller too.
+
+You can go back to 0.9.0: the sync protocol, the database file format and the
+server's history format are as they were. 0.10.0 works with 0.7, 0.8 and 0.9
+clients and servers.
+
+### What 0.10.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- **Clients that change the same data at the same time can end up with different
+  data for good, or one can become unable to upload,** if the data is one of
+  these: lists and dictionaries in `Mixed` properties, lists or dictionaries of
+  embedded objects, and sets of links whose objects are deleted. This is not new.
+  Other properties and collections are not affected as far as the tests show. See
+  `docs/findings/5-lists-that-keep-changing.md`.
+- A server file still grows by a few dozen bytes for every change that is
+  uploaded. A client that never returns keeps the history from its last visit on,
+  unless you set a retention period.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
 
 ### Changed
 
