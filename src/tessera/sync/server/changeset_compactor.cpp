@@ -293,7 +293,7 @@ private:
     template <class T>
     T make_instruction(std::uint32_t index)
     {
-        T instr;
+        T instr{};
         instr.table = intern(*m_table); // Throws
         instr.object = m_object->primary_key;
         if (mpark::holds_alternative<InternString>(instr.object))

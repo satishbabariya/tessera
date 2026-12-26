@@ -508,16 +508,33 @@ TEST(ChangesetCompactor_Sets)
     CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 3);
     fixture.check(history);
 
-    // The set keeps the first of two numbers that are equal
+    // The set keeps the first of two numbers that are equal, so none of these can
+    // go. A single client does not send the others, but several can.
     fixture.write([&](Group& group) {
-        auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col_mixed);
-        set.insert(1);
-        set.insert(1.0);
-        set.insert(1);
+        group.get_table("class_a")->begin()->get_set<Mixed>(col_mixed).insert(1);
     });
     history = fixture.get_history();
+    const std::string insert_int = history.entries.back();
+    Changeset changeset = parse(insert_int);
+    for (Instruction* instr : changeset) {
+        if (auto insert = instr->get_if<Instruction::SetInsert>())
+            insert->value = Instruction::Payload{1.0};
+    }
+    history.entries.push_back(encode(changeset));
+    history.entries.push_back(insert_int);
     history.compact();
-    CHECK(get_all<Instruction::SetInsert>(history)[0].value.type == Instruction::Payload::Type::Int);
+    using Type = Instruction::Payload::Type;
+    std::vector<Type> types;
+    for (const auto& instr : get_all<Instruction::SetInsert>(history))
+        types.push_back(instr.value.type);
+    const std::vector<Type> expected = {Type::Int, Type::Double, Type::Int};
+    CHECK(types.size() >= 3 && std::equal(expected.begin(), expected.end(), types.end() - 3));
+    fixture.check(history);
+
+    // The same one twice in a row is needed only once
+    history.entries.push_back(insert_int);
+    history.compact();
+    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size(), types.size());
     fixture.check(history);
 }
 
