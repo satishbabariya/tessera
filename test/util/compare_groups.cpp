@@ -95,8 +95,7 @@ struct SameMixed {
     static std::pair<std::string, Mixed> get_target(const Table& table, ObjLink link)
     {
         auto target_table = table.get_parent_group()->get_table(link.get_table_key());
-        return {std::string{target_table->get_name()},
-                link.is_unresolved() ? Mixed{} : target_table->get_primary_key(link.get_obj_key())};
+        return {std::string{target_table->get_name()}, target_table->get_primary_key(link.get_obj_key())};
     }
 };
 
