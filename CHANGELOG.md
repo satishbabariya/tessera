@@ -38,6 +38,9 @@ dictionaries in `Mixed` can leave different data somewhat more often than before
 properties.** Moving or swapping a list or dictionary that is inside such a list
 damaged the file, in every earlier version, with and without sync.
 
+**Upgrade if your program or server can be killed while it uses a file.** On Linux,
+the next one to open the file could then wait for ever, in rare cases.
+
 **Upgrade the server if clients you do not control can connect to it.** An upload
 could stop it.
 
@@ -93,6 +96,15 @@ clients and servers.
   damaged the file.** The moved collection was destroyed, but still referred to.
   Every earlier version does this, with and without sync. A file where that
   happened can stay damaged after the upgrade.
+* **Opening a file could wait for ever after another process that used it had been
+  killed**, on Linux. It happened if that process was opening, closing or
+  compacting the file at that moment, and others still had it open, or the system
+  had not released its locks yet. That can take a moment if a monitoring tool is
+  looking at the process. Every earlier version does this.
+* **Opening a file could use wrong versions of its data if a process had been killed
+  during `DB::compact()`**, in the same rare case that its locks were not released
+  yet. That could crash the program or damage the file. Every earlier version does
+  this.
 * **A client could stop the server** with an upload that treats a list as a
   dictionary while another client changes the list. The server now refuses the
   upload.
@@ -103,6 +115,8 @@ clients and servers.
 
 ### Internal
 
+* A sanitizer run in the nightly that does not end now says what its threads wait
+  for.
 * The comparison of databases in tests also compares what is inside collections in
   `Mixed` values, and embedded objects in dictionaries.
 

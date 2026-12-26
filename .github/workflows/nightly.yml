@@ -24,17 +24,19 @@ jobs:
         with: { submodules: recursive }
       - run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
+          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev gdb
       - name: Configure with ${{ matrix.san }}
         env: { CC: clang-18, CXX: clang++-18 }
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
                 -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.san }} -fno-omit-frame-pointer"
       - run: cmake --build build --parallel
+      # Each suite takes up to 15 minutes. One that waits for ever has to say where,
+      # as the log of a job that is stopped does not.
       - name: CoreTests under ${{ matrix.san }}
         run: |
           export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-tests)"
+          tools/verify/run-or-explain.sh 45 "$(tools/verify/test-binary.sh build tessera-tests)"
         env: { UNITTEST_THREADS: 1 }
 
       # The sync suite is where the concurrency lives: real in-process servers,
@@ -49,7 +51,7 @@ jobs:
       - name: SyncTests under ${{ matrix.san }}
         run: |
           export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
+          tools/verify/run-or-explain.sh 45 "$(tools/verify/test-binary.sh build tessera-sync-tests)"
         env: { UNITTEST_THREADS: 1 }
 
       # The object-store layer delivers change notifications from a background
@@ -59,7 +61,7 @@ jobs:
       - name: ObjectStoreTests under ${{ matrix.san }}
         run: |
           export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+          tools/verify/run-or-explain.sh 45 "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
 
   # Tier-1 platforms that cannot run their own tests here. Compiling is a real
   # signal: three of this project's build failures were platform-specific

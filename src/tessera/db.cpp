@@ -30,6 +30,7 @@
 #include <deque>
 #include <thread>
 #include <chrono>
+#include <optional>
 #include <condition_variable>
 
 #include <tessera/disable_sync_to_disk.hpp>
@@ -417,7 +418,12 @@ struct alignas(8) DB::SharedInfo {
     /// Cleared by the daemon when it decides to exit.
     uint8_t daemon_ready = 0; // Offset 42
 
-    uint8_t filler_1; // Offset 43
+    /// Set by compact() from before it replaces the database file until this
+    /// structure describes the new file. If it is set while nobody holds the
+    /// controlmutex, the process that did this has died, and nothing that is said
+    /// here about versions is true for the file. Then the session cannot be joined,
+    /// only restarted. Guarded by the controlmutex.
+    std::atomic<uint8_t> replacing_file = {0}; // Offset 43
 
     /// Stores a history schema version (as returned by
     /// Replication::get_history_schema_version()). Must match across all
@@ -507,7 +513,8 @@ DB::SharedInfo::SharedInfo(Durability dura, Replication::HistoryType ht, int hsv
             std::is_same<decltype(sync_agent_present), uint8_t>::value &&
             offsetof(SharedInfo, daemon_started) == 41 && std::is_same<decltype(daemon_started), uint8_t>::value &&
             offsetof(SharedInfo, daemon_ready) == 42 && std::is_same<decltype(daemon_ready), uint8_t>::value &&
-            offsetof(SharedInfo, filler_1) == 43 && std::is_same<decltype(filler_1), uint8_t>::value &&
+            offsetof(SharedInfo, replacing_file) == 43 &&
+            std::is_same<decltype(replacing_file), std::atomic<uint8_t>>::value &&
             offsetof(SharedInfo, history_schema_version) == 44 &&
             std::is_same<decltype(history_schema_version), uint16_t>::value && offsetof(SharedInfo, filler_2) == 46 &&
             std::is_same<decltype(filler_2), uint16_t>::value && offsetof(SharedInfo, shared_writemutex) == 48 &&
@@ -952,6 +959,7 @@ void DB::open(const std::string& path, const DBOptions& options)
     // us to pick a new lockfile initializer in case the first one crashes without
     // completing the initialization
     std::default_random_engine random_gen;
+    std::optional<std::chrono::steady_clock::time_point> session_restart_deadline;
     for (;;) {
 
         // if we're retrying, we first wait a random time
@@ -963,6 +971,11 @@ void DB::open(const std::string& path, const DBOptions& options)
             int max_delay = (10 - retries_left) * 10;
             int msecs = random_gen() % max_delay;
             millisleep(msecs);
+        }
+        else if (session_restart_deadline) {
+            // Not while holding any lock, and for different times, so that several
+            // that wait for this do not keep each other from it.
+            millisleep(1 + std::random_device{}() % 10);
         }
 
         m_file.open(lockfile_path, File::access_ReadWrite, File::create_Auto, 0); // Throws
@@ -1131,6 +1144,23 @@ void DB::open(const std::string& path, const DBOptions& options)
         // - Waiting for and signalling database changes
         {
             std::lock_guard<InterprocessMutex> lock(m_controlmutex); // Throws
+
+            // The last one to use the lock file died in the middle of compact(), or
+            // failed there. The lock file must be initialized again, which can be
+            // done as soon as nobody has it open. The system may keep the locks of
+            // a dead process for a moment, such as while another program looks at
+            // its memory.
+            if (info->replacing_file) {
+                auto now = std::chrono::steady_clock::now();
+                if (!session_restart_deadline)
+                    session_restart_deadline = now + std::chrono::seconds(30);
+                if (now > *session_restart_deadline) {
+                    throw IncompatibleLockFile(
+                        path, "A compaction of the file did not finish, and the lock file is still in use.");
+                }
+                continue;
+            }
+
             auto version_manager = std::make_unique<FileVersionManager>(m_file, m_versionlist_mutex);
 
             // proceed to initialize versioning and other metadata information related to
@@ -1576,7 +1606,9 @@ void DB::create_new_history(std::unique_ptr<Replication> repl)
 
 // A crash during compact() leaves the original file or the complete new one: The
 // new one is on the disk before it takes the place of the original, and
-// File::replace() does that in one step.
+// File::replace() does that in one step. The lock file may still describe the
+// original then, and is not always initialized again by the next one to open the
+// file, so `SharedInfo::replacing_file` says that it is of no use.
 
 // A note about lock ordering.
 // The local mutex, m_mutex, guards transaction start/stop and map/unmap of the lock file.
@@ -1688,12 +1720,14 @@ bool DB::compact(bool bump_version_number, std::optional<const char*> output_enc
         tr->close_read_with_lock();
         m_alloc.detach();
 
+        info->replacing_file = 1;
         try {
             File::replace(m_db_path, tmp_path); // Throws
         }
         catch (...) {
             // Such as when another program has the file open on Windows. The
             // original file is still in place.
+            info->replacing_file = 0;
             File::try_remove(tmp_path);
             throw;
         }
@@ -1718,6 +1752,7 @@ bool DB::compact(bool bump_version_number, std::optional<const char*> output_enc
             logical_file_size = Group::get_logical_file_size(top);
         }
         m_version_manager->init_versioning(top_ref, logical_file_size, info->latest_version_number);
+        info->replacing_file = 0;
         if (m_logger) {
             auto t2 = std::chrono::steady_clock::now();
             m_logger->log(util::Logger::Level::info, "DB compacted from: %1 to %2 in %3 us", file_size_before,

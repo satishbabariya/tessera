@@ -207,6 +207,22 @@ void wait_for_all(std::vector<Session>& sessions)
     }
 }
 
+// After each compaction, the server waits for ten times as long as it took before it
+// looks again. On a slow machine, that can be longer than all of a test. This makes
+// more changes until the server has done what `is_done` looks for.
+template <class F, class G>
+bool work_until(F&& is_done, G&& work)
+{
+    auto deadline = std::chrono::steady_clock::now() + 5min;
+    while (!is_done()) {
+        if (std::chrono::steady_clock::now() > deadline)
+            return false;
+        std::this_thread::sleep_for(10ms);
+        work();
+    }
+    return true;
+}
+
 using CompactionResult = ServerHistory::CompactionResult;
 using CompactionState = ServerHistory::CompactionState;
 using CompactionParams = ServerHistory::CompactionParams;
@@ -548,6 +564,18 @@ TEST(HistoryCompaction_ShrinkFile)
         sessions.push_back(fixture.make_session(db_2, "/test"));
         func();
         wait_for_all(sessions);
+        if (!compact)
+            return;
+        // The value itself, and once more in the history
+        auto is_compacted = [&] {
+            return ServerFile{path}.db->start_read()->get_used_space() < 3'500'000;
+        };
+        CHECK(work_until(is_compacted, [&] {
+            write(*db_1, [](Group& group) {
+                group.get_table("class_table")->get_object_with_primary_key(0).add_int("value", 1);
+            });
+            wait_for_all(sessions);
+        }));
     };
     run(false, [&] {
         write(*db_1, [&](Group& group) {
@@ -660,9 +688,12 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
         CHECK_EQUAL(get_value(*db_2), 19);
     }
 
-    // The time counts from the last contact
+    // The time counts from the last contact. Make sure that the server has recorded
+    // it before the time passes: If it is still busy with work from before, it does
+    // not know about it yet. In reality, that does not take days.
+    work(20, 21);
     clock.advance(20 * one_day);
-    work(20, 40);
+    work(21, 40);
     {
         Session session_2 = fixture.make_session(db_2, "/test");
         session_2.wait_for_download_complete_or_client_stopped();
@@ -676,7 +707,18 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
     work(40, 42);
     clock.advance(31 * one_day);
     // A client expires only when there is enough to gain from it
-    work(42, 120);
+    int end = 120;
+    work(42, end);
+    {
+        ServerFile file{fixture.map_virtual_to_real_path("/test")};
+        auto is_compacted = [&] {
+            return file.get_history_size() < 40;
+        };
+        CHECK(work_until(is_compacted, [&] {
+            work(end, end + 1);
+            ++end;
+        }));
+    }
     {
         auto pf = util::make_promise_future<SessionErrorInfo>();
         Session::Config session_config;
@@ -710,7 +752,7 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
         Session session_2 = fixture.make_session(db_2, "/test", std::move(session_config));
         session_2.wait_for_upload_complete_or_client_stopped();
         session_2.wait_for_download_complete_or_client_stopped();
-        CHECK_EQUAL(get_value(*db_2), 119);
+        CHECK_EQUAL(get_value(*db_2), end - 1);
         session_1.wait_for_download_complete_or_client_stopped();
         CHECK_EQUAL(db_1->start_read()->get_table("class_table")->size(), recover ? 2 : 1);
     }
