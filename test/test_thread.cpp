@@ -349,6 +349,17 @@ TEST_IF(Thread_RobustMutex, TEST_THREAD_ROBUSTNESS)
     CHECK(robust.m_recover_called);
     robust.m_mutex.unlock();
 
+    // Asking if it is valid after a death must not keep the lock
+    std::thread(&Robust::simulate_death, &robust).join();
+    CHECK(robust.m_mutex.is_valid());
+    bool was_locked = false;
+    std::thread([&] {
+        was_locked = robust.m_mutex.try_lock([] {});
+        if (was_locked)
+            robust.m_mutex.unlock();
+    }).join();
+    CHECK(was_locked);
+
     // Simulate a case where recovery fails or is impossible
     robust.m_recover_called = false;
     std::thread(&Robust::simulate_death, &robust).join();
