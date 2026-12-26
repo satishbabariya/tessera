@@ -1,288 +1,35 @@
 name: nightly
 
 on:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
+# Temporary, on this branch only: looks for a test that sometimes hangs.
 jobs:
-  # TSan matters disproportionately here. The concurrency model is a
-  # shared-memory interprocess mutex plus a lock-free version ringbuffer, which
-  # is exactly the shape of code where data races hide. These are slow, so they
-  # are nightly rather than merge-gating.
-  sanitizers:
-    name: sanitizer ${{ matrix.san }}
-    # Pinned for clang-18, which ubuntu-latest (26.04 since December 2026) does
-    # not carry. See the same note in build.yml.
+  hunt:
+    name: hunt ${{ matrix.suite }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        san: [address, undefined, thread]
+        suite: [tessera-tests, tessera-sync-tests]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { submodules: recursive }
       - run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
-      - name: Configure with ${{ matrix.san }}
-        env: { CC: clang-18, CXX: clang++-18 }
+          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev gdb
+      - env: { CC: clang-18, CXX: clang++-18 }
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-                -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.san }} -fno-omit-frame-pointer"
-      - run: cmake --build build --parallel
-      - name: CoreTests under ${{ matrix.san }}
+                -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
+      - run: cmake --build build --parallel --target ${{ matrix.suite }}
+      - env: { UNITTEST_THREADS: 1, UNITTEST_PROGRESS: 1 }
         run: |
-          export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-tests)"
-        env: { UNITTEST_THREADS: 1 }
-
-      # The sync suite is where the concurrency lives: real in-process servers,
-      # client sessions, and the merge engine running against them. Phase 1
-      # reworks exactly this code, so a clean baseline here is worth more than
-      # one for the suite that will not change.
-      #
-      # Under all three. It used to run only under TSan, on the grounds that
-      # CoreTests covers address and undefined behaviour in the same engine.
-      # CoreTests has no network in it: a heap overflow in the sync server's
-      # HTTP parser went unseen. See docs/findings/3-a-length-the-peer-chose.md.
-      - name: SyncTests under ${{ matrix.san }}
-        run: |
-          export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
-        env: { UNITTEST_THREADS: 1 }
-
-      # The object-store layer delivers change notifications from a background
-      # worker thread, so it is concurrent code that CoreTests does not cover.
-      # It runs in about 23 seconds uninstrumented, which is cheap enough to
-      # include under every sanitizer rather than only under TSan.
-      - name: ObjectStoreTests under ${{ matrix.san }}
-        run: |
-          export TMPDIR="$(mktemp -d)/"
-          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
-
-  # Tier-1 platforms that cannot run their own tests here. Compiling is a real
-  # signal: three of this project's build failures were platform-specific
-  # missing includes that only a different standard library revealed.
-  compile-only:
-    name: compile ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: wasm,    os: ubuntu-latest }
-          - { target: ios,     os: macos-latest }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { submodules: recursive }
-      - if: matrix.target == 'wasm'
-        uses: mymindstorm/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
-      - name: Build the storage engine
-        run: |
-          case "${{ matrix.target }}" in
-            wasm)
-              emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
-              ;;
-            ios)
-              cmake -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
-              ;;
-          esac
-          cmake --build build --target Storage --parallel
-
-  # Android, with sync and encryption. Both need OpenSSL and the NDK ships
-  # none, so until 0.8 this job built the storage engine alone and Android
-  # sync and encryption were unverified. It now cross-compiles OpenSSL from a
-  # pinned, digest-checked release and builds every library against it.
-  # Compiled, not tested: nothing here runs on an Android device.
-  # See docs/findings/0a-supply-chain.md for why OpenSSL is never fetched by
-  # the build itself.
-  android:
-    name: compile android
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      OPENSSL_VERSION: 3.5.10
-      OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
-      ANDROID_ABI: arm64-v8a
-      ANDROID_API: 24
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        timeout-minutes: 10
-        with: { submodules: recursive }
-      - name: Cross-compile OpenSSL for Android
-        timeout-minutes: 20
-        run: |
-          curl -fsSL -o openssl.tar.gz \
-            "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
-          echo "$OPENSSL_SHA256  openssl.tar.gz" | sha256sum -c -
-          tar xzf openssl.tar.gz
-          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          cd "openssl-$OPENSSL_VERSION"
-          ./Configure android-arm64 -D__ANDROID_API__=$ANDROID_API \
-              no-shared no-tests no-docs no-apps \
-              --prefix="$RUNNER_TEMP/openssl-android" --libdir=lib
-          make -j"$(nproc)" build_libs
-          make install_dev
-      # The NDK's toolchain file confines find_package to the sysroot
-      # (CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY), so OPENSSL_ROOT_DIR alone is
-      # ignored and FindOpenSSL reports nothing found. Adding the OpenSSL
-      # prefix to CMAKE_FIND_ROOT_PATH is what makes it visible.
-      - name: Build every library with sync and encryption
-        timeout-minutes: 30
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON \
-                -DTESSERA_ENABLE_SYNC=ON -DTESSERA_ENABLE_ENCRYPTION=ON \
-                -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl-android" -DOPENSSL_USE_STATIC_LIBS=TRUE \
-                -DCMAKE_FIND_ROOT_PATH="$RUNNER_TEMP/openssl-android" \
-                -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-                -DANDROID_ABI=$ANDROID_ABI -DANDROID_PLATFORM=android-$ANDROID_API
-          grep -qx 'TESSERA_ENABLE_SYNC:BOOL=ON' build/CMakeCache.txt
-          grep -qx 'TESSERA_ENABLE_ENCRYPTION:BOOL=ON' build/CMakeCache.txt
-          cmake --build build --parallel \
-                --target Storage Sync SyncServer ObjectStore QueryParser
-
-  # Tier 2: Windows is supported but does not gate merges. Deleting working
-  # platform support and re-adding it later costs far more than keeping it
-  # compiling. Until 0.7 this job only built the library, so nothing said
-  # whether it worked there; it now builds and runs the three test suites.
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { submodules: recursive }
-      # Windows runners ship neither zlib nor OpenSSL, and both are needed for
-      # sync. vcpkg is preinstalled on these images.
-      - name: Install dependencies
-        timeout-minutes: 30
-        run: vcpkg install zlib:x64-windows openssl:x64-windows
-      - name: Configure
-        timeout-minutes: 10
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Debug \
-                -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
-                -DVCPKG_TARGET_TRIPLET=x64-windows
-      - name: Build
-        timeout-minutes: 60
-        run: cmake --build build --config Debug --parallel
-      # Each suite gets its own fresh temporary directory, as on the other
-      # platforms. Windows reads TMP and TEMP rather than TMPDIR.
-      - name: CoreTests
-        timeout-minutes: 30
-        run: |
-          TMP="$(cygpath -w "$(mktemp -d)")"
-          export TMP TEMP="$TMP"
-          "$(tools/verify/test-binary.sh build tessera-tests)"
-        env:
-          UNITTEST_THREADS: 2
-      - name: ObjectStoreTests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 30
-        run: |
-          TMP="$(cygpath -w "$(mktemp -d)")"
-          export TMP TEMP="$TMP"
-          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
-      - name: SyncTests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 30
-        run: |
-          TMP="$(cygpath -w "$(mktemp -d)")"
-          export TMP TEMP="$TMP"
-          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
-        env:
-          UNITTEST_THREADS: 2
-
-  # tools/verify/clean-clone-test.sh was written after the first genuine clean
-  # clone failed to configure -- a submodule the README did not mention. It was
-  # then not wired into anything, so for a while it did not run at all, which is
-  # the state test_util_enum.cpp was in: a verification that exists and does not
-  # execute. See docs/findings/0b-uncompiled-test-file.md. This job is what
-  # executes it; the sentence above is why it exists, not a description of now.
-  #
-  # It clones from the published URL rather than using the checkout, because the
-  # thing under test is arriving at the project from outside. That makes it slow
-  # and makes it test main rather than the pull request, which is why it is
-  # nightly.
-  clean-clone:
-    name: clean clone
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
-      - name: A stranger can clone this and build it
-        run: tools/verify/clean-clone-test.sh
-
-  # What the sync server and client read from the network, under ASan and UBSan:
-  # uploaded changesets through the server's own integration code, and the HTTP,
-  # WebSocket and sync protocol parsers. The seeds are written by the targets
-  # themselves, so they follow the formats. A failing input is printed, and can
-  # be replayed by the same target in any build: test/fuzz_sync/README.md.
-  fuzz-sync:
-    name: fuzz ${{ matrix.target }}
-    runs-on: ubuntu-24.04 # clang-18; see the sanitizers job
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [fuzz_server_upload, fuzz_messages]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { submodules: recursive }
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
-      - name: Configure with libfuzzer, ASan and UBSan
-        env: { CC: clang-18, CXX: clang++-18 }
-        run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTESSERA_LIBFUZZER=ON \
-                -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
-      - run: cmake --build build --target ${{ matrix.target }} ${{ matrix.target }}-libfuzzer --parallel
-      - name: Fuzz for ten minutes
-        run: |
-          mkdir corpus artifacts
-          ./build/test/fuzz_sync/${{ matrix.target }} --write-seeds corpus
-          # Every allocation is sized by something the peer sent, so one of more
-          # than 256 MB is a finding too. Exits nonzero on any finding.
-          ./build/test/fuzz_sync/${{ matrix.target }}-libfuzzer corpus \
-              -max_total_time=600 -malloc_limit_mb=256 -rss_limit_mb=4096 \
-              -artifact_prefix=artifacts/ -print_final_stats=1
-      - name: Print the failing input
-        if: failure()
-        run: for f in artifacts/*; do echo "$f"; base64 "$f"; done
-
-  # For a storage engine a bug corrupts a file rather than returning a wrong
-  # answer, so fuzzing the allocator and cluster tree is worth more than most
-  # unit tests -- and the fuzzer already existed. This rationale used to sit on
-  # the clean-clone job above, two comments having run together, so the reason
-  # for fuzzing was filed under cloning and this job had no stated reason at all.
-  fuzzers:
-    runs-on: ubuntu-24.04 # clang-18; see the sanitizers job
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { submodules: recursive }
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev
-      # tessera-libfuzzer only exists when TESSERA_LIBFUZZER is on, and that
-      # option requires clang: it compiles with -fsanitize=fuzzer.
-      - name: Configure with libfuzzer
-        env: { CC: clang-18, CXX: clang++-18 }
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTESSERA_LIBFUZZER=ON
-      - run: cmake --build build --target tessera-libfuzzer --parallel
-      - name: Fuzz the storage engine for ten minutes
-        run: |
-          # A crash here means a malformed file can corrupt or crash the engine,
-          # which for a storage engine matters more than most unit tests.
-          timeout 600 ./build/test/fuzzy/tessera-libfuzzer -max_total_time=570 || rc=$?
-          # 124 is timeout's own signal that the budget elapsed without a crash.
-          if [ "${rc:-0}" -ne 0 ] && [ "${rc:-0}" -ne 124 ]; then
-            echo "fuzzer exited $rc -- a crash or leak was found"
-            exit 1
-          fi
+          while [ $SECONDS -lt 3000 ]; do
+            export TMPDIR="$(mktemp -d)/"
+            tools/verify/run-or-explain.sh 20 "$(tools/verify/test-binary.sh build ${{ matrix.suite }})" > run.log 2>&1 \
+              || { tail -c 300000 run.log; exit 1; }
+            grep -E "RANDOM_SEED|Success|Test time" run.log
+          done
