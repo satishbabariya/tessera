@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade clients and servers together if you use lists or dictionaries in
+`Mixed` properties, or lists or dictionaries of embedded objects.** Old and new
+versions still work with each other, but conflicts in these are merged by
+different rules. With a new server and old clients, conflicts in lists and
+dictionaries in `Mixed` can leave different data somewhat more often than before.
+
+### Fixed
+
+* **Clients that changed the same data at the same time could end up with
+  different data for good, or become unable to upload.** This affected lists and
+  dictionaries in `Mixed` properties, lists and dictionaries of embedded objects,
+  and links to deleted objects. In a set, one client could have 1 where another had
+  1.0, and strings that two clients erased could stay. Every earlier version does
+  this. Data that already differs is not repaired. See
+  `docs/findings/6-clients-that-ended-with-different-data.md`.
+* Replacing a list or dictionary that is inside another one in a `Mixed` property
+  kept the backlinks of the links in it. This and the next two do not need sync.
+* Clearing a list of `Mixed` could lose space in the file.
+* In rare cases, a list or dictionary inside another one could not be opened, or
+  another element was found in its place.
+* Setting an element to a link to a deleted object that it already had could fail
+  with `Target object not found`.
+
+### Internal
+
+* A random test of conflicting changes with several clients runs without a network,
+  and covers every kind of data.
+
 ## 0.10.0 (2026-12-26)
 
 ### What 0.10.0 changes for you

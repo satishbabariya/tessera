@@ -211,20 +211,16 @@ Mixed ArrayMixed::get(size_t ndx) const
 void ArrayMixed::clear()
 {
     m_composite.clear();
-    m_ints.destroy();
-    m_int_pairs.destroy();
-    m_strings.destroy();
-    m_refs.destroy_deep();
-    Array::set(payload_idx_int, 0);
-    Array::set(payload_idx_pair, 0);
-    Array::set(payload_idx_str, 0);
-    if (Array::size() > payload_idx_ref) {
-        Array::set(payload_idx_ref, 0);
-    }
-    if (Array::size() > payload_idx_key) {
-        if (auto ref = Array::get_as_ref(payload_idx_key)) {
-            Array::destroy(ref, m_composite.get_alloc());
-            Array::set(payload_idx_key, 0);
+    // The accessors are attached only when they are needed, so they do not tell
+    // which arrays exist.
+    m_ints.detach();
+    m_int_pairs.detach();
+    m_strings.detach();
+    m_refs.detach();
+    for (size_t i = payload_idx_int; i < Array::size(); ++i) {
+        if (auto ref = Array::get_as_ref(i)) {
+            Array::destroy_deep(ref, m_composite.get_alloc());
+            Array::set(i, 0);
         }
     }
 }

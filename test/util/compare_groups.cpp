@@ -77,6 +77,29 @@ private:
 };
 
 
+// Values of `Mixed` in two files.
+struct SameMixed {
+    ConstTableRef table_1, table_2;
+
+    bool operator()(const Mixed& a, const Mixed& b) const
+    {
+        // Numbers of different types can be equal, but then they are not the same data.
+        if (!a.is_same_type(b))
+            return false;
+        // The same object can have another key in the other file.
+        if (a.is_type(type_TypedLink))
+            return get_target(*table_1, a.get_link()) == get_target(*table_2, b.get_link());
+        return a == b;
+    }
+
+    static std::pair<std::string, Mixed> get_target(const Table& table, ObjLink link)
+    {
+        auto target_table = table.get_parent_group()->get_table(link.get_table_key());
+        return {std::string{target_table->get_name()},
+                link.is_unresolved() ? Mixed{} : target_table->get_primary_key(link.get_obj_key())};
+    }
+};
+
 template <class T, class Cmp = std::equal_to<>>
 bool compare_arrays(T& a, T& b, Cmp equals = Cmp{})
 {
@@ -108,7 +131,25 @@ different:
 template <class T>
 bool compare_set_values(const Set<T>& a, const Set<T>& b)
 {
-    return compare_arrays(a, b);
+    if constexpr (std::is_same_v<T, Mixed>) {
+        // The order of links is that of the object keys, which can be different
+        auto split = [](const Set<Mixed>& set, std::vector<Mixed>& values) {
+            std::multiset<std::pair<std::string, Mixed>> targets;
+            for (Mixed value : set) {
+                if (value.is_type(type_TypedLink))
+                    targets.insert(SameMixed::get_target(*set.get_table(), value.get_link()));
+                else
+                    values.push_back(value);
+            }
+            return targets;
+        };
+        std::vector<Mixed> values_1, values_2;
+        return split(a, values_1) == split(b, values_2) &&
+               compare_arrays(values_1, values_2, SameMixed{a.get_table(), b.get_table()});
+    }
+    else {
+        return compare_arrays(a, b);
+    }
 }
 
 bool compare_dictionaries(const Dictionary& a, const Dictionary& b)
@@ -124,8 +165,9 @@ bool compare_dictionaries(const Dictionary& a, const Dictionary& b)
     }
 
     // Compare entries
+    SameMixed same_value{a.get_table(), b.get_table()};
     for (; a_it != a.end(); ++a_it, ++b_it) {
-        if (*a_it != *b_it)
+        if ((*a_it).first != (*b_it).first || !same_value((*a_it).second, (*b_it).second))
             goto different;
     }
 
@@ -145,7 +187,7 @@ bool compare_mixed_dictionaries(const Dictionary& a, const Dictionary& b);
 
 bool compare_mixed_lists(const Lst<Mixed>& a, const Lst<Mixed>& b)
 {
-    if (!compare_arrays(a, b))
+    if (!compare_arrays(a, b, SameMixed{a.get_table(), b.get_table()}))
         return false;
     for (std::size_t i = 0; i < a.size(); ++i) {
         if (a.get(i).is_type(type_List) && !compare_mixed_lists(*a.get_list(i), *b.get_list(i)))
@@ -822,7 +864,7 @@ bool compare_objects(const Obj& obj_1, const Obj& obj_2, const std::vector<Colum
             case type_Mixed: {
                 auto a = obj_1.get<Mixed>(col.key_1);
                 auto b = obj_2.get<Mixed>(col.key_2);
-                if (a != b) {
+                if (!SameMixed{obj_1.get_table(), obj_2.get_table()}(a, b)) {
                     logger.error("Value mismatch in column '%1' (%2 vs %3)", col.name, a, b);
                     equal = false;
                 }
