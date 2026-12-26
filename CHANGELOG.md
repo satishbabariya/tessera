@@ -13,8 +13,10 @@ could stop it.
 
 **Your server's files stop growing with every change to a list, set or
 dictionary.** 0.9.0 did this for values that are replaced, and for collections
-only when they were cleared. You do not have to do anything, and files that have
-already grown get smaller too.
+only when they were cleared. You do not have to do anything. Space that becomes
+free in a file that has already grown is used again, and given back when the
+server opens the file the next time, such as after a restart, if more than half of
+it is free.
 
 You can go back to 0.9.0: the sync protocol, the database file format and the
 server's history format are as they were. 0.10.0 works with 0.7, 0.8 and 0.9
@@ -30,7 +32,8 @@ clients and servers.
 - **Clients that change the same data at the same time can end up with different
   data for good, or one can become unable to upload,** if the data is one of
   these: lists and dictionaries in `Mixed` properties, lists or dictionaries of
-  embedded objects, and sets of links whose objects are deleted. This is not new.
+  embedded objects, and sets of links whose objects are deleted. In a set, one
+  client can also have 1 where another has 1.0. This is not new.
   Other properties and collections are not affected as far as the tests show. See
   `docs/findings/5-lists-that-keep-changing.md`.
 - A server file still grows by a few dozen bytes for every change that is
