@@ -21,6 +21,9 @@
   damaged the file.** The moved collection was destroyed, but still referred to.
   Every earlier version does this, with and without sync. A file where that
   happened can stay damaged after the upgrade.
+* **A client could stop the server** with an upload that treats a list as a
+  dictionary while another client changes the list. The server now refuses the
+  upload.
 * A debug build, or one with `TESSERA_ENABLE_ASSERTIONS`, could not open a file any
   more if the process had ended just as `DB::compact()` finished, or while a file
   made by `DB::write_copy()` was opened for the first time. Other release builds
