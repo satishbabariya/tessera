@@ -6,7 +6,8 @@
 properties, lists or dictionaries of embedded objects, or sets of `Mixed`.** Old
 and new versions still work with each other, but conflicts in these are merged by
 different rules. With a new server and old clients, conflicts in lists and
-dictionaries in `Mixed` can leave different data somewhat more often than before.
+dictionaries in `Mixed` can leave different data, or stop an old client from
+downloading, somewhat more often than before.
 
 ### Fixed
 

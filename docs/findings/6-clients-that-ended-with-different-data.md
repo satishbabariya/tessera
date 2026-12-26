@@ -90,6 +90,12 @@ failed, of 1,000):
 | Everything together | 64 | 27 | 38 |
 | Lists of integers, sets of integers, dictionaries of values, links | 0 | 0 | 0 |
 
+A failed run is one where the data differs, or where one side could not apply what
+it got. An example of the second: one client erases a key, and another one clears
+the list there later. An old server refuses that upload. A new one accepts it, and
+the list comes back empty, but an old client that has erased the key cannot apply
+that, and downloads nothing more. A new client can.
+
 The first row is worse than before with a new server and old clients. It comes
 from the rule for two clients that create the same collection. Without that rule,
 107 of 2,000 runs still fail when all are new.

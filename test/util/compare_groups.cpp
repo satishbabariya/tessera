@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <vector>
 #include <set>
+#include <tuple>
 #include <sstream>
 #include <iostream>
 
@@ -92,10 +93,11 @@ struct SameMixed {
         return a == b;
     }
 
-    static std::pair<std::string, Mixed> get_target(const Table& table, ObjLink link)
+    static std::tuple<std::string, Mixed, bool> get_target(const Table& table, ObjLink link)
     {
         auto target_table = table.get_parent_group()->get_table(link.get_table_key());
-        return {std::string{target_table->get_name()}, target_table->get_primary_key(link.get_obj_key())};
+        return {std::string{target_table->get_name()}, target_table->get_primary_key(link.get_obj_key()),
+                link.is_unresolved()};
     }
 };
 
@@ -133,7 +135,7 @@ bool compare_set_values(const Set<T>& a, const Set<T>& b)
     if constexpr (std::is_same_v<T, Mixed>) {
         // The order of links is that of the object keys, which can be different
         auto split = [](const Set<Mixed>& set, std::vector<Mixed>& values) {
-            std::multiset<std::pair<std::string, Mixed>> targets;
+            std::multiset<std::tuple<std::string, Mixed, bool>> targets;
             for (Mixed value : set) {
                 if (value.is_type(type_TypedLink))
                     targets.insert(SameMixed::get_target(*set.get_table(), value.get_link()));
