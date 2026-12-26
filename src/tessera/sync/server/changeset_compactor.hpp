@@ -81,6 +81,7 @@ public:
     /// They must be taken out again with remove_pending() if compact() is called
     /// for another changeset.
     std::size_t add_pending(sync::Changeset& changeset) const;
+    bool has_pending() const;
     static void remove_pending(sync::Changeset& changeset, std::size_t num_instructions);
 
     /// Forget every changeset seen so far, such as when one of them could not be

@@ -392,6 +392,13 @@ std::size_t ChangesetCompactor::add_pending(Changeset& changeset) const
 }
 
 
+bool ChangesetCompactor::has_pending() const
+{
+    Changeset changeset;
+    return !get_pending(changeset).empty(); // Throws
+}
+
+
 void ChangesetCompactor::remove_pending(Changeset& changeset, std::size_t num_instructions)
 {
     auto i = changeset.begin();

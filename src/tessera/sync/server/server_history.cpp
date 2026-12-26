@@ -2264,7 +2264,7 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
         state.m_num_pending = 0;
     }
     auto add_pending = [&] {
-        if (state.m_oldest_version == 0)
+        if (!state.m_compactor.has_pending()) // Throws
             return;
         modify_changeset(state.m_oldest_version, [&](Changeset& changeset) {
             state.m_num_pending = state.m_compactor.add_pending(changeset); // Throws
