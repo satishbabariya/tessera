@@ -23,7 +23,7 @@ opened after a move, or another element was found in its place.
 list->insert_collection(0, CollectionType::List);
 list->add(1);
 list->move(0, 1);
-list->get_list(1);  // Throws "This collection is no more"
+list->get_list(1)->size();  // Throws "This collection is no more"
 ```
 
 `Group::verify()` stops at once after that. Without it, the next write can put

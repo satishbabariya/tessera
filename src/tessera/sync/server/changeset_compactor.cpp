@@ -169,7 +169,7 @@ struct ChangesetCompactor::Value {
     }
     ~Value()
     {
-        num_tracked -= 1 + later_set_values.size();
+        num_tracked -= 1 + later_set_values.size() + later_set_numbers.size();
     }
     Value(const Value&) = delete;
     Value& operator=(const Value&) = delete;
@@ -193,17 +193,21 @@ struct ChangesetCompactor::Value {
     std::unordered_map<std::string, std::unique_ptr<Value>> children;
     std::unique_ptr<CompactedList<Value>> list;
 
-    // Values that are later inserted into the set or erased from it
+    // Values that are later inserted into the set or erased from it, other than
+    // numbers
     std::unordered_set<std::string> later_set_values;
-    // Type of the numbers among them, or null.
+    // The same for numbers, all of the same type
+    std::unordered_set<std::string> later_set_numbers;
+    // Type of these numbers, or null.
     Instruction::Payload::Type set_number_type = Instruction::Payload::Type::Null;
 
     void forget_contents() noexcept
     {
         children.clear();
         list.reset();
-        num_tracked -= later_set_values.size();
+        num_tracked -= later_set_values.size() + later_set_numbers.size();
         later_set_values.clear();
+        later_set_numbers.clear();
     }
 
     Value& get_child(StringData key)
@@ -224,14 +228,16 @@ struct ChangesetCompactor::Value {
     // Returns false if a later instruction makes this one redundant
     bool add_set_value(const Changeset& changeset, const Instruction::Payload& value)
     {
-        if (is_numeric(value.type) && value.type != set_number_type) {
+        bool numeric = is_numeric(value.type);
+        if (numeric && value.type != set_number_type) {
             // A set regards 1 and 1.0 as the same value, but keeps the one that
             // came first.
-            num_tracked -= later_set_values.size();
-            later_set_values.clear();
+            num_tracked -= later_set_numbers.size();
+            later_set_numbers.clear();
             set_number_type = value.type;
         }
-        bool inserted = later_set_values.insert(make_set_value_key(changeset, value)).second; // Throws
+        auto& later_values = numeric ? later_set_numbers : later_set_values;
+        bool inserted = later_values.insert(make_set_value_key(changeset, value)).second; // Throws
         num_tracked += inserted;
         return inserted;
     }

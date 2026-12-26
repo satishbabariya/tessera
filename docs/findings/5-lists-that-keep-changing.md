@@ -67,6 +67,7 @@ now thrown away when history is rewritten.
   same one offline has to learn that it was deleted.
 - Increments of integers inside embedded objects. They are added up only for
   properties of objects that are not embedded.
+- A set in which numbers of different types take turns, such as 1 and 1.0.
 - Schema changes.
 
 ## Not fixed: conflicts that are not merged correctly

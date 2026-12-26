@@ -536,6 +536,30 @@ TEST(ChangesetCompactor_Sets)
     history.compact();
     CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size(), types.size());
     fixture.check(history);
+
+    // Numbers of different types do not keep other values from being removed
+    auto num_strings = [&] {
+        std::size_t n = 0;
+        for (const auto& instr : get_all<Instruction::SetInsert>(history))
+            n += instr.value.type == Type::String;
+        for (const auto& instr : get_all<Instruction::SetErase>(history))
+            n += instr.value.type == Type::String;
+        return n;
+    };
+    for (int i = 0; i < 10; ++i) {
+        fixture.write([&](Group& group) {
+            auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col_mixed);
+            set.insert("text");
+            set.insert(i % 2 == 0 ? Mixed{5} : Mixed{5.5});
+            set.erase("text");
+            set.erase(i % 2 == 0 ? Mixed{5} : Mixed{5.5});
+        });
+    }
+    history = fixture.get_history();
+    CHECK_EQUAL(num_strings(), 20);
+    history.compact();
+    CHECK_EQUAL(num_strings(), 1);
+    fixture.check(history);
 }
 
 // A list that is much longer than what is remembered of it
