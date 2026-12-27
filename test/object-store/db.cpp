@@ -1306,6 +1306,9 @@ TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
         REQUIRE(realm->read_group().get_table("class_object")->get_column_key("value") != ColKey{});
     }
 
+    // A task calls the callback on the thread of the sync client, and keeps the
+    // coordinator until the callback has returned. Wait for that.
+    tsm.sync_manager()->wait_for_sessions_to_terminate();
     _impl::RealmCoordinator::assert_no_open_realms();
 }
 
