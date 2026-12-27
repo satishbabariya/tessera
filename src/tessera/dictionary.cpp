@@ -591,6 +591,17 @@ std::pair<Dictionary::Iterator, bool> Dictionary::insert(Mixed key, Mixed value)
             old_link = old_value.get<ObjLink>();
         }
         if (!value.is_same_type(old_value) || value != old_value) {
+            if (old_value.is_type(type_Dictionary, type_List)) {
+                // The links in a collection that is replaced go with it. The new
+                // link comes first, because it can be to the same deleted object,
+                // which exists only as long as there are links to it.
+                if (new_link)
+                    Base::set_backlink(m_col_key, new_link);
+                old_link = new_link;
+                CascadeState cascade_state(CascadeState::Mode::Strong);
+                if (clear_backlink(ndx, cascade_state))
+                    _impl::TableFriend::remove_recursive(*my_table, cascade_state); // Throws
+            }
             m_values->set(ndx, value);
         }
         else {

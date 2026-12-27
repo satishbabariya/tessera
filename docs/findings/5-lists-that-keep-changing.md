@@ -2,7 +2,8 @@
 
 Date: 2026-12-26
 Task: 0.10.0, closing what 0.9.0 left open about the size of the server's files
-Status: done, with older bugs in merging found and not fixed
+Status: done. The older bugs in merging that it found are fixed since, see
+[6-clients-that-ended-with-different-data.md](6-clients-that-ended-with-different-data.md)
 
 0.9.0 removed replaced changes from the server's history, but kept every change to
 a list until the list was cleared or replaced
@@ -70,7 +71,10 @@ now thrown away when history is rewritten.
 - A set in which numbers of different types take turns, such as 1 and 1.0.
 - Schema changes.
 
-## Not fixed: conflicts that are not merged correctly
+## Not fixed here: conflicts that are not merged correctly
+
+Fixed after 0.10.0, see
+[6-clients-that-ended-with-different-data.md](6-clients-that-ended-with-different-data.md).
 
 The random test with conflicting clients was given more to do, and
 `compare_groups()` now looks into nested collections, which it did not before. It
@@ -103,5 +107,5 @@ What is known about the causes:
 - `ArrayMove to same location`: a movement can be left with nothing to do after the
   elements that it passed were erased, and is refused instead of dropped.
 
-`RandomWriter` leaves these kinds out when there are conflicts, so that the test
-can find other problems. Without conflicts it makes all of them.
+`RandomWriter` left these kinds out when there were conflicts, so that the test
+could find other problems.

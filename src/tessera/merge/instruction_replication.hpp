@@ -133,6 +133,7 @@ private:
     void populate_path_instr(Instruction::PathInstruction&, const CollectionBase&, uint32_t ndx);
 
     void dictionary_update(const CollectionBase&, const Mixed& key, const Mixed& val);
+    void emit_dictionary_erase(const CollectionBase& dict, const Mixed& key);
 
     // Cache information for the purpose of avoiding excessive string comparisons / interning
     // lookups.

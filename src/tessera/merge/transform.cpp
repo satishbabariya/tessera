@@ -883,6 +883,35 @@ struct MergeUtils {
         return left_key == right_key;
     }
 
+    // Numbers of different types in a set are one element if they are equal, and
+    // so are NaNs.
+    static std::optional<Mixed> as_number(const Instruction::Payload& value) noexcept
+    {
+        using Type = Instruction::Payload::Type;
+        switch (value.type) {
+            case Type::Int:
+                return Mixed{value.data.integer};
+            case Type::Float:
+                return Mixed{value.data.fnum};
+            case Type::Double:
+                return Mixed{value.data.dnum};
+            case Type::Decimal:
+                return Mixed{value.data.decimal};
+            default:
+                return {};
+        }
+    }
+
+    // Whether a set can contain only one of the two.
+    bool same_set_element(const Instruction::Payload& left, const Instruction::Payload& right)
+    {
+        auto left_number = as_number(left);
+        auto right_number = as_number(right);
+        if (left_number && right_number)
+            return left_number->compare(*right_number) == 0;
+        return same_payload(left, right);
+    }
+
     bool same_payload(const Instruction::Payload& left, const Instruction::Payload& right)
     {
         using Type = Instruction::Payload::Type;
@@ -1126,6 +1155,17 @@ struct MergeUtils {
         // A path instruction can never have a shorter path than something that
         // isn't a PathInstruction.
         TESSERA_UNREACHABLE();
+    }
+
+    // The path of a Clear instruction leads to the collection. If that is itself
+    // an element of the list that `list_instr` changes, return where it is in
+    // the list.
+    uint32_t* index_of_cleared_element(Instruction::Clear& clear,
+                                       const Instruction::PathInstruction& list_instr) const
+    {
+        if (clear.path.size() == 0 || !same_container(clear, list_instr))
+            return nullptr;
+        return mpark::get_if<uint32_t>(&clear.path.back());
     }
 
     void merge_get_vs_move(uint32_t& get_ndx, const uint32_t& move_from_ndx,
@@ -1534,11 +1574,17 @@ DEFINE_MERGE(Instruction::Update, Instruction::Update)
             }
         }
 
-        // Updates to List or Dictionary are idempotent. If both sides are setting to the same value,
-        // let them both pass through. It is important that the instruction application rules reflect this.
-        // If it is not two lists or dictionaries, then the normal last-writer-wins rules will take effect below.
+        // CONFLICT: Both sides create a list, a dictionary or an embedded object in the same place.
+        //
+        // RESOLUTION: They become one, with what both sides put in it. It is already there on either side, so
+        // nothing is left to do. The instructions must not stay: If one side replaces the collection or object
+        // with something else later, and then receives the instruction from the other side, it would create an
+        // empty one.
         if (left.value.type == right.value.type &&
-            (left.value.type == Type::List || left.value.type == Type::Dictionary)) {
+            (left.value.type == Type::List || left.value.type == Type::Dictionary ||
+             left.value.type == Type::ObjectValue)) {
+            left_side.discard();
+            right_side.discard();
             return;
         }
 
@@ -1709,13 +1755,13 @@ DEFINE_MERGE(Instruction::Clear, Instruction::Update)
     // The two instructions are at the same level of nesting.
     if (same_path(left, right)) {
         TESSERA_ASSERT(right.value.type != Type::Set);
-        // If both sides are setting/operating on the same type, let them both pass through.
-        // It is important that the instruction application rules reflect this.
+        // If both sides operate on the same type, the result is an empty collection either way, and the Clear is
+        // enough for that. The Update must not stay: It would do nothing, but still win over what a third client
+        // replaced the collection with before.
         // If it is not two lists or dictionaries, then the normal last-writer-wins rules will take effect below.
-        if (left.collection_type == CollectionType::List && right.value.type == Type::List) {
-            return;
-        }
-        if (left.collection_type == CollectionType::Dictionary && right.value.type == Type::Dictionary) {
+        if ((left.collection_type == CollectionType::List && right.value.type == Type::List) ||
+            (left.collection_type == CollectionType::Dictionary && right.value.type == Type::Dictionary)) {
+            right_side.discard();
             return;
         }
 
@@ -1959,8 +2005,15 @@ DEFINE_MERGE(Instruction::ArrayErase, Instruction::ArrayInsert)
     }
 }
 
+DEFINE_MERGE(Instruction::Clear, Instruction::ArrayInsert)
+{
+    if (uint32_t* index = index_of_cleared_element(left, right)) {
+        if (*index >= right.index())
+            *index += 1; // --->
+    }
+}
+
 // Handled by nested rules
-DEFINE_MERGE_NOOP(Instruction::Clear, Instruction::ArrayInsert);
 DEFINE_MERGE_NOOP(Instruction::SetInsert, Instruction::ArrayInsert);
 DEFINE_MERGE_NOOP(Instruction::SetErase, Instruction::ArrayInsert);
 
@@ -1971,7 +2024,7 @@ DEFINE_NESTED_MERGE(Instruction::ArrayMove)
 {
     if (is_container_prefix_of(outer, inner)) {
         auto& index = corresponding_index_in_path(outer, inner);
-        merge_get_vs_move(outer.index(), index, outer.ndx_2);
+        merge_get_vs_move(index, outer.index(), outer.ndx_2);
     }
 }
 
@@ -2117,8 +2170,13 @@ DEFINE_MERGE(Instruction::ArrayErase, Instruction::ArrayMove)
     }
 }
 
+DEFINE_MERGE(Instruction::Clear, Instruction::ArrayMove)
+{
+    if (uint32_t* index = index_of_cleared_element(left, right))
+        merge_get_vs_move(*index, right.index(), right.ndx_2);
+}
+
 // Handled by nested rule.
-DEFINE_MERGE_NOOP(Instruction::Clear, Instruction::ArrayMove);
 DEFINE_MERGE_NOOP(Instruction::SetInsert, Instruction::ArrayMove);
 DEFINE_MERGE_NOOP(Instruction::SetErase, Instruction::ArrayMove);
 
@@ -2175,8 +2233,22 @@ DEFINE_MERGE(Instruction::ArrayErase, Instruction::ArrayErase)
     }
 }
 
+DEFINE_MERGE(Instruction::Clear, Instruction::ArrayErase)
+{
+    if (uint32_t* index = index_of_cleared_element(left, right)) {
+        if (*index == right.index()) {
+            // CONFLICT: Clear of a collection in a removed element.
+            //
+            // RESOLUTION: Erase always wins.
+            left_side.discard();
+        }
+        else if (*index > right.index()) {
+            *index -= 1; // --->
+        }
+    }
+}
+
 // Handled by nested rules.
-DEFINE_MERGE_NOOP(Instruction::Clear, Instruction::ArrayErase);
 DEFINE_MERGE_NOOP(Instruction::SetInsert, Instruction::ArrayErase);
 DEFINE_MERGE_NOOP(Instruction::SetErase, Instruction::ArrayErase);
 
@@ -2185,7 +2257,6 @@ DEFINE_MERGE_NOOP(Instruction::SetErase, Instruction::ArrayErase);
 
 DEFINE_NESTED_MERGE(Instruction::Clear)
 {
-    // Note: Clear instructions do not have an index in their path.
     if (is_prefix_of(outer, inner)) {
         inner_side.discard();
     }
@@ -2238,7 +2309,7 @@ DEFINE_MERGE(Instruction::SetInsert, Instruction::SetInsert)
         // NOTE: Set insertion is idempotent. Keeping the instruction with the higher timestamp is necessary
         // because we want to maintain associativity in the case where intermittent erases (as ordered by
         // timestamp) arrive at a later point in time.
-        if (same_payload(left.value, right.value)) {
+        if (same_set_element(left.value, right.value)) {
             if (left_side.timestamp() < right_side.timestamp()) {
                 left_side.discard();
             }
@@ -2259,7 +2330,7 @@ DEFINE_MERGE(Instruction::SetErase, Instruction::SetInsert)
         //
         // Note: Set insertion and erase are both idempotent. Keeping the instruction with the higher
         // timestamp is necessary because we want to maintain associativity.
-        if (same_payload(left.value, right.value)) {
+        if (same_set_element(left.value, right.value)) {
             if (left_side.timestamp() < right_side.timestamp()) {
                 left_side.discard();
             }
@@ -2282,7 +2353,7 @@ DEFINE_MERGE(Instruction::SetErase, Instruction::SetErase)
         //
         // RESOLUTION: If the values are the same, discard the instruction with the lower timestamp.
         // Otherwise, do nothing.
-        if (left.value == right.value) {
+        if (same_set_element(left.value, right.value)) {
             if (left_side.timestamp() < right_side.timestamp()) {
                 left_side.discard();
             }
@@ -2477,8 +2548,8 @@ void Transformer::merge_changesets(file_ident_type local_file_ident, util::Span<
         std::cerr << '\n';
         their_index.verify();
 
-        std::cerr << TERM_YELLOW << std::setw(80) << std::left << "MERGE TRACE (incoming):"
-                  << "MERGE TRACE (local):\n"
+        std::cerr << TERM_YELLOW << std::setw(80) << std::left
+                  << "MERGE TRACE (incoming):" << "MERGE TRACE (local):\n"
                   << TERM_RESET;
     }
 #else

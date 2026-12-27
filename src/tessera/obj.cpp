@@ -1177,6 +1177,18 @@ Obj& Obj::set<Mixed>(ColKey col_key, Mixed value, bool is_default)
 
     Mixed old_value = get_unfiltered_mixed(col_ndx);
     if (!value.is_same_type(old_value) || value != old_value) {
+        // The new link comes first, because it can be to the same deleted object as
+        // one in the collection that is replaced. That object exists only as long
+        // as there are links to it.
+        if (value.is_type(type_TypedLink)) {
+            if (m_table->is_asymmetric()) {
+                throw IllegalOperation("Links not allowed in asymmetric tables");
+            }
+            auto new_link = value.get<ObjLink>();
+            m_table->get_parent_group()->validate(new_link);
+            set_backlink(col_key, new_link);
+        }
+
         if (old_value.is_type(type_TypedLink)) {
             auto old_link = old_value.get<ObjLink>();
             recurse = remove_backlink(col_key, old_link, state);
@@ -1188,15 +1200,6 @@ Obj& Obj::set<Mixed>(ColKey col_key, Mixed value, bool is_default)
         else if (old_value.is_type(type_List)) {
             Lst<Mixed> list(*this, col_key);
             recurse = list.remove_backlinks(state);
-        }
-
-        if (value.is_type(type_TypedLink)) {
-            if (m_table->is_asymmetric()) {
-                throw IllegalOperation("Links not allowed in asymmetric tables");
-            }
-            auto new_link = value.get<ObjLink>();
-            m_table->get_parent_group()->validate(new_link);
-            set_backlink(col_key, new_link);
         }
 
         SearchIndex* index = m_table->get_search_index(col_key);
@@ -1220,6 +1223,11 @@ Obj& Obj::set<Mixed>(ColKey col_key, Mixed value, bool is_default)
         }
 
         sync(fields);
+    }
+    else if (value.is_type(type_Dictionary, type_List)) {
+        // The collection that is already there is kept. Nothing must be replicated, because other clients would
+        // take it for a new value, which wins over what they replaced the collection with before.
+        return *this;
     }
 
     if (Replication* repl = get_replication())
@@ -2459,6 +2467,10 @@ void Obj::set_backlink(ColKey col_key, ObjLink new_link) const
 
 bool Obj::replace_backlink(ColKey col_key, ObjLink old_link, ObjLink new_link, CascadeState& state) const
 {
+    // Removing the last link to a deleted object removes what is left of that
+    // object, and then it could not be linked to again.
+    if (old_link == new_link)
+        return false;
     bool recurse = remove_backlink(col_key, old_link, state);
     set_backlink(col_key, new_link);
     return recurse;

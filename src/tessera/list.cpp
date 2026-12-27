@@ -630,6 +630,11 @@ void Lst<Mixed>::do_set(size_t ndx, Mixed value)
 
     CascadeState state(old_link.get_obj_key().is_unresolved() ? CascadeState::Mode::All : CascadeState::Mode::Strong);
     bool recurse = Base::replace_backlink(m_col_key, old_link, target_link, state);
+    // The links in a collection that is replaced go with it. This comes last,
+    // because the new link can be to the same deleted object, which exists only
+    // as long as there are links to it.
+    if (old_value.is_type(type_Dictionary, type_List))
+        recurse = clear_backlink(ndx, state);
 
     m_tree->set(ndx, value);
 

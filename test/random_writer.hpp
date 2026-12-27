@@ -2,6 +2,7 @@
 #define TESSERA_TEST_RANDOM_WRITER_HPP
 
 #include <string>
+#include <vector>
 
 #include <tessera/dictionary.hpp>
 #include <tessera/group.hpp>
@@ -18,12 +19,33 @@ namespace test_util {
 // that they often hit each other.
 class RandomWriter {
 public:
-    /// \param with_conflicts Whether several clients make changes at the same
-    /// time. Merging has bugs with some kinds of changes, which are not made then.
-    /// See docs/findings/5-lists-that-keep-changing.md.
-    RandomWriter(Random& random, bool with_conflicts = false)
+    // The numbers are those of the cases in change().
+    enum Kind {
+        kind_EraseObject = 0,
+        kind_Mixed = 7,
+        kind_Embedded = 9,
+        kind_Ints = 10,
+        kind_EmbeddedList = 12,
+        kind_Set = 13,
+        kind_Dictionary = 14,
+        kind_Link = 15,
+        kind_LinkList = 16,
+        kind_MixedSet = 18,
+        kind_EmbeddedDictionary = 19,
+        kind_LinkSet = 21,
+    };
+
+    explicit RandomWriter(Random& random)
         : m_random{random}
-        , m_with_conflicts{with_conflicts}
+    {
+    }
+
+    /// Make only changes of these kinds, to fewer objects, so that they hit each
+    /// other more often.
+    RandomWriter(Random& random, std::vector<Kind> kinds)
+        : m_random{random}
+        , m_kinds{std::move(kinds)}
+        , m_num_objects{2}
     {
     }
 
@@ -32,7 +54,10 @@ public:
         TableRef embedded = group.add_table("class_e", Table::Type::Embedded);
         embedded->add_column(type_Int, "int");
         embedded->add_column_list(type_Int, "ints");
+        embedded->add_column(type_Mixed, "mixed");
         embedded->add_column(*embedded, "child");
+        embedded->add_column_list(*embedded, "children");
+        embedded->add_column_dictionary(*embedded, "child dict");
         for (const char* name : {"class_a", "class_b"}) {
             TableRef table = (name[6] == 'a') ? group.add_table_with_primary_key(name, type_Int, "pk")
                                               : group.add_table_with_primary_key(name, type_String, "pk");
@@ -56,16 +81,19 @@ public:
         }
     }
 
-    void write(Group& group)
+    void write(Group& group, int max_changes = 6)
     {
-        int n = draw(6) + 1;
+        m_group = &group;
+        int n = draw(max_changes) + 1;
         for (int i = 0; i < n; ++i)
             change(group);
     }
 
 private:
     Random& m_random;
-    const bool m_with_conflicts;
+    const std::vector<Kind> m_kinds;
+    const int m_num_objects = 4;
+    Group* m_group = nullptr;
 
     int draw(int n)
     {
@@ -74,7 +102,7 @@ private:
 
     Obj any_object(Table& table)
     {
-        int pk = draw(4);
+        int pk = draw(m_num_objects);
         if (table.get_name() == "class_a")
             return table.create_object_with_primary_key(pk);
         return table.create_object_with_primary_key(util::format("%1", pk));
@@ -87,7 +115,7 @@ private:
         auto col = [&](const char* name) {
             return table->get_column_key(name);
         };
-        switch (draw(22)) {
+        switch (m_kinds.empty() ? draw(22) : int(m_kinds[draw(int(m_kinds.size()))])) {
             case 0:
             case 1:
                 obj.remove();
@@ -127,23 +155,9 @@ private:
             case 11:
                 change_ints(obj.get_list<Int>(col("ints")));
                 break;
-            case 12: {
-                auto list = obj.get_linklist(col("embeddeds"));
-                std::size_t n = list.size();
-                if (draw(8) == 0)
-                    list.clear();
-                else if (n > 0 && draw(3) == 0)
-                    list.remove(draw(int(n)));
-                else if (m_with_conflicts && n > 0 && draw(2) == 0)
-                    list.get_object(draw(int(n))).set("int", Int(draw(100)));
-                else if (!m_with_conflicts && n > 1 && draw(4) == 0)
-                    list.move(n - 1, draw(int(n - 1)));
-                else if (!m_with_conflicts && n > 0 && draw(3) != 0)
-                    change_embedded(list.get_object(draw(int(n))), 0);
-                else
-                    list.create_and_insert_linked_object(draw(int(n + 1)));
+            case 12:
+                change_embedded_list(obj.get_linklist(col("embeddeds")), 0);
                 break;
-            }
             case 13: {
                 auto set = obj.get_set<Int>(col("set"));
                 if (draw(6) == 0)
@@ -181,7 +195,7 @@ private:
                 else if (n > 0 && draw(3) == 0)
                     list.remove(draw(int(n)));
                 else if (n > 1 && draw(3) == 0)
-                    list.move(0, n - 1);
+                    move(list, n);
                 else if (n > 0 && draw(3) == 0)
                     list.set(draw(int(n)), target.get_key());
                 else
@@ -191,7 +205,7 @@ private:
             case 18: {
                 auto set = obj.get_set<Mixed>(col("mixed set"));
                 Mixed value = draw(3) == 0 ? Mixed{Int(draw(3))} : draw(2) ? Mixed{"text"} : Mixed{};
-                if (!m_with_conflicts && draw(3) == 0)
+                if (draw(3) == 0)
                     value = Mixed{double(draw(3))};
                 if (draw(10) == 0)
                     set.clear();
@@ -202,24 +216,10 @@ private:
                 break;
             }
             case 19:
-            case 20: {
-                if (m_with_conflicts)
-                    break;
-                auto dict = obj.get_dictionary(col("embedded dict"));
-                std::string key = util::format("%1", draw(3));
-                if (draw(10) == 0)
-                    dict.clear();
-                else if (draw(6) == 0)
-                    dict.try_erase(StringData{key});
-                else if (!dict.contains(StringData{key}) || draw(6) == 0)
-                    change_embedded(dict.create_and_insert_linked_object(StringData{key}), 0);
-                else
-                    change_embedded(dict.get_object(StringData{key}), 0);
+            case 20:
+                change_embedded_dictionary(obj.get_dictionary(col("embedded dict")), 0);
                 break;
-            }
             case 21: {
-                if (m_with_conflicts)
-                    break;
                 ObjKey target = any_object(*group.get_table("class_b")).get_key();
                 auto set = obj.get_linkset(col("link set"));
                 if (draw(10) == 0)
@@ -233,6 +233,13 @@ private:
         }
     }
 
+    template <class List>
+    void move(List& list, std::size_t n)
+    {
+        std::size_t from = draw(int(n)), to = draw(int(n - 1));
+        list.move(from, to < from ? to : to + 1);
+    }
+
     void change_ints(Lst<Int> list)
     {
         std::size_t n = list.size();
@@ -241,7 +248,7 @@ private:
         else if (n > 0 && draw(4) == 0)
             list.remove(draw(int(n)));
         else if (n > 1 && draw(4) == 0)
-            list.move(0, n - 1);
+            move(list, n);
         else if (n > 0 && draw(3) == 0)
             list.set(draw(int(n)), draw(100));
         else
@@ -258,7 +265,7 @@ private:
     void change_embedded(Obj child, int depth)
     {
         ConstTableRef table = child.get_table();
-        switch (draw(4)) {
+        switch (draw(depth < 2 ? 7 : 4)) {
             case 0:
                 child.set(table->get_column_key("int"), Int(draw(100)));
                 break;
@@ -269,83 +276,141 @@ private:
                 change_ints(child.get_list<Int>(table->get_column_key("ints")));
                 break;
             case 3:
-                if (depth < 2)
-                    change_embedded(child, table->get_column_key("child"), depth + 1);
+                change_mixed(child, table->get_column_key("mixed"));
+                break;
+            case 4:
+                change_embedded(child, table->get_column_key("child"), depth + 1);
+                break;
+            case 5:
+                change_embedded_list(child.get_linklist(table->get_column_key("children")), depth + 1);
+                break;
+            case 6:
+                change_embedded_dictionary(child.get_dictionary(table->get_column_key("child dict")), depth + 1);
                 break;
         }
+    }
+
+    void change_embedded_list(LnkLst list, int depth)
+    {
+        std::size_t n = list.size();
+        if (draw(8) == 0)
+            list.clear();
+        else if (n > 0 && draw(3) == 0)
+            list.remove(draw(int(n)));
+        else if (n > 1 && draw(4) == 0)
+            move(list, n);
+        else if (n > 0 && draw(6) == 0)
+            change_embedded(list.create_and_set_linked_object(draw(int(n))), depth);
+        else if (n > 0 && draw(3) != 0)
+            change_embedded(list.get_object(draw(int(n))), depth);
+        else
+            list.create_and_insert_linked_object(draw(int(n + 1)));
+    }
+
+    void change_embedded_dictionary(Dictionary dict, int depth)
+    {
+        std::string key_string = util::format("%1", draw(3));
+        StringData key{key_string};
+        if (draw(10) == 0)
+            dict.clear();
+        else if (draw(6) == 0)
+            dict.try_erase(key);
+        else if (!dict.contains(key) || draw(6) == 0)
+            change_embedded(dict.create_and_insert_linked_object(key), depth);
+        else
+            change_embedded(dict.get_object(key), depth);
     }
 
     void change_mixed(Obj obj, ColKey col)
     {
         Mixed value = obj.get<Mixed>(col);
         if (value.is_type(type_List) && draw(5) != 0) {
-            auto list = obj.get_list<Mixed>(col);
-            if (draw(8) == 0)
-                list.clear();
-            else if (list.size() > 0 && draw(3) == 0)
-                list.remove(draw(int(list.size())));
-            else if (list.size() > 0 && draw(3) == 0)
-                list.set_collection(draw(int(list.size())),
-                                    draw(2) ? CollectionType::Dictionary : CollectionType::List);
-            else if (list.size() > 1 && draw(3) == 0)
-                list.move(0, list.size() - 1);
-            else if (list.size() > 0 && draw(2) == 0) {
-                std::size_t i = draw(int(list.size()));
-                if (list.get(i).is_type(type_List)) {
-                    auto nested = list.get_list(i);
-                    if (nested->size() > 0 && draw(3) == 0)
-                        nested->remove(draw(int(nested->size())));
-                    else
-                        nested->insert(draw(int(nested->size() + 1)), Mixed{draw(100)});
-                }
-                else if (list.get(i).is_type(type_Dictionary))
-                    list.get_dictionary(i)->insert("key", draw(100));
-                else
-                    list.set(i, Mixed{draw(100)});
-            }
-            else
-                list.insert(draw(int(list.size() + 1)), Mixed{draw(100)});
-            return;
+            change_mixed_list(*obj.get_list_ptr<Mixed>(col), 0);
         }
-        if (value.is_type(type_Dictionary) && draw(5) != 0) {
-            auto dict = obj.get_dictionary(col);
-            std::string key = util::format("%1", draw(4));
-            if (draw(8) == 0)
-                dict.clear();
-            else if (draw(3) == 0)
-                dict.insert_collection(StringData{key}, CollectionType::List);
-            else if (auto value = dict.try_get(StringData{key}); value && value->is_type(type_List)) {
-                auto nested = dict.get_list(StringData{key});
-                if (nested->size() > 0 && draw(3) == 0)
-                    nested->remove(0);
-                else
-                    nested->add(Mixed{draw(100)});
-            }
-            else
-                dict.insert(StringData{key}, draw(100));
-            return;
+        else if (value.is_type(type_Dictionary) && draw(5) != 0) {
+            change_mixed_dictionary(*obj.get_dictionary_ptr(col), 0);
         }
-        if (value.is_type(type_Int) && draw(2) == 0) {
+        else if (value.is_type(type_Int) && draw(2) == 0) {
             obj.add_int(col, draw(100));
-            return;
         }
-        switch (draw(m_with_conflicts ? 3 : 5)) {
+        else if (draw(5) < 2) {
+            obj.set_collection(col, draw(2) ? CollectionType::Dictionary : CollectionType::List);
+        }
+        else {
+            obj.set(col, mixed_value());
+        }
+    }
+
+    Mixed mixed_value()
+    {
+        switch (draw(6)) {
+            case 5:
+                return any_object(*m_group->get_table("class_b")).get_link();
             case 0:
-                obj.set(col, Mixed{});
-                break;
+                return Mixed{};
             case 1:
-                obj.set(col, Mixed{"text"});
-                break;
+                return Mixed{"text"};
             case 2:
-                obj.set(col, Mixed{draw(100)});
-                break;
-            case 3:
-                obj.set_collection(col, CollectionType::List);
-                break;
-            case 4:
-                obj.set_collection(col, CollectionType::Dictionary);
-                break;
+                return Mixed{double(draw(100))};
+            default:
+                return Mixed{draw(100)};
         }
+    }
+
+    // Collections can be nested, but not without an end
+    bool want_collection(int depth)
+    {
+        return depth < 2 && draw(3) == 0;
+    }
+
+    void change_mixed_list(Lst<Mixed>& list, int depth)
+    {
+        std::size_t n = list.size();
+        std::size_t i = n > 0 ? draw(int(n)) : 0;
+        if (n > 0 && draw(2) == 0) {
+            if (list.get(i).is_type(type_List))
+                return change_mixed_list(*list.get_list(i), depth + 1);
+            if (list.get(i).is_type(type_Dictionary))
+                return change_mixed_dictionary(*list.get_dictionary(i), depth + 1);
+        }
+        CollectionType type = draw(2) ? CollectionType::Dictionary : CollectionType::List;
+        if (draw(10) == 0)
+            list.clear();
+        else if (n > 0 && draw(4) == 0)
+            list.remove(i);
+        else if (n > 1 && draw(4) == 0)
+            move(list, n);
+        else if (n > 0 && draw(3) == 0) {
+            if (want_collection(depth))
+                list.set_collection(i, type);
+            else
+                list.set(i, mixed_value());
+        }
+        else if (want_collection(depth))
+            list.insert_collection(draw(int(n + 1)), type);
+        else
+            list.insert(draw(int(n + 1)), mixed_value());
+    }
+
+    void change_mixed_dictionary(Dictionary& dict, int depth)
+    {
+        std::string key_string = util::format("%1", draw(3));
+        StringData key{key_string};
+        auto value = dict.try_get(key);
+        if (value && draw(3) != 0) {
+            if (value->is_type(type_List))
+                return change_mixed_list(*dict.get_list(key), depth + 1);
+            if (value->is_type(type_Dictionary))
+                return change_mixed_dictionary(*dict.get_dictionary(key), depth + 1);
+        }
+        if (draw(10) == 0)
+            dict.clear();
+        else if (draw(4) == 0)
+            dict.try_erase(key);
+        else if (want_collection(depth))
+            dict.insert_collection(key, draw(2) ? CollectionType::Dictionary : CollectionType::List);
+        else
+            dict.insert(key, mixed_value());
     }
 };
 

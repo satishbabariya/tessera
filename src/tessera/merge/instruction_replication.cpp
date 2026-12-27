@@ -435,6 +435,9 @@ void SyncReplication::list_set(const CollectionBase& list, size_t ndx, Mixed val
             emit(insert_instr);
         }
         else {
+            // A collection that is already there is kept
+            if (value.is_type(type_List, type_Dictionary) && list.get_any(ndx).is_same_type(value))
+                return;
             Instruction::Update instr;
             populate_path_instr(instr, list, uint32_t(ndx));
             TESSERA_ASSERT(instr.is_array_update());
@@ -639,13 +642,28 @@ void SyncReplication::dictionary_insert(const CollectionBase& dict, size_t ndx, 
 void SyncReplication::dictionary_set(const CollectionBase& dict, size_t ndx, Mixed key, Mixed value)
 {
     Replication::dictionary_set(dict, ndx, key, value);
+
+    Mixed prior_value = dict.get_any(ndx);
+    // A collection that is already there is kept
+    if (value.is_type(type_List, type_Dictionary) && prior_value.is_same_type(value))
+        return;
+    // As for lists and properties, a new embedded object in the place of another one must remove that and all
+    // changes to it.
+    if (value.is_type(type_TypedLink) && !prior_value.is_null() &&
+        m_transaction->get_table(value.get_link().get_table_key())->is_embedded()) {
+        emit_dictionary_erase(dict, key);
+    }
     dictionary_update(dict, key, value);
 }
 
 void SyncReplication::dictionary_erase(const CollectionBase& dict, size_t ndx, Mixed key)
 {
     Replication::dictionary_erase(dict, ndx, key);
+    emit_dictionary_erase(dict, key);
+}
 
+void SyncReplication::emit_dictionary_erase(const CollectionBase& dict, const Mixed& key)
+{
     if (select_collection(dict)) {
         Instruction::Update instr;
         TESSERA_ASSERT(key.get_type() == type_String);

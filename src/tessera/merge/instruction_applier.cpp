@@ -977,11 +977,11 @@ void InstructionApplier::operator()(const Instruction::Clear& instr)
                     m_applier->bad_transaction_log("Clear: Item at key '%1' is a Set",
                                                    key); // Throws
                 }
-                dict.insert_collection(key.get_string(), *m_collection_type);
-                return Status::Pending;
             }
-            m_applier->bad_transaction_log("Clear: Key '%1' not found", key);
-            return Status::DidNotResolve;
+            // If the key was erased before the collection was cleared on another client, the collection comes
+            // back empty.
+            dict.insert_collection(key.get_string(), *m_collection_type);
+            return Status::Pending;
         }
         void on_set(SetBase& set) override
         {
@@ -1181,6 +1181,12 @@ void InstructionApplier::operator()(const Instruction::SetInsert& instr)
                     }
 
                     if (data_type == type_Mixed || value.is_null() || value.get_type() == data_type) {
+                        // Of equal numbers with different types, the one that was inserted last wins. Merging
+                        // has discarded this instruction if it is not that one.
+                        if (std::size_t ndx = set.find_any(value);
+                            ndx != not_found && !set.get_any(ndx).is_same_type(value)) {
+                            set.erase_any(value);
+                        }
                         set.insert_any(value);
                     }
                     else {

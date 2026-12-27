@@ -1,4 +1,5 @@
 #include "peer.hpp"
+#include <tessera/set.hpp>
 #include "util/dump_changesets.hpp"
 
 using namespace tessera;
@@ -1721,4 +1722,386 @@ TEST(Transform_UpdateClearVsUpdateAddInteger)
         h.check_merge_result([&](Obj, ColKey) {});
 
     } while (std::next_permutation(timestamps.begin(), timestamps.end()));
+}
+
+TEST(Transform_CreateArrayThenUpdateInt_VsCreateArray)
+{
+    // Baseline: property 'any' is not set to any type
+    // {id: 1, any: null}
+    TransformTestHarness h(test_context, {}, [](Obj, ColKey) {});
+
+    // Client 1 creates a list, and replaces it with an integer
+    // {id: 1, any: 5}
+    h.transaction(
+        h.client_1,
+        [](Obj obj, ColKey col_any) {
+            obj.set_collection(col_any, CollectionType::List);
+            obj.get_list<Mixed>(col_any).add("a");
+        },
+        1);
+    h.transaction(
+        h.client_1,
+        [](Obj obj, ColKey col_any) {
+            obj.set_any(col_any, 5);
+        },
+        2);
+
+    // Client 2 creates a list later
+    // {id: 1, any: ["b"]}
+    h.transaction(
+        h.client_2,
+        [](Obj obj, ColKey col_any) {
+            obj.set_collection(col_any, CollectionType::List);
+            obj.get_list<Mixed>(col_any).add("b");
+        },
+        3);
+
+    // Result: The two lists are one, which client 1 replaced
+    // {id: 1, any: 5}
+    h.check_merge_result([&](Obj obj, ColKey col_any) {
+        CHECK_EQUAL(obj.get_any(col_any), 5);
+    });
+}
+
+TEST(Transform_CreateArrayAgain_VsUpdateInt)
+{
+    // Baseline: set 'any' to List and insert one integer in the list
+    // {id: 1, any: [42]}
+    TransformTestHarness h(test_context, {}, [](Obj obj, ColKey col_any) {
+        obj.set_collection(col_any, CollectionType::List);
+        obj.get_list<Mixed>(col_any).add(42);
+    });
+
+    // Client 1 replaces the list
+    // {id: 1, any: 5}
+    h.transaction(
+        h.client_1,
+        [](Obj obj, ColKey col_any) {
+            obj.set_any(col_any, 5);
+        },
+        1);
+
+    // Client 2 creates the list that is already there, which changes nothing
+    // {id: 1, any: [42]}
+    h.transaction(
+        h.client_2,
+        [](Obj obj, ColKey col_any) {
+            obj.set_collection(col_any, CollectionType::List);
+        },
+        2);
+
+    // {id: 1, any: 5}
+    h.check_merge_result([&](Obj obj, ColKey col_any) {
+        CHECK_EQUAL(obj.get_any(col_any), 5);
+    });
+}
+
+TEST(Transform_ClearArrayInsideArray_VsListInstructions)
+{
+    // Baseline: set 'any' to a List of three Lists
+    // {id: 1, any: [["a"], ["b"], ["c"]]}
+    auto baseline = [](Obj obj, ColKey col_any) {
+        obj.set_collection(col_any, CollectionType::List);
+        auto list = obj.get_list_ptr<Mixed>(col_any);
+        for (int i = 0; i < 3; ++i) {
+            list->insert_collection(i, CollectionType::List);
+            list->get_list(i)->add(StringData{i == 0 ? "a" : i == 1 ? "b" : "c"});
+        }
+    };
+    // Client 2 clears the list at 'any.1'
+    auto clear = [](Obj obj, ColKey col_any) {
+        obj.get_list_ptr<Mixed>({col_any, 1})->clear();
+    };
+
+    {
+        TransformTestHarness h(test_context, TransformTestHarness::ClientOneBeforeTwo, baseline);
+        h.transaction(h.client_1, [](Obj obj, ColKey col_any) {
+            obj.get_list_ptr<Mixed>(col_any)->insert(0, "x");
+        });
+        h.transaction(h.client_2, clear);
+        // {id: 1, any: ["x", ["a"], [], ["c"]]}
+        h.check_merge_result([&](Obj obj, ColKey col_any) {
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>(col_any)->size(), 4);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 1})->size(), 1);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 2})->size(), 0);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 3})->size(), 1);
+        });
+    }
+    {
+        TransformTestHarness h(test_context, TransformTestHarness::ClientOneBeforeTwo, baseline);
+        h.transaction(h.client_1, [](Obj obj, ColKey col_any) {
+            obj.get_list_ptr<Mixed>(col_any)->move(1, 2);
+        });
+        h.transaction(h.client_2, clear);
+        // {id: 1, any: [["a"], ["c"], []]}
+        h.check_merge_result([&](Obj obj, ColKey col_any) {
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 0})->size(), 1);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 1})->size(), 1);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 2})->size(), 0);
+        });
+    }
+    for (int removed : {0, 1}) {
+        TransformTestHarness h(test_context, TransformTestHarness::ClientOneBeforeTwo, baseline);
+        h.transaction(h.client_1, [&](Obj obj, ColKey col_any) {
+            obj.get_list_ptr<Mixed>(col_any)->remove(removed);
+        });
+        h.transaction(h.client_2, clear);
+        // {id: 1, any: [[], ["c"]]} or {id: 1, any: [["a"], ["c"]]}
+        h.check_merge_result([&](Obj obj, ColKey col_any) {
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>(col_any)->size(), 2);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 0})->size(), removed);
+            CHECK_EQUAL(obj.get_list_ptr<Mixed>({col_any, 1})->size(), 1);
+        });
+    }
+}
+
+TEST(Transform_ChangeInsideArray_VsArrayMove)
+{
+    // Baseline: set 'any' to a List with three Lists
+    // {id: 1, any: [["a"], ["b"], ["c"]]}
+    TransformTestHarness h(test_context, TransformTestHarness::ClientOneBeforeTwo, [](Obj obj, ColKey col_any) {
+        obj.set_collection(col_any, CollectionType::List);
+        auto list = obj.get_list_ptr<Mixed>(col_any);
+        for (int i = 0; i < 3; ++i) {
+            list->insert_collection(i, CollectionType::List);
+            list->get_list(i)->add(StringData{i == 0 ? "a" : i == 1 ? "b" : "c"});
+        }
+    });
+
+    // Client 1 moves the first list to the end
+    h.transaction(h.client_1, [](Obj obj, ColKey col_any) {
+        obj.get_list_ptr<Mixed>(col_any)->move(0, 2);
+    });
+
+    // Client 2 changes all of them
+    h.transaction(h.client_2, [](Obj obj, ColKey col_any) {
+        for (int i = 0; i < 3; ++i)
+            obj.get_list_ptr<Mixed>({col_any, i})->add(i);
+    });
+
+    // {id: 1, any: [["b", 1], ["c", 2], ["a", 0]]}
+    h.check_merge_result([&](Obj obj, ColKey col_any) {
+        for (int i = 0; i < 3; ++i) {
+            auto list = obj.get_list_ptr<Mixed>({col_any, i});
+            CHECK_EQUAL(list->size(), 2);
+            CHECK_EQUAL(list->get(0), StringData{i == 0 ? "b" : i == 1 ? "c" : "a"});
+            CHECK_EQUAL(list->get(1), (i + 1) % 3);
+        }
+    });
+}
+
+TEST(Transform_ClearArrayInsideDictionary_VsErase)
+{
+    // Baseline: set 'any' to a Dictionary with a List in it
+    // {id: 1, any: {{"A": [42]}}}
+    TransformTestHarness h(test_context, TransformTestHarness::ClientOneBeforeTwo, [](Obj obj, ColKey col_any) {
+        obj.set_collection(col_any, CollectionType::Dictionary);
+        auto dict = obj.get_dictionary_ptr(col_any);
+        dict->insert_collection("A", CollectionType::List);
+        dict->get_list("A")->add(42);
+    });
+
+    // Client 1 erases key 'A'
+    h.transaction(h.client_1, [](Obj obj, ColKey col_any) {
+        obj.get_dictionary_ptr(col_any)->erase("A");
+    });
+
+    // Client 2 clears the list, and adds to it
+    h.transaction(h.client_2, [](Obj obj, ColKey col_any) {
+        auto list = obj.get_list_ptr<Mixed>({col_any, "A"});
+        list->clear();
+        list->add(43);
+    });
+
+    // Result: The clear is later, so the list comes back
+    // {id: 1, any: {{"A": [43]}}}
+    h.check_merge_result([&](Obj obj, ColKey col_any) {
+        auto list = obj.get_list_ptr<Mixed>({col_any, "A"});
+        CHECK_EQUAL(list->size(), 1);
+        CHECK_EQUAL(list->get(0), 43);
+    });
+}
+
+namespace {
+
+// Makes the changes on two clients that are not up to date with each other, for
+// both orders of the clocks, and checks that all end up with the same data.
+template <class Schema, class Change1, class Change2, class Check>
+void check_same_result(unit_test::TestContext& test_context, Schema&& schema, Change1&& change_1, Change2&& change_2,
+                       Check&& check)
+{
+    for (bool first_is_later : {false, true}) {
+        auto server = Peer::create_server(test_context, nullptr);
+        auto client_1 = Peer::create_client(test_context, 2, nullptr);
+        auto client_2 = Peer::create_client(test_context, 3, nullptr);
+        client_1->transaction([&](Peer& c) {
+            schema(*c.group);
+        });
+        synchronize(server.get(), {client_1.get(), client_2.get()});
+        client_1->history.set_time(first_is_later ? 2 : 1);
+        client_2->history.set_time(first_is_later ? 1 : 2);
+        client_1->transaction([&](Peer& c) {
+            change_1(*c.group);
+        });
+        client_2->transaction([&](Peer& c) {
+            change_2(*c.group);
+        });
+        synchronize(server.get(), {client_1.get(), client_2.get()});
+        ReadTransaction expected{server->shared_group};
+        for (Peer* client : {client_1.get(), client_2.get()}) {
+            ReadTransaction actual{client->shared_group};
+            CHECK(compare_groups(expected, actual, *test_context.logger));
+            actual.get_group().verify();
+        }
+        check(expected.get_group(), first_is_later);
+    }
+}
+
+} // anonymous namespace
+
+TEST(Transform_SetErase_DifferentStrings)
+{
+    // Every changeset has its own table of strings. The strings that the two
+    // clients erase have the same place in it.
+    check_same_result(
+        test_context,
+        [](Transaction& tr) {
+            auto table = tr.add_table_with_primary_key("class_Table", type_Int, "id");
+            auto set =
+                table->create_object_with_primary_key(1).get_set<String>(table->add_column_set(type_String, "set"));
+            set.insert("a");
+            set.insert("b");
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_set<String>("set").erase("a");
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_set<String>("set").erase("b");
+        },
+        [&](const Group& group, bool) {
+            CHECK_EQUAL(group.get_table("class_Table")->begin()->get_set<String>("set").size(), 0);
+        });
+}
+
+TEST(Transform_SetInsert_EqualNumbers)
+{
+    // A set has only one of 1 and 1.0. The last one wins on all clients.
+    check_same_result(
+        test_context,
+        [](Transaction& tr) {
+            auto table = tr.add_table_with_primary_key("class_Table", type_Int, "id");
+            table->add_column_set(type_Mixed, "set");
+            table->create_object_with_primary_key(1);
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_set<Mixed>("set").insert(1);
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_set<Mixed>("set").insert(1.0);
+        },
+        [&](const Group& group, bool first_is_later) {
+            auto set = group.get_table("class_Table")->begin()->get_set<Mixed>("set");
+            CHECK_EQUAL(set.size(), 1);
+            CHECK_EQUAL(set.get(0).get_type(), first_is_later ? type_Int : type_Double);
+        });
+}
+
+TEST(Transform_EmbeddedDictionary_ReplaceVsChange)
+{
+    // A new embedded object in the place of another one does not get what other
+    // clients put in the old one.
+    check_same_result(
+        test_context,
+        [](Transaction& tr) {
+            auto embedded = tr.add_table("class_Embedded", Table::Type::Embedded);
+            embedded->add_column(type_Int, "int");
+            embedded->add_column_list(type_Int, "ints");
+            auto table = tr.add_table_with_primary_key("class_Table", type_Int, "id");
+            auto dict = table->create_object_with_primary_key(1).get_dictionary(
+                table->add_column_dictionary(*embedded, "dict"));
+            dict.create_and_insert_linked_object("A").get_list<Int>("ints").add(1);
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")
+                ->begin()
+                ->get_dictionary("dict")
+                .create_and_insert_linked_object("A")
+                .set("int", 5);
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_dictionary("dict").get_object("A").get_list<Int>("ints").add(2);
+        },
+        [&](const Group& group, bool) {
+            auto dict = group.get_table("class_Table")->begin()->get_dictionary("dict");
+            Obj child = dict.get_object("A");
+            CHECK_EQUAL(child.get<Int>("int"), 5);
+            CHECK_EQUAL(child.get_list<Int>("ints").size(), 0);
+        });
+}
+
+TEST(Transform_EmbeddedList_ChangeVsMove)
+{
+    check_same_result(
+        test_context,
+        [](Transaction& tr) {
+            auto embedded = tr.add_table("class_Embedded", Table::Type::Embedded);
+            embedded->add_column(type_Int, "int");
+            auto table = tr.add_table_with_primary_key("class_Table", type_Int, "id");
+            auto list =
+                table->create_object_with_primary_key(1).get_linklist(table->add_column_list(*embedded, "list"));
+            for (int i = 0; i < 3; ++i)
+                list.create_and_insert_linked_object(i);
+        },
+        [](Transaction& tr) {
+            tr.get_table("class_Table")->begin()->get_linklist("list").move(0, 2);
+        },
+        [](Transaction& tr) {
+            auto list = tr.get_table("class_Table")->begin()->get_linklist("list");
+            for (int i = 0; i < 3; ++i)
+                list.get_object(i).set("int", i);
+        },
+        [&](const Group& group, bool) {
+            auto list = group.get_table("class_Table")->begin()->get_linklist("list");
+            for (int i = 0; i < 3; ++i)
+                CHECK_EQUAL(list.get_object(i).get<Int>("int"), (i + 1) % 3);
+        });
+}
+
+TEST(Transform_LinkToDeletedObject_ReplacesCollectionWithIt)
+{
+    // Client 1 deletes an object. The only link to it that is left is in a list,
+    // and client 2 replaces that list with another link to the same object.
+    for (bool nested : {false, true}) {
+        check_same_result(
+            test_context,
+            [&](Transaction& tr) {
+                auto target = tr.add_table_with_primary_key("class_Target", type_Int, "id");
+                auto table = tr.add_table_with_primary_key("class_Table", type_Int, "id");
+                auto col = table->add_column(type_Mixed, "any");
+                Obj obj = table->create_object_with_primary_key(1);
+                ObjLink link = target->create_object_with_primary_key(1).get_link();
+                obj.set_collection(col, CollectionType::List);
+                ListMixedPtr list = obj.get_list_ptr<Mixed>(col);
+                if (nested) {
+                    list->insert_collection(0, CollectionType::List);
+                    list = list->get_list(0);
+                }
+                list->add(link);
+            },
+            [](Transaction& tr) {
+                tr.get_table("class_Target")->begin()->remove();
+            },
+            [&](Transaction& tr) {
+                ObjLink link = tr.get_table("class_Target")->begin()->get_link();
+                Obj obj = *tr.get_table("class_Table")->begin();
+                ColKey col = obj.get_table()->get_column_key("any");
+                if (nested)
+                    obj.get_list_ptr<Mixed>(col)->set(0, link);
+                else
+                    obj.set_any(col, link);
+            },
+            [&](const Group& group, bool) {
+                CHECK_EQUAL(group.get_table("class_Target")->size(), 0);
+            });
+    }
 }

@@ -179,7 +179,8 @@ int64_t CollectionParent::generate_key(size_t sz)
 void CollectionParent::set_key(BPlusTreeMixed& tree, size_t index)
 {
     int64_t key = generate_key(tree.size());
-    while (tree.find_key(key) != tessera::not_found) {
+    // Zero means that the element has no key
+    while (key == 0 || tree.find_key(key) != tessera::not_found) {
         key++;
     }
     tree.set_key(index, key);

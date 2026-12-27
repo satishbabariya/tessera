@@ -1063,6 +1063,80 @@ TEST(List_NestedCollection_Links)
     CHECK_EQUAL(target_obj4.get_backlink_count(), 0);
 }
 
+TEST(List_NestedCollection_ReplaceWithLinks)
+{
+    // Replacing a nested collection with another value removes the links in it.
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_in_realm_history(), path);
+    auto tr = db->start_write();
+    auto target = tr->add_table_with_primary_key("target", type_Int, "id");
+    auto origin = tr->add_table("origin");
+    auto col = origin->add_column(type_Mixed, "any");
+    Obj target_obj = target->create_object_with_primary_key(1);
+    Obj obj = origin->create_object();
+
+    // A list and a dictionary, each with a list in it, which has a list with a link
+    auto fill = [&](CollectionType type) {
+        obj.set_any(col, {});
+        obj.set_collection(col, type);
+        ListMixedPtr list;
+        if (type == CollectionType::List) {
+            obj.get_list_ptr<Mixed>(col)->insert_collection(0, CollectionType::List);
+            list = obj.get_list_ptr<Mixed>({col, 0});
+        }
+        else {
+            obj.get_dictionary_ptr(col)->insert_collection("0", CollectionType::List);
+            list = obj.get_list_ptr<Mixed>({col, "0"});
+        }
+        list->insert_collection(0, CollectionType::List);
+        list->get_list(0)->add(target_obj.get_link());
+        CHECK_EQUAL(target_obj.get_backlink_count(), 1);
+    };
+    auto replace = [&](CollectionType type, Mixed value) {
+        if (type == CollectionType::List)
+            obj.get_list_ptr<Mixed>(col)->set(0, value);
+        else
+            obj.get_dictionary_ptr(col)->insert("0", value);
+    };
+
+    for (CollectionType type : {CollectionType::List, CollectionType::Dictionary}) {
+        fill(type);
+        replace(type, 5);
+        CHECK_EQUAL(target_obj.get_backlink_count(), 0);
+        fill(type);
+        replace(type, target_obj.get_link());
+        CHECK_EQUAL(target_obj.get_backlink_count(), 1);
+        tr->verify();
+    }
+    tr->commit_and_continue_as_read();
+    tr->verify();
+}
+
+TEST(List_Mixed_ClearFreesAll)
+{
+    // A list has separate arrays for values that are large, and those stay when
+    // no element uses them anymore.
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_in_realm_history(), path);
+    auto tr = db->start_write();
+    auto table = tr->add_table("table");
+    auto col = table->add_column_list(type_Mixed, "list");
+    {
+        auto list = table->create_object().get_list<Mixed>(col);
+        list.add("text");
+        list.add(std::numeric_limits<int64_t>::max());
+        list.add(Timestamp(1, 2));
+        list.insert_collection(3, CollectionType::List);
+        for (size_t i = 0; i < 4; ++i)
+            list.set(i, 1);
+    }
+    tr->commit_and_continue_as_read();
+    tr->promote_to_write();
+    table->begin()->get_list<Mixed>(col).clear();
+    // This fails if there is space that is neither used nor free
+    tr->verify();
+}
+
 TEST(List_NestedCollection_Unresolved)
 {
     SHARED_GROUP_TEST_PATH(path);
