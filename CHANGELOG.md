@@ -29,6 +29,8 @@ downloading, somewhat more often than before.
 ### Internal
 
 * A random test of conflicting changes with several clients runs without a network.
+* The object-store test `Get database using Async Open` could abort on a busy
+  machine, because it did not wait for the thread of the sync client.
 
 ## 0.10.0 (2026-12-26)
 
