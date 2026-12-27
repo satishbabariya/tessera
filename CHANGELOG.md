@@ -1,13 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-27)
 
-**Upgrade clients and servers together if you use lists or dictionaries in `Mixed`
-properties, lists or dictionaries of embedded objects, or sets of `Mixed`.** Old
-and new versions still work with each other, but conflicts in these are merged by
-different rules. With a new server and old clients, conflicts in lists and
-dictionaries in `Mixed` can leave different data, or stop an old client from
-downloading, somewhat more often than before.
+### What 0.11.0 changes for you
+
+**Clients that change the same data at the same time end up with the same data,**
+also in lists and dictionaries in `Mixed` properties, lists and dictionaries of
+embedded objects, and sets of `Mixed`. In every earlier version they could differ
+for good, or one could become unable to upload or download.
+
+**Upgrade clients and servers together if you use any of these.** Old and new
+versions still work with each other, but merge conflicts in these by different
+rules. With a new server and old clients, conflicts in lists and dictionaries in
+`Mixed` can leave different data, or stop an old client from downloading, somewhat
+more often than before.
+
+**Upgrading does not always free a client that is already stuck.** If a client
+still cannot upload or download after the upgrade, delete its local file and let
+it download again. **Changes that it had not uploaded are lost then,** so save them
+first if you need them. The same is true for a client whose data already differs:
+it is not repaired.
+
+You can go back to 0.10.0: the sync protocol, the database file format and the
+server's history format are as they were.
+
+### What 0.11.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
+  only.
+- Random tests of conflicting changes find no more differences. That does not show
+  that there are none left.
+- A server file still grows by a few dozen bytes for every change that is
+  uploaded. A client that never returns keeps the history from its last visit on,
+  unless you set a retention period.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
 
 ### Fixed
 

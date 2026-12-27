@@ -99,3 +99,30 @@ that, and downloads nothing more. A new client can.
 The first row is worse than before with a new server and old clients. It comes
 from the rule for two clients that create the same collection. Without that rule,
 107 of 2,000 runs still fail when all are new.
+
+## Upgrading a client that is stuck
+
+Date: 2026-12-27
+
+The example above suggests that a client that is stuck only needs the new version.
+That is true for the example, but often not otherwise. Clients of 0.10.0 made
+random changes offline, and synced with a server over a connection. Those that
+could no longer upload or download were opened again with the new version:
+
+| | Runs | Clients stuck | Not stuck after the upgrade |
+|---|---|---|---|
+| New server, old clients, dictionaries of embedded objects | 210 | 19 | 5 |
+| New server, old clients, lists and dictionaries in `Mixed` | 255 | 4 | 0 |
+| New server, old clients, other kinds and everything together | 215 | 0 | |
+| Old server, old clients, dictionaries of embedded objects | 80 | 24 | 16 |
+| New server, new clients, the first two kinds | 80 | 0 | |
+
+In the fourth row the server was upgraded too, before the clients.
+
+The new version does not repair what the old one has merged or is about to upload.
+If the data of the client already differs, the next changes can still not fit. Some
+of the clients that did go on got stuck again later.
+
+The server was never damaged: a new file could be downloaded in every run in which
+a client got stuck. So what helps is to delete the local file and to download it
+again. Changes that the client had not uploaded are lost then.
