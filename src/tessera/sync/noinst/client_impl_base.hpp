@@ -904,6 +904,19 @@ private:
     void begin_resumption_delay(const ProtocolErrorInfo& error_info);
     void clear_resumption_delay_state();
 
+    //@{
+    /// What the server and this client have does not fit together anymore, so
+    /// either the client cannot apply what it gets, or the server refuses what it
+    /// gets. A client reset solves that. But before that, find out which changes
+    /// the server has already, because the reset would make those again.
+    ///
+    /// begin_client_reset() is called when the error occurs. From then on,
+    /// received changes are ignored. The application (and with it, the reset) gets
+    /// the error only when there is nothing left to wait for.
+    void begin_client_reset(SessionErrorInfo error, bool upload_was_refused);
+    void continue_client_reset(const UploadCursor& progress);
+    //@}
+
 private:
     Connection& m_conn;
     const session_ident_type m_ident;
@@ -943,6 +956,19 @@ private:
     std::deque<ProtocolErrorInfo> m_pending_compensating_write_errors;
 
     util::Optional<IntegrationException> m_client_error;
+
+    // See begin_client_reset(). Unlike `m_client_error`, this stays when the
+    // connection is lost.
+    struct ImpendingClientReset {
+        SessionErrorInfo error;
+        // If true, the server has dropped the changes that were on the way, and
+        // nothing more is uploaded.
+        bool upload_was_refused;
+        // Otherwise, everything up to this version is uploaded, but nothing that
+        // is written later on.
+        version_type upload_until;
+    };
+    util::Optional<ImpendingClientReset> m_impending_client_reset;
 
     // `ident == 0` means unassigned.
     SaltedFileIdent m_client_file_ident = {0, 0};
@@ -1280,10 +1306,10 @@ inline void ClientImpl::Session::request_download_completion_notification()
 
     ++m_target_download_mark;
 
-    // Since the deactivation process has not been initiated, the UNBIND message
-    // cannot have been sent unless an ERROR message was received.
-    TESSERA_ASSERT(m_error_message_received || !m_unbind_message_sent);
-    if (m_ident_message_sent && !m_error_message_received)
+    // The UNBIND message has been sent already if an ERROR message was received,
+    // or if the session was suspended because of an error of this client. Then
+    // the request is sent when the session is bound again.
+    if (m_ident_message_sent && !m_error_message_received && !m_unbind_message_sent)
         ensure_enlisted_to_send(); // Throws
 }
 

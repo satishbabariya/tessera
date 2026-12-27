@@ -265,7 +265,7 @@ $ tessera-sync-server --root /srv/tessera --public-key public.pem \
 
 A client that has been away for more than 90 days may then have to reset. It gets
 the database anew, and does what its `client_resync_mode` says with the changes
-it had not uploaded: `Recover` keeps them. There is no limit unless you set one,
+it had not uploaded: `Recover`, the default, keeps them. There is no limit unless you set one,
 because the choice can cost a client its changes. 90 days is a good start for
 applications that people use every month. Clients need version 0.8.0 or later; an
 older one stops with an error instead of resetting. A client that stays connected
@@ -316,15 +316,37 @@ while connected, sync calls the refresher and reconnects with what it returns.
 With no refresher, or if the refresher reports `AuthError`, the user is logged
 out and each session's error handler gets an `AuthError`.
 
-If the server no longer knows a client's file, for instance because it was
-restored from a backup, `client_resync_mode` decides what happens. `Recover`
-downloads the database again and applies the changes that were never sent.
-`DiscardLocal` drops them. `Manual`, the default, reports the error and leaves
-the file to you: carry out `user->pending_file_actions()` with
-`run_file_action()` once the file is closed, or, if you give
-`TokenUser::create()` a `file_actions_path`, the next time the application
-starts. See
-[docs/findings/1-token-user.md](docs/findings/1-token-user.md).
+A client can come to a point where it cannot go on: the server no longer knows
+its file, for instance because the server was restored from a backup, or it cannot
+apply what it downloads, or the server refuses what it uploads.
+`client_resync_mode` decides what happens then:
+
+- `Recover`, the default, downloads the database again and makes the changes again
+  that the server does not have.
+- `RecoverOrDiscard` does the same, but drops them all if that is impossible.
+- `DiscardLocal` always drops them.
+- `Manual` reports the error and leaves the file to you.
+
+Some changes cannot be kept, such as one to an object that somebody else has
+deleted. The error handler then gets `SyncChangesNotRecovered`, which is not fatal,
+with the object, the property and the reason for each in
+`unrecovered_changes_info`. `notify_after_client_reset` gets the database as it was
+before, so the application can look up the values:
+
+```cpp
+config.sync_config->error_handler = [](auto session, tessera::SyncError error) {
+    for (auto& lost : error.unrecovered_changes_info)
+        tell_the_user(lost.object_name, lost.primary_key, lost.property, lost.reason);
+};
+```
+
+If `Recover` does not work at all, the error handler gets `AutoClientResetFailed`,
+and nothing is dropped. Then, and with `Manual`, a copy of the file is kept when
+you carry out `user->pending_file_actions()` with `run_file_action()`, once the
+file is closed, or, if you give `TokenUser::create()` a `file_actions_path`, the
+next time the application starts. See
+[docs/findings/1-token-user.md](docs/findings/1-token-user.md) and
+[docs/findings/7-a-client-that-gets-itself-unstuck.md](docs/findings/7-a-client-that-gets-itself-unstuck.md).
 
 ### Backing it up
 

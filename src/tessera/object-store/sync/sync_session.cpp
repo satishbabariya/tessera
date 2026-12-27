@@ -379,6 +379,22 @@ void SyncSession::update_error_and_mark_file_for_deletion(SyncError& error, Shou
 
 void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
 {
+    {
+        util::CheckedUniqueLock lock(m_state_mutex);
+        if (m_state == State::Dying) {
+            // Nobody uses the Realm anymore, so there is nobody to do it for. The
+            // error comes again the next time that it is opened.
+            become_inactive(std::move(lock), error_info.status); // unlocks the lock
+            return;
+        }
+        if (m_state != State::Active || m_fresh_copy_requested) {
+            // The session got the error again, because it was resumed while the
+            // fresh copy was still being downloaded.
+            return;
+        }
+        m_fresh_copy_requested = true;
+    }
+
     // first check that recovery will not be prevented
     if (error_info.server_requests_action == sync::ProtocolErrorInfo::Action::ClientResetNoRecovery) {
         auto mode = config(&SyncConfig::client_resync_mode);
@@ -429,6 +445,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
 
     util::CheckedLockGuard state_lock(m_state_mutex);
     if (m_state != State::Active) {
+        m_fresh_copy_requested = false;
         return;
     }
 
@@ -440,6 +457,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
         // deep copy the sync config so we don't modify the live session's config
         fresh_config.sync_config = std::make_shared<SyncConfig>(*m_config.sync_config);
         fresh_config.sync_config->client_resync_mode = ClientResyncMode::Manual;
+        fresh_config.sync_config->simulate_integration_error = false;
     }
 
     auto fresh_sync_session = m_sync_manager->get_session(db, fresh_config);
@@ -468,6 +486,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
 void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
 {
     util::CheckedUniqueLock lock(m_state_mutex);
+    m_fresh_copy_requested = false;
     if (m_state != State::Active) {
         return;
     }
@@ -623,6 +642,7 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
     // `action` is used over `shouldClientReset` and `isRecoveryModeDisabled`.
     sync_error.server_requests_action = error.server_requests_action;
     sync_error.is_unrecognized_by_client = unrecognized_by_client;
+    sync_error.unrecovered_changes_info = std::move(error.unrecovered_changes);
 
     if (delete_file)
         update_error_and_mark_file_for_deletion(sync_error, *delete_file);

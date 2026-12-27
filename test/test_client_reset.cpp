@@ -852,8 +852,9 @@ TEST(ClientReset_PinnedVersion)
 }
 #endif // !TESSERA_MOBILE
 
-void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh, ClientResyncMode mode,
-                  bool allow_recovery = true)
+_impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh,
+                                                    ClientResyncMode mode, bool allow_recovery = true,
+                                                    bool recovery_fails = false)
 {
     CHECK(target);
     CHECK(fresh);
@@ -889,12 +890,12 @@ void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fr
         if (allow_recovery)
             return ClientResyncMode::Recover;
         return ClientResyncMode::DiscardLocal;
-    }(mode, allow_recovery);
+    }(mode, allow_recovery && !recovery_fails);
 
     sync::ClientReset cr_config{mode, fresh, error, action};
 
-    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
-    CHECK(did_reset);
+    auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
+    CHECK(result);
 
     // Should have closed and deleted the fresh realm
     CHECK_NOT(fresh->is_attached());
@@ -929,6 +930,7 @@ void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fr
         tr->commit_and_continue_as_read();
         CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
     }
+    return result ? std::move(*result) : _impl::client_reset::ClientResetResult{};
 }
 
 TEST(ClientReset_ConvertResyncMode)
@@ -1079,8 +1081,8 @@ TEST(ClientReset_UninitializedFile)
 
     // Should not perform a client reset because the target file has never been
     // written to
-    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config));
-    CHECK_NOT(did_reset);
+    auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config));
+    CHECK_NOT(result);
     auto rd_tr = db_empty->start_frozen();
     CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
 
@@ -1286,12 +1288,81 @@ TEST(ClientReset_Recover_ModificationsOnDeletedObject)
         wt->commit();
     }
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+    auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+    CHECK(result.did_recover);
+    if (CHECK_EQUAL(result.unrecovered.size(), 2)) {
+        for (int i = 0; i < 2; ++i) {
+            CHECK_EQUAL(result.unrecovered[i].object_name, "table");
+            CHECK_EQUAL(result.unrecovered[i].primary_key, Mixed(i + 1));
+            CHECK_EQUAL(result.unrecovered[i].property, "value");
+        }
+    }
 
     auto tr = db->start_read();
     auto table = tr->get_table("class_table");
     CHECK_EQUAL(table->size(), 1);
     CHECK_EQUAL(table->get_object_with_primary_key(3).get<int64_t>("value"), 13);
+}
+
+// If recovery is impossible, RecoverOrDiscard discards in the same reset, and says what that was
+TEST(ClientReset_RecoverOrDiscard_DiscardsIfRecoveryFails)
+{
+    enum class Obstacle { ErasedColumn, BadInstruction };
+    for (auto obstacle : {Obstacle::ErasedColumn, Obstacle::BadInstruction}) {
+        for (auto mode : {ClientResyncMode::Recover, ClientResyncMode::RecoverOrDiscard}) {
+            SHARED_GROUP_TEST_PATH(path_1);
+            SHARED_GROUP_TEST_PATH(path_2);
+            auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+                auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+                table->add_column(type_Int, "value");
+                table->create_object_with_primary_key(1).set("value", 1);
+            });
+            {
+                auto wt = db->start_write();
+                wt->get_table("class_table")->create_object_with_primary_key(2);
+                wt->commit();
+            }
+            {
+                auto wt = db->start_write();
+                auto table = wt->get_table("class_table");
+                table->create_object_with_primary_key(3);
+                if (obstacle == Obstacle::ErasedColumn) {
+                    table->remove_column(table->get_column_key("value"));
+                }
+                else {
+                    auto& encoder = static_cast<ClientReplication*>(db->get_replication())->get_instruction_encoder();
+                    char bad_instruction = 0x3e;
+                    const_cast<ChangesetEncoder::Buffer&>(encoder.buffer()).append(&bad_instruction, 1);
+                }
+                wt->commit();
+            }
+
+            if (mode == ClientResyncMode::Recover) {
+                sync::ClientReset config{mode, db_fresh, {ErrorCodes::SyncClientResetRequired, "Bad client file"}};
+                CHECK_THROW(_impl::client_reset::perform_client_reset(*test_context.logger, *db, std::move(config)),
+                            sync::ClientResetFailed);
+                CHECK(db->start_read()->get_table("class_table")->find_primary_key(3));
+                continue;
+            }
+
+            auto result = expect_reset(test_context, db, db_fresh, mode, true, true);
+            CHECK_NOT(result.did_recover);
+            if (CHECK_EQUAL(result.unrecovered.size(), 2)) {
+                CHECK_EQUAL(result.unrecovered[0].object_name, "table");
+                CHECK_EQUAL(result.unrecovered[0].primary_key, Mixed(2));
+                if (obstacle == Obstacle::ErasedColumn) {
+                    CHECK_EQUAL(result.unrecovered[1].primary_key, Mixed(3));
+                }
+                else {
+                    CHECK_EQUAL(result.unrecovered[1].object_name, "");
+                }
+            }
+            auto tr = db->start_read();
+            auto table = tr->get_table("class_table");
+            CHECK_EQUAL(table->size(), 1);
+            CHECK_EQUAL(table->get_object_with_primary_key(1).get<int64_t>("value"), 1);
+        }
+    }
 }
 
 TEST(ClientReset_Recover_UpdatesRemoteServerVersions)

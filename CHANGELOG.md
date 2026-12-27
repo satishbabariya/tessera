@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+* `SyncConfig::client_resync_mode` is `Recover` by default. It was `Manual`. Set it
+  to `Manual` if your application handles client resets itself.
+* A changeset that cannot be applied, by the client or by the server, is a fatal
+  error that asks for a client reset (`is_client_reset_requested()` is true).
+  Before, the client reported it and stopped synchronizing.
+
+### Added
+
+* **A client that cannot go on synchronizing resets itself and keeps its changes.**
+  If it cannot apply what it downloads, or if the server refuses what it uploads,
+  it downloads the data again and then makes the changes again that the server does
+  not have. Before, the only way out was to delete the file, and those changes with
+  it. See `docs/findings/7-a-client-that-gets-itself-unstuck.md`.
+* If a client reset cannot keep a change, the error handler gets
+  `SyncChangesNotRecovered`, with the object, the property and the reason in
+  `SyncError::unrecovered_changes_info`. Before, such changes were only in the log.
+* `ClientResyncMode::RecoverOrDiscard` discards the changes in the same reset if
+  they cannot be recovered.
+
+### Fixed
+
+* **After the server had refused an upload, it could ignore what the same client
+  uploaded next**, and tell nobody. It took the refused changes for changes that it
+  has. This lasted until the server had something else to do for that file.
+* Recovering changes to nested lists and dictionaries, embedded objects and sets of
+  links in a client reset could lose some of them.
+* A client reset did not notice that a value differed only in its type, such as 1
+  and 1.0 in a `Mixed`.
+* `wait_for_download_completion()` could report success after a download that could
+  not be applied, and a client could abort at that moment.
+
 ## 0.11.0 (2026-12-27)
 
 ### What 0.11.0 changes for you

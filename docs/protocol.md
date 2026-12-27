@@ -724,6 +724,13 @@ that the server and the client-side file no longer have a common history. The
 client must then replace the file with a new download before it can synchronize
 again, which is known as a client reset.
 
+Code 212 means that the server could not apply what the client has uploaded. It
+would refuse the same changes the next time, so a client reset is the way out of
+this too, and also if the client cannot apply what it has downloaded. Before it,
+the client should find out which of its changes the server has, because it must not
+make those again. `<upload client version>` in the first
+[DOWNLOAD](#download) message after a new [BIND](#bind) tells that.
+
 Code 222 is what a client gets that was away for longer than the server's
 retention period, if it has one: changes that the client had not confirmed were
 removed from the history because later ones had replaced them. A client confirms

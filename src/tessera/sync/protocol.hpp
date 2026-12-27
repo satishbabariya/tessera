@@ -218,6 +218,17 @@ struct CompensatingWriteErrorInfo {
     std::string reason;
 };
 
+/// A change that was not uploaded yet, and that a client reset could not keep.
+struct UnrecoveredChangeInfo {
+    /// Empty if the changes are unreadable, so that there is no telling what they were about.
+    std::string object_name;
+    OwnedMixed primary_key;
+    /// Empty if the change is not about one property, but creates or erases the
+    /// object, or if all changes to the object are lost.
+    std::string property;
+    std::string reason;
+};
+
 struct ResumptionDelayInfo {
     // This is the maximum delay between trying to resume a session/connection.
     std::chrono::milliseconds max_resumption_delay_interval = std::chrono::minutes{5};
@@ -274,6 +285,7 @@ struct ProtocolErrorInfo {
     std::optional<version_type> compensating_write_server_version;
     version_type compensating_write_rejected_client_version = 0;
     std::vector<CompensatingWriteErrorInfo> compensating_writes;
+    std::vector<UnrecoveredChangeInfo> unrecovered_changes;
     std::optional<ResumptionDelayInfo> resumption_delay_interval;
     Action server_requests_action;
 };

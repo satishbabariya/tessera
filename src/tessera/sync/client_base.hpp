@@ -45,9 +45,8 @@ class SyncSocketProvider;
 /// Error codes that imply the need for a client reset are the session level error
 /// codes described by SyncError::is_client_reset_requested()
 ///
-/// However, other errors such as bad changeset (UPLOAD) could also be resolved with
-/// a client reset. Client reset can even be used without any prior error if so
-/// desired.
+/// They include a changeset that this client or the server could not apply. Client
+/// reset can even be used without any prior error if so desired.
 ///
 /// After completion of a client reset, the sync client will continue synchronizing
 /// with the server in the usual fashion.

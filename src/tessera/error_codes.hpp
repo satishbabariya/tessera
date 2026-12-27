@@ -110,6 +110,7 @@ public:
         AutoClientResetFailed = RLM_ERR_AUTO_CLIENT_RESET_FAILED,
         BadSyncPartitionValue = RLM_ERR_BAD_SYNC_PARTITION_VALUE,
         ConnectionClosed = RLM_ERR_CONNECTION_CLOSED,
+        SyncChangesNotRecovered = RLM_ERR_SYNC_CHANGES_NOT_RECOVERED,
         SyncClientResetRequired = RLM_ERR_SYNC_CLIENT_RESET_REQUIRED,
         SyncCompensatingWrite = RLM_ERR_SYNC_COMPENSATING_WRITE,
         SyncConnectFailed = RLM_ERR_SYNC_CONNECT_FAILED,

@@ -828,14 +828,12 @@ struct ExpectChangesetError {
 
     void operator()(ConnectionState state, util::Optional<ErrorInfo> error_info) const noexcept
     {
-        if (state == ConnectionState::disconnected) {
+        // The session is suspended until the client has been reset
+        if (state != ConnectionState::disconnected || !error_info)
             return;
-        }
-        if (!error_info)
-            return;
-        TESSERA_ASSERT(error_info);
         CHECK_EQUAL(error_info->status, ErrorCodes::BadChangeset);
-        CHECK(!error_info->is_fatal);
+        CHECK(error_info->is_fatal);
+        CHECK(error_info->server_requests_action == sync::ProtocolErrorInfo::Action::ClientReset);
         CHECK_EQUAL(error_info->status.reason(),
                     "Failed to transform received changeset: Schema mismatch: " + expected_error);
         fixture.stop();
@@ -5183,6 +5181,45 @@ TEST(Sync_BadChangeset)
         session.wait_for_download_complete_or_client_stopped();
     }
     CHECK(did_fail);
+}
+
+
+// The server must not take changesets that it has refused for changesets that it has
+TEST(Sync_BadChangeset_RefusedAgainInNextSession)
+{
+    TEST_DIR(dir);
+    TEST_CLIENT_DB(db);
+
+    ClientServerFixture::Config config;
+    config.disable_upload_compaction = true;
+    ClientServerFixture fixture(dir, test_context, std::move(config));
+    fixture.start();
+    {
+        Session session = fixture.make_bound_session(db);
+        session.wait_for_download_complete_or_client_stopped();
+    }
+    {
+        WriteTransaction wt(db);
+        TableRef table = wt.get_group().add_table_with_primary_key("class_Foo", type_Int, "id");
+        const ChangesetEncoder::Buffer& buffer = get_replication(db).get_instruction_encoder().buffer();
+        char bad_instruction = 0x3e;
+        const_cast<ChangesetEncoder::Buffer&>(buffer).append(&bad_instruction, 1);
+        wt.commit();
+    }
+    for (int i = 0; i < 2; ++i) {
+        BowlOfStonesSemaphore bowl;
+        Session::Config session_config;
+        session_config.on_sync_client_event_hook = [&](const SyncClientHookData& data) {
+            if (data.event != SyncClientHookEvent::ErrorMessageReceived)
+                return SyncClientHookAction::NoAction;
+            CHECK_EQUAL(data.error_info->raw_error_code, int(ProtocolError::bad_changeset));
+            bowl.add_stone();
+            // The client stops here, instead of binding again to reset itself
+            return SyncClientHookAction::EarlyReturn;
+        };
+        Session session = fixture.make_session(db, "/test", std::move(session_config));
+        bowl.get_stone();
+    }
 }
 
 

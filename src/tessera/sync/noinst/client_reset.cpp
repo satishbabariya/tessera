@@ -478,7 +478,7 @@ static ClientResyncMode reset_precheck_guard(const TransactionRef& wt_local, Cli
     return mode;
 }
 
-bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, util::Logger& logger)
+ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, util::Logger& logger)
 {
     DB& db_remote = *reset_config.fresh_copy;
     auto wt_local = db_local.start_write();
@@ -514,17 +514,41 @@ bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, ut
 
     TransactionRef tr_remote;
     std::vector<client_reset::RecoveredChange> recovered;
+    client_reset::UnrecoveredChanges unrecovered;
+    std::vector<ClientHistory::LocalChange> local_changes;
+    if (reset_config.mode != ClientResyncMode::DiscardLocal)
+        local_changes = history_local.get_local_changes(wt_local->get_version());
     if (recover_local_changes) {
         auto frozen_pre_local_state = db_local.start_frozen();
-        auto local_changes = history_local.get_local_changes(wt_local->get_version());
         logger.info("Local changesets to recover: %1", local_changes.size());
 
         tr_remote = db_remote.start_write();
-        recovered = process_recovered_changesets(*tr_remote, *frozen_pre_local_state, logger, local_changes);
+        try {
+            recovered =
+                process_recovered_changesets(*tr_remote, *frozen_pre_local_state, logger, local_changes, unrecovered);
+        }
+        catch (const ClientResetFailed& e) {
+            if (reset_config.mode != ClientResyncMode::RecoverOrDiscard)
+                throw;
+            logger.warn(util::LogCategory::reset, "Discarding all changes that were not uploaded: %1", e.what());
+            tr_remote.reset(); // Rolls back
+            recover_local_changes = false;
+            unrecovered = {};
+            unrecovered.add_all(local_changes, e.what());
+            // If there is an error again, it is not the recovered changes that cause it
+            sync::PendingResetStore::clear_pending_reset(*wt_local);
+            sync::PendingResetStore::track_reset(*wt_local, ClientResyncMode::DiscardLocal, reset_config.action,
+                                                 reset_config.error);
+        }
     }
     else {
-        tr_remote = db_remote.start_read();
+        const char* reason = reset_config.action == PendingReset::Action::ClientResetNoRecovery
+                                 ? "The server does not permit to recover changes"
+                                 : "An earlier attempt to recover changes did not succeed";
+        unrecovered.add_all(local_changes, reason);
     }
+    if (!recover_local_changes)
+        tr_remote = db_remote.start_read();
 
     // transform the local Realm such that all public tables become identical to the remote Realm
     transfer_group(*tr_remote, *wt_local, logger, false);
@@ -543,7 +567,7 @@ bool perform_client_reset_diff(DB& db_local, sync::ClientReset& reset_config, ut
                 old_version_local.version, old_version_local.index, new_version_local.version,
                 new_version_local.index);
 
-    return recover_local_changes;
+    return {recover_local_changes, unrecovered.release()};
 }
 
 } // namespace _impl::client_reset
