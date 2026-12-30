@@ -1,0 +1,49 @@
+name: diag
+on: pull_request
+jobs:
+  diag:
+    name: DIAGNOSTIC not to be merged
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { submodules: recursive }
+      - run: vcpkg install zlib:x64-windows-static openssl:x64-windows-static
+      - run: |
+          cmake -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          cmake --build build --config Release --parallel --target TesseraSyncServer TesseraLoadTest SyncTests | tail -3
+      - name: Transform tests in Release
+        timeout-minutes: 10
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"; export TMP TEMP="$TMP"
+          UNITTEST_FILTER='Transform* Changeset* Sync_Merge* ArrayInsert* Instruction*' "$(tools/verify/test-binary.sh build tessera-sync-tests)" 2>&1 | tail -80 || true
+      - name: Bisect
+        timeout-minutes: 80
+        run: |
+          export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+          try() {
+            W=$(cygpath -m "$(mktemp -d)"); mkdir "$W/s"
+            build/src/tessera/sync/server/Release/tessera-sync-server.exe --root "$W/s" --authenticate-nobody --port 0 > "$W/log" 2>&1 & P=$!
+            sleep 2; PORT=$(grep -oE 'localhost:[0-9]+' "$W/log" | head -1 | cut -d: -f2); bad=0
+            for i in 1 2 3 4 5 6; do
+              mkdir "$W/$i"
+              build/test/benchmark-sync/Release/tessera-load-test.exe --root "$W/$i" --port $PORT --clients 4 --transactions 20 --token x --path /p$i --contend --converge $2 > "$W/$i/out" 2>&1 || bad=$((bad+1))
+            done
+            echo "=== $1: $bad of 6 disagree"
+            kill -9 $P; wait $P || true
+          }
+          set +e
+          try baseline --verbose
+          grep -hE 'conflict group' "$W"/1/out | cut -c1-250 | tail -12
+          variant() { cmake --build build --config Release --parallel --target TesseraSyncServer TesseraLoadTest > b.log 2>&1 || { echo "BUILD FAILED"; tail -5 b.log; }; try "$1"; }
+          for f in transform changeset_index changeset instructions changeset_parser changeset_encoder instruction_applier object_id; do
+            s=src/tessera/merge/$f.cpp; cp $s saved
+            (echo '#pragma optimize("", off)'; cat saved) > $s
+            variant "unoptimized $f"
+            cp saved $s
+          done
+          cp src/tessera/merge/transform.cpp saved
+          (echo '#pragma inline_depth(0)'; cat saved) > src/tessera/merge/transform.cpp; variant "transform without inlining"; cp saved src/tessera/merge/transform.cpp
+          cmake build -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/INCREMENTAL:NO /OPT:REF /OPT:NOICF" > /dev/null; touch src/tessera/merge/transform.cpp; variant "no ICF"
+          true
