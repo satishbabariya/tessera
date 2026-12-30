@@ -91,6 +91,12 @@ client's file, and are uploaded after the upgrade.
 
 ### Fixed
 
+* **Optimized builds with a recent Visual Studio merged wrongly.** After conflicting
+  changes, clients ended with different data. The cause is a bug in Microsoft's compiler,
+  seen with MSVC 14.52. With MSVC 14.51 or later, Tessera now builds with the switch
+  `/d2SSAOptimizer-`, which avoids it. If you built an earlier version like this, build
+  this one, and reset clients that already differ. The bug can hit your own code too
+  ([details](docs/findings/11-a-compiler-that-skipped-a-change.md)).
 * On Windows, a second server cannot listen on a port that another one is using. Both
   seemed to work, and clients reached either of them. `Server::Config::reuse_address` has
   no effect there any more.

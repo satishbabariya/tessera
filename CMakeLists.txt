@@ -131,6 +131,13 @@ if(MSVC)
 
     # Enable __cplusplus macro
     add_compile_options(/Zc:__cplusplus)
+
+    # An optimizer of MSVC 14.51 (cl 19.51) and later generates wrong code. With 14.52 it broke
+    # merging: clients ended with different data. No version with a fix is known. See
+    # docs/findings/11-a-compiler-that-skipped-a-change.md before you remove this.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND MSVC_VERSION GREATER_EQUAL 1951)
+        add_compile_options(/d2SSAOptimizer-)
+    endif()
 else()
     add_compile_options(-Wall -Wextra -Wempty-body -Wparentheses -Wunknown-pragmas -Wunreachable-code -Wunused-parameter -Wno-missing-field-initializers)
     # TODO: Remove this when fixed

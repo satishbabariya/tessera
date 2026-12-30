@@ -45,16 +45,23 @@ jobs:
           mkdir -p "$dir"
           echo "VCPKG_BINARY_SOURCES=clear;files,$dir,readwrite" >> "$GITHUB_ENV"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          echo "key=static-vcpkg-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+          echo "key=static-2-vcpkg-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         timeout-minutes: 10
         with:
           path: ${{ steps.vcpkg.outputs.dir }}
           key: ${{ steps.vcpkg.outputs.key }}
-          restore-keys: static-vcpkg-
+          restore-keys: static-2-vcpkg-
       - name: Install dependencies
         timeout-minutes: 30
-        run: vcpkg install zlib:x64-windows-static openssl:x64-windows-static
+        run: |
+          # They become part of the program, so they need the same switch as our own code: see
+          # the one with this name in CMakeLists.txt
+          mkdir "$RUNNER_TEMP/triplets"
+          cp "$VCPKG_INSTALLATION_ROOT/triplets/x64-windows-static.cmake" "$RUNNER_TEMP/triplets/"
+          printf '\nset(VCPKG_C_FLAGS "/d2SSAOptimizer-")\nset(VCPKG_CXX_FLAGS "/d2SSAOptimizer-")\n' \
+            >> "$RUNNER_TEMP/triplets/x64-windows-static.cmake"
+          vcpkg install --overlay-triplets="$RUNNER_TEMP/triplets" zlib:x64-windows-static openssl:x64-windows-static
 
       - name: Configure
         timeout-minutes: 10
@@ -92,7 +99,8 @@ jobs:
         run: python tools/verify/windows-server-test.py "$TESSERA_SERVER_DIR"
 
       # build.yml runs the tests without optimization on Windows. What people download is
-      # optimized, and that has gone wrong on its own: docs/findings/11.
+      # optimized, and that has gone wrong on its own:
+      # docs/findings/11-a-compiler-that-skipped-a-change.md
       - name: CoreTests
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 20

@@ -39,7 +39,7 @@ from your system package manager.
 
 Every pull request builds and runs all three test suites on **macOS (Apple
 clang, arm64)** and **Linux x86-64 (gcc-13 and clang-18)**, in Debug and
-Release, and on **Linux ARM64 (gcc-13)** and **Windows (MSVC)** in Debug. A
+Release, on **Linux ARM64 (gcc-13)** in Debug, and on **Windows (MSVC)** in both. A
 nightly run runs the suites under three sanitizers, in an **Android** emulator and in an
 **iOS** simulator, and runs the core and object store tests for the **web (WASM)** in
 Chrome.
