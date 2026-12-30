@@ -49,35 +49,46 @@ const Schema schema{
       {"ints", PropertyType::Array | PropertyType::Int}}},
 };
 
-struct Client {
-    std::shared_ptr<TokenUser> user;
-    SyncTestFile config;
-    SharedRealm realm;
+// What the callbacks use. If a test fails, they can be called after it has ended.
+struct ClientState {
+    std::string path;
     // While true, the changes that the server sends are lost. An error from the server ends this.
     std::atomic<bool> is_deaf{false};
     std::atomic<int> num_resets{0};
+    std::mutex mutex;
+    std::vector<SyncError> errors;
+};
+
+struct Client {
+    std::shared_ptr<ClientState> state = std::make_shared<ClientState>();
+    std::shared_ptr<tessera::TokenUser> user; // Windows has another TokenUser
+    SyncTestFile config;
+    SharedRealm realm;
+    std::atomic<bool>& is_deaf = state->is_deaf;
+    std::atomic<int>& num_resets = state->num_resets;
 
     Client(TestSyncManager& tsm, const std::string& name, std::optional<ClientResyncMode> mode = {},
            const Schema& schema = ::schema)
-        : user(TokenUser::create(tsm.sync_manager(), name, "token"))
-        , config(user, "partition", schema, [this](std::shared_ptr<SyncSession>, SyncError error) {
-            std::lock_guard lock(m_mutex);
-            m_errors.push_back(std::move(error));
+        : user(tessera::TokenUser::create(tsm.sync_manager(), name, "token"))
+        , config(user, "partition", schema, [state = state](std::shared_ptr<SyncSession>, SyncError error) {
+            std::lock_guard lock(state->mutex);
+            state->errors.push_back(std::move(error));
         })
     {
+        state->path = config.path;
         if (mode)
             config.sync_config->client_resync_mode = *mode;
-        config.sync_config->notify_after_client_reset = [this](SharedRealm, ThreadSafeReference, bool) {
-            ++num_resets;
+        config.sync_config->notify_after_client_reset = [state = state](SharedRealm, ThreadSafeReference, bool) {
+            ++state->num_resets;
         };
-        config.sync_config->on_sync_client_event_hook = [this](std::weak_ptr<SyncSession> weak_session,
-                                                               const SyncClientHookData& data) {
+        config.sync_config->on_sync_client_event_hook = [state = state](std::weak_ptr<SyncSession> weak_session,
+                                                                        const SyncClientHookData& data) {
             // The session that downloads the fresh copy has the same hook
             auto session = weak_session.lock();
-            bool is_main = session && session->path() == config.path;
+            bool is_main = session && session->path() == state->path;
             if (is_main && data.event == SyncClientHookEvent::ErrorMessageReceived)
-                is_deaf = false;
-            return is_main && is_deaf && data.event == SyncClientHookEvent::DownloadMessageReceived
+                state->is_deaf = false;
+            return is_main && state->is_deaf && data.event == SyncClientHookEvent::DownloadMessageReceived
                        ? SyncClientHookAction::EarlyReturn
                        : SyncClientHookAction::NoAction;
         };
@@ -86,8 +97,8 @@ struct Client {
 
     std::vector<SyncError> errors()
     {
-        std::lock_guard lock(m_mutex);
-        return m_errors;
+        std::lock_guard lock(state->mutex);
+        return state->errors;
     }
 
     void write(util::FunctionRef<void(Table&)> fn)
@@ -145,10 +156,6 @@ struct Client {
             values.push_back(list.get(i));
         return values;
     }
-
-private:
-    std::mutex m_mutex;
-    std::vector<SyncError> m_errors;
 };
 
 using Ints = std::vector<int64_t>;
@@ -350,25 +357,29 @@ TEST_CASE("client recovery", "[sync][client reset]") {
             add_int(table, 1, 13);
         });
         other.sync();
-        std::atomic<int> num_uploads{0}, num_disconnects{0};
+        struct Counts {
+            std::atomic<int> uploads{0}, disconnects{0};
+        };
+        auto counts = std::make_shared<Counts>();
         client.realm->close();
         client.realm = nullptr;
-        client.config.sync_config->on_sync_client_event_hook = [&](std::weak_ptr<SyncSession> weak_session,
-                                                                   const SyncClientHookData& data) {
-            auto session = weak_session.lock();
-            if (!session || session->path() != client.config.path)
+        client.config.sync_config->on_sync_client_event_hook =
+            [counts, path = client.config.path](std::weak_ptr<SyncSession> weak_session,
+                                                const SyncClientHookData& data) {
+                auto session = weak_session.lock();
+                if (!session || session->path() != path)
+                    return SyncClientHookAction::NoAction;
+                if (data.event == SyncClientHookEvent::UploadMessageSent)
+                    ++counts->uploads;
+                // The first message after an upload is what confirms it
+                if (data.event == SyncClientHookEvent::DownloadMessageReceived && counts->uploads == 1 &&
+                    ++counts->disconnects == 1)
+                    return SyncClientHookAction::TriggerReconnect;
                 return SyncClientHookAction::NoAction;
-            if (data.event == SyncClientHookEvent::UploadMessageSent)
-                ++num_uploads;
-            // The first message after an upload is what confirms it
-            if (data.event == SyncClientHookEvent::DownloadMessageReceived && num_uploads == 1 &&
-                ++num_disconnects == 1)
-                return SyncClientHookAction::TriggerReconnect;
-            return SyncClientHookAction::NoAction;
-        };
+            };
         client.realm = Realm::get_shared_realm(client.config);
         client.sync();
-        CHECK(num_disconnects > 0);
+        CHECK(counts->disconnects > 0);
         CHECK(client.num_resets == 1);
         CHECK(client.errors().empty());
         CHECK(client.count(2) == 5);

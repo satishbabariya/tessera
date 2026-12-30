@@ -32,6 +32,8 @@
   links in a client reset could lose some of them.
 * A client reset did not notice that a value differed only in its type, such as 1
   and 1.0 in a `Mixed`.
+* If something was written just before a client reset started, the database that
+  `notify_after_client_reset` got did not have it, or the reset failed.
 * `wait_for_download_completion()` could report success after a download that could
   not be applied, and a client could abort at that moment.
 

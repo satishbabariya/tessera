@@ -518,8 +518,9 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
     std::vector<ClientHistory::LocalChange> local_changes;
     if (reset_config.mode != ClientResyncMode::DiscardLocal)
         local_changes = history_local.get_local_changes(wt_local->get_version());
+    // Nobody else can write anymore, so this has all changes that there are
+    TransactionRef frozen_pre_local_state = db_local.start_frozen();
     if (recover_local_changes) {
-        auto frozen_pre_local_state = db_local.start_frozen();
         logger.info("Local changesets to recover: %1", local_changes.size());
 
         tr_remote = db_remote.start_write();
@@ -567,7 +568,7 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
                 old_version_local.version, old_version_local.index, new_version_local.version,
                 new_version_local.index);
 
-    return {recover_local_changes, unrecovered.release()};
+    return {recover_local_changes, unrecovered.release(), std::move(frozen_pre_local_state)};
 }
 
 } // namespace _impl::client_reset

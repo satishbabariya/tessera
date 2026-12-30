@@ -1602,7 +1602,9 @@ void Session::on_integration_failure(const IntegrationException& error)
 void Session::begin_client_reset(SessionErrorInfo error, bool upload_was_refused)
 {
     TESSERA_ASSERT_EX(m_state == Active, m_state);
-    error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+    // The server may forbid to recover changes
+    if (error.server_requests_action != ProtocolErrorInfo::Action::ClientResetNoRecovery)
+        error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
     if (m_impending_client_reset) {
         // The download failed, and now the server refuses the upload, too
         m_impending_client_reset->upload_was_refused |= upload_was_refused;

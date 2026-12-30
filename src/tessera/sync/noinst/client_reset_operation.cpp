@@ -89,18 +89,17 @@ std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& 
     auto notify_before = std::move(reset_config.notify_before_client_reset);
     auto notify_after = std::move(reset_config.notify_after_client_reset);
 
-    VersionID frozen_before_state_version = notify_before ? notify_before() : latest_version;
+    if (notify_before)
+        notify_before();
 
-    // If m_notify_after is set, pin the previous state to keep it around.
-    TransactionRef previous_state;
-    if (notify_after) {
-        previous_state = db.start_frozen(frozen_before_state_version);
-    }
     auto result = client_reset::perform_client_reset_diff(db, reset_config, logger); // throws
 
     if (notify_after) {
-        notify_after(previous_state->get_version_of_current_transaction(), result.did_recover);
+        // Not the version that notify_before() has returned, because something can
+        // have been written since.
+        notify_after(result.frozen_before->get_version_of_current_transaction(), result.did_recover);
     }
+    result.frozen_before.reset();
 
     return result;
 }

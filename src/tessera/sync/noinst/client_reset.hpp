@@ -73,6 +73,8 @@ struct ClientResetResult {
     bool did_recover;
     // What was lost, unless the mode is DiscardLocal
     std::vector<sync::UnrecoveredChangeInfo> unrecovered;
+    // The state that was reset, with everything that was written until then
+    TransactionRef frozen_before;
 };
 ClientResetResult perform_client_reset_diff(DB& db, sync::ClientReset& reset_config, util::Logger& logger);
 

@@ -157,6 +157,8 @@ void InterRealmValueConverter::copy_set(const SetBase& src, SetBase& dst, bool* 
     std::vector<size_t> to_delete;
     for (size_t i = 0, size = dst.size(); i < size; ++i) {
         Mixed value = dst.get_any(i);
+        if (m_opposite_of_src && value.is_type(type_TypedLink))
+            value = value.get<ObjKey>(); // as in converted_value
         auto it = to_insert.find(value);
         // Numbers of different types can be equal
         bool is_same = it != to_insert.end() && it->is_null() == value.is_null() &&

@@ -343,8 +343,9 @@ config.sync_config->error_handler = [](auto session, tessera::SyncError error) {
 If `Recover` does not work at all, the error handler gets `AutoClientResetFailed`,
 and nothing is dropped. Then, and with `Manual`, a copy of the file is kept when
 you carry out `user->pending_file_actions()` with `run_file_action()`, once the
-file is closed, or, if you give `TokenUser::create()` a `file_actions_path`, the
-next time the application starts. See
+file is closed. With a `file_actions_path` in `TokenUser::create()`, the actions are
+still there when the application starts the next time, and it can carry them out
+before it opens the file. See
 [docs/findings/1-token-user.md](docs/findings/1-token-user.md) and
 [docs/findings/7-a-client-that-gets-itself-unstuck.md](docs/findings/7-a-client-that-gets-itself-unstuck.md).
 

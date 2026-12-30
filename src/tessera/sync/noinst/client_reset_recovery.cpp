@@ -1060,6 +1060,11 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
         }
         InstructionApplier::operator()(instr_copy);
     }
+    else if (!check_links_exist(instr.value) && !link_target_was_erased_locally(instr.value)) {
+        // If this is about an element of a list that is copied later on, the copy
+        // leaves the link out.
+        not_recovered(instr, "The linked object was deleted");
+    }
 }
 
 void RecoverLocalChangesetsHandler::operator()(const Instruction::AddInteger& instr)
