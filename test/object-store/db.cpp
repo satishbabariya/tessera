@@ -2473,6 +2473,31 @@ TEST_CASE("SharedDatabase: async writes") {
     _impl::DatabaseCoordinator::clear_all_caches();
 }
 
+TEST_CASE("Scheduler: two threads make the first calls of invoke()") {
+    skip_without_threads();
+    for (int i = 0; i < 500; ++i) {
+        auto scheduler = util::Scheduler::make_default();
+        if (!scheduler->can_invoke())
+            SKIP("The default scheduler cannot be used from other threads");
+        std::atomic<int> num_ready = 0;
+        int num_called = 0;
+        auto invoke = [&] {
+            ++num_ready;
+            while (num_ready < 2) {
+            }
+            scheduler->invoke([&] {
+                ++num_called;
+            });
+        };
+        std::thread other(invoke);
+        invoke();
+        other.join();
+        util::EventLoop::main().run_until([&] {
+            return num_called == 2;
+        });
+    }
+}
+
 TEST_CASE("Call run_async_completions after database has been closed") {
     skip_without_async_writes();
     // This requires a special scheduler as we have to call Database::close

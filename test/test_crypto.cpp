@@ -7,9 +7,6 @@
 using namespace tessera;
 using namespace tessera::sync;
 
-// testing sync server features on mobile is not supported
-#if !TESSERA_MOBILE
-
 static const char test_crypto_pubkey[] = "test_pubkey.pem";
 
 static const StringData test_crypto_pubkey_data = "-----BEGIN PUBLIC KEY-----\n"
@@ -57,6 +54,21 @@ TEST(Crypto_LoadPublicKeyFromBuffer)
     CHECK(!key.can_sign());
 }
 
+TEST(Crypto_LoadPrivateKey)
+{
+    auto key = PKey::load_private(test_util::get_test_resource_path() + "test.pem");
+    CHECK(key.can_sign());
+    CHECK(key.can_verify());
+
+    BinaryData msg{test_message, sizeof test_message - 1};
+    util::Buffer<unsigned char> signature;
+    key.sign(msg, signature);
+    CHECK(key.verify(msg, BinaryData{reinterpret_cast<const char*>(signature.data()), signature.size()}));
+
+    auto public_key = PKey::load_public(test_util::get_test_resource_path() + test_crypto_pubkey);
+    CHECK(public_key.verify(msg, BinaryData{reinterpret_cast<const char*>(signature.data()), signature.size()}));
+}
+
 TEST(Crypto_Verify_WithKeyFromFile)
 {
     auto key = PKey::load_public(test_util::get_test_resource_path() + test_crypto_pubkey);
@@ -76,7 +88,6 @@ TEST(Crypto_Verify_WithKeyFromBuffer)
     BinaryData sig{test_signature, sizeof test_signature - 1};
     CHECK(key.verify(msg, sig));
 }
-#endif // TESSERA_MOBILE
 
 TEST(Crypto_SHA1)
 {

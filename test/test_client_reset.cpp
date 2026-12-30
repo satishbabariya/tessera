@@ -67,7 +67,6 @@ TEST(ClientReset_TransferGroupWithDanglingLinks)
     _impl::client_reset::transfer_group(*rt, *wt, *test_context.logger, allow_schema_additions);
 }
 
-#if !TESSERA_MOBILE
 TEST(ClientReset_NoLocalChanges)
 {
     TEST_DIR(dir_1);                // The original server dir.
@@ -846,7 +845,6 @@ TEST(ClientReset_PinnedVersion)
         session.wait_for_download_complete_or_client_stopped();
     }
 }
-#endif // !TESSERA_MOBILE
 
 _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh,
                                                     ClientResyncMode mode, bool recovery_fails = false)

@@ -27,8 +27,6 @@ namespace {
     auto name = DB::create(make_client_replication(), name##_path);
 
 
-#if !TESSERA_MOBILE
-
 TEST(Sync_Auth_JWTAccessToken)
 {
     AccessToken tok;
@@ -453,7 +451,6 @@ TEST(Sync_Auth_AReadOnlyTokenMayStillBindAndDownload)
     CHECK_NOT(did_fail);
 }
 
-#endif // !TESSERA_MOBILE
 
 } // unnamed namespace
 

@@ -68,8 +68,9 @@ noticed. See
 
 ## Run by hand
 
-Nothing runs these. They are here because they are occasionally useful, and none
-of them is verified by anything -- if one has rotted, you will find out when you
+Nothing runs these, except for the three `run-in-` and `run-on-` scripts for the web,
+iOS and Android, which the nightly job uses. The others are here because they are
+occasionally useful, and none of them is verified by anything -- if one has rotted, you will find out when you
 run it. `test/benchmark-util-network/main.cpp` was in this state and had stopped
 compiling three API changes ago.
 
@@ -82,5 +83,6 @@ compiling three API changes ago.
 | `build-cocoa.sh`, `build-apple-device.sh` | Apple platform packaging |
 | `run-in-browser.mjs` | runs a test executable for the web in a headless Chrome. `verify/web-tests.sh` runs all of them |
 | `run-in-simulator.sh` | runs a test binary in an iOS simulator |
+| `run-on-android.sh` | runs a test binary on an Android device or emulator |
 | `run-tests-on-exfat.sh` | runs the suite on an exFAT volume, which has its own path semantics |
 | `generate-version-numbers-for-soong.sh` | version numbers for AOSP's Soong build system. Tessera has no Soong integration; the script still works and currently feeds nothing |

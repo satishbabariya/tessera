@@ -92,36 +92,28 @@ jobs:
         timeout-minutes: 15
         run: tools/verify/web-tests.sh build build-server
 
-  # Compiling is a real signal: three of this project's build failures were
-  # platform-specific missing includes that only a different standard library
-  # revealed.
-  ios:
-    name: compile ios
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { submodules: recursive }
-      - name: Build the storage engine
-        run: |
-          cmake -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
-          cmake --build build --target Storage --parallel
-
   # Android, with sync and encryption. Both need OpenSSL and the NDK ships
-  # none, so until 0.8 this job built the storage engine alone and Android
-  # sync and encryption were unverified. It now cross-compiles OpenSSL from a
-  # pinned, digest-checked release and builds every library against it.
-  # Compiled, not tested: nothing here runs on an Android device.
+  # none, so this cross-compiles OpenSSL from a pinned, digest-checked release.
   # See docs/findings/0a-supply-chain.md for why OpenSSL is never fetched by
   # the build itself.
+  #
+  # arm64-v8a is what devices have, and is compiled. The tests run on x86_64, as
+  # that is the only kind of emulator a runner can accelerate.
   android:
-    name: compile android
+    name: ${{ matrix.verb }} android
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { verb: compile, abi: arm64-v8a, openssl: android-arm64 }
+          - { verb: test,    abi: x86_64,    openssl: android-x86_64 }
     env:
       OPENSSL_VERSION: 3.5.10
       OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
-      ANDROID_ABI: arm64-v8a
       ANDROID_API: 24
+      EMULATOR_IMAGE: system-images;android-34;aosp_atd;x86_64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 10
@@ -135,7 +127,7 @@ jobs:
           tar xzf openssl.tar.gz
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           cd "openssl-$OPENSSL_VERSION"
-          ./Configure android-arm64 -D__ANDROID_API__=$ANDROID_API \
+          ./Configure ${{ matrix.openssl }} -D__ANDROID_API__=$ANDROID_API \
               no-shared no-tests no-docs no-apps \
               --prefix="$RUNNER_TEMP/openssl-android" --libdir=lib
           make -j"$(nproc)" build_libs
@@ -144,19 +136,109 @@ jobs:
       # (CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY), so OPENSSL_ROOT_DIR alone is
       # ignored and FindOpenSSL reports nothing found. Adding the OpenSSL
       # prefix to CMAKE_FIND_ROOT_PATH is what makes it visible.
-      - name: Build every library with sync and encryption
-        timeout-minutes: 30
+      - name: Configure with sync and encryption
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON \
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_ENABLE_ASSERTIONS=ON \
+                -DTESSERA_NO_TESTS=${{ matrix.verb == 'compile' && 'ON' || 'OFF' }} \
                 -DTESSERA_ENABLE_SYNC=ON -DTESSERA_ENABLE_ENCRYPTION=ON \
                 -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl-android" -DOPENSSL_USE_STATIC_LIBS=TRUE \
                 -DCMAKE_FIND_ROOT_PATH="$RUNNER_TEMP/openssl-android" \
                 -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-                -DANDROID_ABI=$ANDROID_ABI -DANDROID_PLATFORM=android-$ANDROID_API
+                -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-$ANDROID_API
           grep -qx 'TESSERA_ENABLE_SYNC:BOOL=ON' build/CMakeCache.txt
           grep -qx 'TESSERA_ENABLE_ENCRYPTION:BOOL=ON' build/CMakeCache.txt
-          cmake --build build --parallel \
-                --target Storage Sync SyncServer ObjectStore QueryParser
+      - name: Build every library
+        if: matrix.verb == 'compile'
+        timeout-minutes: 30
+        run: cmake --build build --parallel --target Storage Sync SyncServer ObjectStore QueryParser
+      - name: Build the test suites
+        if: matrix.verb == 'test'
+        timeout-minutes: 60
+        run: cmake --build build --parallel --target CoreTests SyncTests ObjectStoreTests
+      - name: Start an emulator
+        if: matrix.verb == 'test'
+        timeout-minutes: 15
+        run: |
+          # Runners can use KVM, but only as root unless told otherwise
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          (yes || true) | sdkmanager --install emulator platform-tools "$EMULATOR_IMAGE" > /dev/null
+          # avdmanager and the emulator disagree on where a device is when XDG_CONFIG_HOME is set
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir "$ANDROID_AVD_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo no | avdmanager create avd --force --name tests --package "$EMULATOR_IMAGE"
+          nohup emulator -avd tests -no-window -no-audio -no-boot-anim -no-snapshot \
+              -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 > emulator.log 2>&1 &
+          EMULATOR=$!
+          until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
+              kill -0 "$EMULATOR" || { echo "The emulator stopped"; exit 1; }
+              sleep 2
+          done
+          # Tessera uses named pipes. An app can make them in its own directory, but
+          # SELinux does not let programs that adb starts make any.
+          adb shell su 0 setenforce 0
+          [ "$(adb shell getenforce | tr -d '\r')" = Permissive ]
+      - name: CoreTests
+        id: core
+        if: matrix.verb == 'test'
+        timeout-minutes: 30
+        run: tools/run-on-android.sh build/test/tessera-tests
+        env: { UNITTEST_THREADS: 2 }
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() && matrix.verb == 'test' && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: tools/run-on-android.sh build/test/object-store/tessera-object-store-tests
+      - name: SyncTests
+        if: ${{ !cancelled() && matrix.verb == 'test' && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: tools/run-on-android.sh build/test/tessera-sync-tests
+        env: { UNITTEST_THREADS: 1 }
+      - name: What the device logged
+        if: ${{ failure() && matrix.verb == 'test' }}
+        run: |
+          tail -20 emulator.log || true
+          timeout 30 adb logcat -d -t 500 '*:W' || true
+
+  # The simulator runs the code that a device runs, on the same processor
+  # architecture, against the iOS system libraries. Not a required check: GitHub
+  # is sometimes hours short of macOS machines.
+  ios:
+    name: test ios
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 10
+        with: { submodules: recursive }
+      - run: brew install ninja
+      - name: Compile the storage engine for a device
+        timeout-minutes: 20
+        run: |
+          cmake -B build-device -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
+          cmake --build build-device --target Storage Sync ObjectStore QueryParser
+      - name: Configure for the simulator
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64
+      - name: Build the test suites
+        timeout-minutes: 45
+        run: cmake --build build --target CoreTests SyncTests ObjectStoreTests
+      - name: CoreTests
+        id: core
+        timeout-minutes: 30
+        run: tools/run-in-simulator.sh build/test/tessera-tests.app
+        env: { UNITTEST_THREADS: 2 }
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: tools/run-in-simulator.sh build/test/object-store/tessera-object-store-tests.app
+      - name: SyncTests
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: tools/run-in-simulator.sh build/test/tessera-sync-tests.app
+        env: { UNITTEST_THREADS: 1 }
 
   # tools/verify/clean-clone-test.sh was written after the first genuine clean
   # clone failed to configure -- a submodule the README did not mention. It was

@@ -145,7 +145,6 @@ Changeset get_reciprocal_changeset(ClientHistory& hist, version_type version)
     return reciprocal_changeset;
 }
 
-#if !TESSERA_MOBILE // the server is not implemented on devices
 TEST(Sync_BadVirtualPath)
 {
     // NOTE:  This test is no longer valid after migration to MongoDB Realm
@@ -2710,7 +2709,7 @@ TEST(Sync_Permissions)
 // This test checks that a client SSL connection to localhost succeeds when the
 // server presents a certificate issued to localhost signed by a CA whose
 // certificate the client loads.
-TEST(Sync_SSL_Certificate_1)
+TEST_IF(Sync_SSL_Certificate_1, testing_supports_tls_server)
 {
     TEST_DIR(server_dir);
     TEST_CLIENT_DB(db);
@@ -2739,7 +2738,7 @@ TEST(Sync_SSL_Certificate_1)
 // This test checks that a client SSL connection to localhost does not succeed
 // when the server presents a certificate issued to localhost signed by a CA whose
 // certificate does not match the certificate loaded by the client.
-TEST(Sync_SSL_Certificate_2)
+TEST_IF(Sync_SSL_Certificate_2, testing_supports_tls_server)
 {
     bool did_fail = false;
     TEST_DIR(server_dir);
@@ -2778,7 +2777,7 @@ TEST(Sync_SSL_Certificate_2)
 // certificate does not match the certificate loaded by the client.
 // This test is identical to Sync_SSL_Certificate_2 except for
 // the value of verify_servers_ssl_certificate.
-TEST(Sync_SSL_Certificate_3)
+TEST_IF(Sync_SSL_Certificate_3, testing_supports_tls_server)
 {
     TEST_DIR(server_dir);
     TEST_CLIENT_DB(db);
@@ -2805,7 +2804,7 @@ TEST(Sync_SSL_Certificate_3)
 #if TESSERA_HAVE_SECURE_TRANSPORT
 
 // This test checks that the client can also use a certificate in DER format.
-TEST(Sync_SSL_Certificate_DER)
+TEST_IF(Sync_SSL_Certificate_DER, testing_supports_tls_server)
 {
     TEST_DIR(server_dir);
     TEST_CLIENT_DB(db);
@@ -7029,7 +7028,6 @@ TEST(Sync_TransformAgainstEmptyReciprocalChangeset)
     CHECK(compare_groups(rt_1, rt_2));
 }
 
-#endif // !TESSERA_MOBILE
 
 // Tests that an empty reciprocal changesets is set and retrieved correctly.
 TEST(Sync_SetAndGetEmptyReciprocalChangeset)

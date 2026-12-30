@@ -106,11 +106,22 @@ client's file, and are uploaded after the upgrade.
     `SyncSocketProvider` for the web, implement the new `run_posted_handlers()`.
   * Opening a database file for writing with `DB::create()`, and asynchronous writes, are
     errors (`NotSupported`). The first lost data and the second aborted the page.
+* With OpenSSL 3.4 or later, writing to a TLS connection that the other side closed reports
+  `broken_pipe` or `connection_reset` again, not an unknown error.
+* Two threads that notify a database at the same moment no longer end an Android app.
+* A server embedded in an iOS app can check access tokens. Loading its key ended the
+  process.
+* On Apple platforms, a key from `PKey::load_private()` can verify signatures too. `verify()`
+  threw.
 
 ### Internal
 
 * The core and object store tests run on the web every night, in Chrome, and two clients
   in a page sync through a real server.
+
+* The three test suites run every night in an Android emulator (x86-64) and in an iOS
+  simulator. Both platforms were only compiled
+  ([details](docs/findings/10-what-the-phones-had-to-say.md)).
 
 * The three test suites run on Windows on every pull request, not only at night, and a
   failure there or on Linux ARM64 stops a change from being merged.

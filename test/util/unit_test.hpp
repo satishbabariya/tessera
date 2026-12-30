@@ -218,6 +218,13 @@ constexpr bool testing_supports_spawn_process = false;
 constexpr bool testing_supports_spawn_process = !running_with_valgrind;
 #endif
 
+#if TESSERA_PLATFORM_APPLE && TESSERA_MOBILE
+// Among Apple's platforms, only macOS can load a server's certificate with SecureTransport
+constexpr bool testing_supports_tls_server = false;
+#else
+constexpr bool testing_supports_tls_server = true;
+#endif
+
 #ifdef __EMSCRIPTEN__
 constexpr bool testing_supports_threads = false;
 // Whether what is written through one mapping of a file, or one descriptor's

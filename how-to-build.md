@@ -161,6 +161,16 @@ OpenSSL target (`android-arm`, `android-x86`, `android-x86_64`). To build
 without OpenSSL, pass `-DTESSERA_ENABLE_SYNC=OFF -DTESSERA_ENABLE_ENCRYPTION=OFF`
 and build only `Storage`.
 
+To run the tests, leave out `-DTESSERA_NO_TESTS=ON`, build the targets `CoreTests`,
+`SyncTests` and `ObjectStoreTests`, and connect a device or start an emulator with the
+same ABI. The tests make named pipes, which only apps may do as long as SELinux is
+enforcing, so the emulator needs an image that has `su`, such as `aosp_atd`:
+
+    adb shell su 0 setenforce 0
+    tools/run-on-android.sh build/test/tessera-tests
+    tools/run-on-android.sh build/test/tessera-sync-tests
+    tools/run-on-android.sh build/test/object-store/tessera-object-store-tests
+
 ### iOS
 
     cmake -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
@@ -168,6 +178,15 @@ and build only `Storage`.
 
 `tools/cross_compile.sh` wraps this for packaging; run it with no arguments
 for its options.
+
+To run the tests in a simulator, on a Mac with Apple silicon:
+
+    cmake -B build-sim -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_SYSTEM_NAME=iOS \
+          -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64
+    cmake --build build-sim --target CoreTests SyncTests ObjectStoreTests
+    tools/run-in-simulator.sh build-sim/test/tessera-tests.app
+    tools/run-in-simulator.sh build-sim/test/tessera-sync-tests.app
+    tools/run-in-simulator.sh build-sim/test/object-store/tessera-object-store-tests.app
 
 ### Web (WASM)
 

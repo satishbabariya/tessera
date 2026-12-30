@@ -40,13 +40,13 @@ from your system package manager.
 Every pull request builds and runs all three test suites on **macOS (Apple
 clang, arm64)** and **Linux x86-64 (gcc-13 and clang-18)**, in Debug and
 Release, and on **Linux ARM64 (gcc-13)** and **Windows (MSVC)** in Debug. A
-nightly run runs the suites under three sanitizers, runs the core and object store
-tests for the **web (WASM)** in Chrome, and compiles for iOS and Android.
+nightly run runs the suites under three sanitizers, in an **Android** emulator and in an
+**iOS** simulator, and runs the core and object store tests for the **web (WASM)** in
+Chrome.
 
-The caveats worth stating rather than implying: iOS and Android are compiled, not
-tested. The Android build includes sync, the server and encryption, against an
-OpenSSL the job cross-compiles for arm64-v8a, so they are known to compile for
-Android and nothing more. On the web a database is only in memory, so what was not
+The caveats worth stating rather than implying: nothing is tested on a phone. The
+Android emulator is x86-64, and the arm64-v8a build that phones need is only compiled.
+The iOS simulator is arm64, but uses the Mac's kernel and file system. On the web a database is only in memory, so what was not
 synced is gone when the page is closed.
 
 ```sh
