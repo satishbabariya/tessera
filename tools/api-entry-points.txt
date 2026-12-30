@@ -20,6 +20,9 @@ tessera.hpp
 tessera/api.hpp
 tessera/engine.hpp
 
+# C: the whole interface, for other languages.
+tessera/tessera.h
+
 # Storage: a knob, not a tier. Turns off fsync for throwaway databases.
 tessera/disable_sync_to_disk.hpp
 

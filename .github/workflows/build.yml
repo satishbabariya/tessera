@@ -248,6 +248,7 @@ jobs:
           tools/check-install-surface.sh "$PREFIX"
           tools/check-include-root-is-clean.sh "$PREFIX"
           tools/check-surface-is-reachable.sh "$PREFIX" "$CXX"
+          tools/check-c-interface.sh "$PREFIX"
 
       - name: Consumer smoke test
         timeout-minutes: 10

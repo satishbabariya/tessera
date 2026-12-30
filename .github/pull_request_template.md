@@ -5,4 +5,4 @@
 ## ☑️ ToDos
 * [ ] 📝 Changelog update
 * [ ] 🚦 Tests (or not relevant)
-* [ ] C-API, if public C++ API changed
+* [ ] C interface (`src/tessera/c`), if the public C++ API changed

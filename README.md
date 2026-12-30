@@ -94,6 +94,20 @@ auto table = rt->get_table("Person");
 auto results = table->where().greater(table->get_column_key("age"), 30).find_all();
 ```
 
+### From other languages
+
+Tessera also has a C interface, for C programs and for every language that can load a
+shared library: Python, Go, Rust, C#, Ruby and others. It covers the database, live
+queries, change notifications and sync. Here in Python, with nothing installed but the
+library:
+
+```sh
+python3 examples/c-interface/tasks.py build/src/tessera/c/libtessera-c.so tasks.tess
+```
+
+See [docs/c-interface.md](docs/c-interface.md). There are no ready-made packages for these
+languages yet.
+
 ## Self-hosting
 
 Sync needs a server, and Tessera's is the one Realm shipped: it lives in
@@ -120,8 +134,8 @@ anything real on.
 
 It is installable. `find_package(Tessera)` exports `Tessera::SyncServer`
 alongside `Tessera::Storage`, `Tessera::Sync`, `Tessera::Merge`,
-`Tessera::ObjectStore` and `Tessera::QueryParser`, and three headers come with
-it:
+`Tessera::ObjectStore`, `Tessera::QueryParser` and `Tessera::C`, and three
+headers come with it:
 
 ```cpp
 #include <tessera/sync/server/server.hpp>   // Server, its Config, start/stop
@@ -387,7 +401,7 @@ headers used under [Self-hosting](#self-hosting) are not reachable from either
 tier, and never were.
 
 The full list of headers you are meant to include is
-[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 34 of them, grouped
+[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 35 of them, grouped
 by target, with the extension points marked as such. It is not documentation
 that can drift, because `tools/check-surface-is-reachable.sh` compiles every
 entry in it against the installed package on every build and fails if any
@@ -403,7 +417,8 @@ Forty-two of those have since been withdrawn -- the package went from 243
 installed headers to 201 -- and the rest turned out to be genuine API that no
 document had ever named, which is what writing the list down settled. One more
 went with flexible sync, which Tessera's server never spoke, one arrived with
-`TokenUser`, and eight went with what was left of App Services: 193 install now.
+`TokenUser`, and eight went with what was left of App Services. The header of the C
+interface came last: 194 install now.
 
 ## Documentation
 
@@ -412,6 +427,7 @@ went with flexible sync, which Tessera's server never spoke, one arrived with
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the engine works: storage layout, MVCC, sync |
 | [FORK.md](FORK.md) | Lineage, licensing, and what changed from Realm |
 | [how-to-build.md](how-to-build.md) | Platform-specific build instructions |
+| [docs/c-interface.md](docs/c-interface.md) | Using Tessera from C, Python and other languages |
 | [docs/protocol.md](docs/protocol.md) | The sync wire protocol, message by message |
 | [docs/algebra_of_changesets.md](docs/algebra_of_changesets.md) | Why concurrent edits converge |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |

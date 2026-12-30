@@ -99,6 +99,7 @@ tessera/object-store/binding_context.hpp
 tessera/object-store/class.hpp
 tessera/object-store/collection.hpp
 tessera/object-store/collection_notifications.hpp
+tessera/object-store/database.hpp
 tessera/object-store/dictionary.hpp
 tessera/object-store/feature_checks.hpp
 tessera/object-store/impl/collection_change_builder.hpp
@@ -116,7 +117,6 @@ tessera/object-store/results.hpp
 tessera/object-store/schema.hpp
 tessera/object-store/sectioned_results.hpp
 tessera/object-store/set.hpp
-tessera/object-store/database.hpp
 tessera/object-store/sync/async_open_task.hpp
 tessera/object-store/sync/sync_client_config.hpp
 tessera/object-store/sync/sync_manager.hpp
@@ -165,6 +165,7 @@ tessera/sync/socket_provider.hpp
 tessera/table.hpp
 tessera/table_ref.hpp
 tessera/table_view.hpp
+tessera/tessera.h
 tessera/timestamp.hpp
 tessera/transaction.hpp
 tessera/unicode.hpp

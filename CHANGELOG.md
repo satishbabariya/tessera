@@ -79,6 +79,12 @@ client's file, and are uploaded after the upgrade.
 
 ### Enhancements
 
+* **Tessera has a C interface, so other languages can use it.** The shared library
+  `tessera-c` (`Tessera::C` in CMake, `tessera-c` in pkg-config) has the database, live
+  queries, change notifications and sync, in 166 functions with one header,
+  `tessera/tessera.h`. [docs/c-interface.md](docs/c-interface.md) is the guide, and
+  `examples/c-interface/` has the same program in C and in Python. It is not Realm's C
+  API, which was removed, and can still change until 1.0.
 * The TLS, proxy and custom header options of `SyncConfig` are not deprecated any
   more. A self-hosted server can need them.
 
@@ -87,6 +93,10 @@ client's file, and are uploaded after the upgrade.
 * A client whose server answers with 301 or 308 (moved permanently) reports a fatal
   `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
   tries again, with a growing delay.
+* `SyncManager::reconnect()` can no longer dead-lock with pausing or stopping a session on
+  another thread.
+* `Results::clear()` and `TableView::clear()` work for a query on a list that has an object
+  more than once. They threw `KeyNotFound`.
 * Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.
