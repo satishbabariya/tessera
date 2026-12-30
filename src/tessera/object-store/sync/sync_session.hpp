@@ -458,6 +458,8 @@ private:
     const std::shared_ptr<DB> m_db;
     std::optional<sync::SessionErrorInfo> m_client_reset_error GUARDED_BY(m_state_mutex);
     DBRef m_client_reset_fresh_copy GUARDED_BY(m_state_mutex);
+    // True while the fresh copy is being downloaded
+    bool m_fresh_copy_requested GUARDED_BY(m_state_mutex) = false;
     _impl::SyncClient& m_client;
     SyncManager* m_sync_manager GUARDED_BY(m_state_mutex) = nullptr;
 

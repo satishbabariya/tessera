@@ -852,8 +852,9 @@ TEST(ClientReset_PinnedVersion)
 }
 #endif // !TESSERA_MOBILE
 
-void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh, ClientResyncMode mode,
-                  bool allow_recovery = true)
+_impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh,
+                                                    ClientResyncMode mode, bool allow_recovery = true,
+                                                    bool recovery_fails = false)
 {
     CHECK(target);
     CHECK(fresh);
@@ -889,12 +890,12 @@ void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fr
         if (allow_recovery)
             return ClientResyncMode::Recover;
         return ClientResyncMode::DiscardLocal;
-    }(mode, allow_recovery);
+    }(mode, allow_recovery && !recovery_fails);
 
     sync::ClientReset cr_config{mode, fresh, error, action};
 
-    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
-    CHECK(did_reset);
+    auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
+    CHECK(result);
 
     // Should have closed and deleted the fresh realm
     CHECK_NOT(fresh->is_attached());
@@ -929,6 +930,7 @@ void expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fr
         tr->commit_and_continue_as_read();
         CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
     }
+    return result ? std::move(*result) : _impl::client_reset::ClientResetResult{};
 }
 
 TEST(ClientReset_ConvertResyncMode)
@@ -1079,8 +1081,8 @@ TEST(ClientReset_UninitializedFile)
 
     // Should not perform a client reset because the target file has never been
     // written to
-    bool did_reset = _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config));
-    CHECK_NOT(did_reset);
+    auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *db_empty, std::move(cr_config));
+    CHECK_NOT(result);
     auto rd_tr = db_empty->start_frozen();
     CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
 
@@ -1286,12 +1288,249 @@ TEST(ClientReset_Recover_ModificationsOnDeletedObject)
         wt->commit();
     }
 
-    expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+    auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+    CHECK(result.did_recover);
+    if (CHECK_EQUAL(result.unrecovered.size(), 2)) {
+        for (int i = 0; i < 2; ++i) {
+            CHECK_EQUAL(result.unrecovered[i].object_name, "table");
+            CHECK_EQUAL(result.unrecovered[i].primary_key, Mixed(i + 1));
+            CHECK_EQUAL(result.unrecovered[i].property, "value");
+        }
+    }
 
     auto tr = db->start_read();
     auto table = tr->get_table("class_table");
     CHECK_EQUAL(table->size(), 1);
     CHECK_EQUAL(table->get_object_with_primary_key(3).get<int64_t>("value"), 13);
+}
+
+// The element was there before, so the list is copied as a whole
+TEST(ClientReset_Recover_ReportsLinkToDeletedObjectInCopiedList)
+{
+    SHARED_GROUP_TEST_PATH(path_1);
+    SHARED_GROUP_TEST_PATH(path_2);
+    auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+        auto target = tr.add_table_with_primary_key("class_target", type_Int, "pk");
+        auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+        auto col = table->add_column_list(*target, "links");
+        auto list = table->create_object_with_primary_key(1).get_linklist(col);
+        for (int i = 0; i < 3; ++i)
+            list.add(target->create_object_with_primary_key(i).get_key());
+    });
+    {
+        auto wt = db->start_write();
+        auto table = wt->get_table("class_table");
+        auto list = table->get_object(0).get_linklist(table->get_column_key("links"));
+        list.set(0, wt->get_table("class_target")->find_primary_key(2));
+        wt->commit();
+    }
+    {
+        auto wt = db_fresh->start_write();
+        wt->get_table("class_target")->get_object_with_primary_key(2).remove();
+        wt->commit();
+    }
+
+    auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+    CHECK(result.did_recover);
+    if (CHECK_EQUAL(result.unrecovered.size(), 1)) {
+        CHECK_EQUAL(result.unrecovered[0].object_name, "table");
+        CHECK_EQUAL(result.unrecovered[0].primary_key, Mixed(1));
+        CHECK_EQUAL(result.unrecovered[0].property, "links");
+    }
+    auto tr = db->start_read();
+    auto table = tr->get_table("class_table");
+    CHECK_EQUAL(table->get_object(0).get_linklist(table->get_column_key("links")).size(), 1);
+}
+
+// Such links are left out of the copy of a list, and everything after them moves
+TEST(ClientReset_Recover_LinksToDeletedObjectsInMixedList)
+{
+    auto recover = [&](std::vector<Mixed> before, util::FunctionRef<void(Lst<Mixed>&, ObjLink)> change) {
+        SHARED_GROUP_TEST_PATH(path_1);
+        SHARED_GROUP_TEST_PATH(path_2);
+        auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+            auto target = tr.add_table_with_primary_key("class_target", type_Int, "pk");
+            target->create_object_with_primary_key(1);
+            auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+            auto col = table->add_column_list(type_Mixed, "values", true);
+            auto list = table->create_object_with_primary_key(1).get_list<Mixed>(col);
+            for (auto value : before)
+                list.add(value);
+        });
+        {
+            auto wt = db->start_write();
+            auto table = wt->get_table("class_table");
+            auto list = table->get_object(0).get_list<Mixed>(table->get_column_key("values"));
+            change(list, wt->get_table("class_target")->get_object(0).get_link());
+            wt->commit();
+        }
+        {
+            auto wt = db_fresh->start_write();
+            wt->get_table("class_target")->get_object(0).remove();
+            wt->commit();
+        }
+        auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+        CHECK(result.did_recover);
+        CHECK_EQUAL(result.unrecovered.size(), 1);
+
+        auto tr = db->start_read();
+        auto table = tr->get_table("class_table");
+        auto list = table->get_object(0).get_list<Mixed>(table->get_column_key("values"));
+        std::vector<Mixed> after;
+        for (size_t i = 0; i < list.size(); ++i)
+            after.push_back(list.get(i));
+        return after;
+    };
+
+    auto values = recover({1}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, 7);
+        list.add(link);
+        list.add(5);
+        list.add(6);
+    });
+    CHECK(values == (std::vector<Mixed>{7, 5, 6}));
+
+    values = recover({1, 9}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, 7);
+        list.insert(1, link);
+        list.insert(2, 5);
+        list.insert(3, 6);
+    });
+    CHECK(values == (std::vector<Mixed>{7, 5, 6, 9}));
+
+    values = recover({Mixed(), 5}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, link);
+    });
+    CHECK(values == std::vector<Mixed>{5});
+}
+
+TEST(ClientReset_NotifyAfterGetsWhatWasWrittenLast)
+{
+    SHARED_GROUP_TEST_PATH(path_1);
+    SHARED_GROUP_TEST_PATH(path_2);
+    auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+        auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+        table->add_column(type_Int, "value");
+        table->create_object_with_primary_key(1);
+    });
+    {
+        auto wt = db_fresh->start_write();
+        wt->get_table("class_table")->get_object(0).remove();
+        wt->commit();
+    }
+
+    sync::ClientReset config{
+        ClientResyncMode::Recover, db_fresh, {ErrorCodes::SyncClientResetRequired, "Bad client file"}};
+    config.notify_before_client_reset = [&, &db = db] {
+        auto version = db->get_version_id_of_latest_snapshot();
+        // Somebody else writes just before the reset starts
+        auto wt = db->start_write();
+        wt->get_table("class_table")->get_object(0).set("value", 5);
+        wt->commit();
+        return version;
+    };
+    bool was_called = false;
+    config.notify_after_client_reset = [&, &db = db](VersionID before, bool) {
+        was_called = true;
+        auto rt = db->start_frozen(before);
+        auto table = rt->get_table("class_table");
+        CHECK_EQUAL(table->get_object_with_primary_key(1).get<int64_t>("value"), 5);
+    };
+    auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *db, std::move(config));
+    CHECK(was_called);
+    if (CHECK(result))
+        CHECK_EQUAL(result->unrecovered.size(), 1);
+}
+
+// Links of the same sets have different keys in the two files
+TEST(ClientReset_UnchangedLinkSetIsLeftAlone)
+{
+    SHARED_GROUP_TEST_PATH(path_1);
+    SHARED_GROUP_TEST_PATH(path_2);
+    auto create = [&](const std::string& path, std::vector<int> pks) {
+        auto db = DB::create(make_client_replication(), path);
+        auto wt = db->start_write();
+        auto target = wt->add_table_with_primary_key("class_target", type_Int, "pk");
+        auto table = wt->add_table_with_primary_key("class_table", type_Int, "pk");
+        auto col = table->add_column_set(*target, "links");
+        auto set = table->create_object_with_primary_key(1).get_linkset(col);
+        for (int pk : pks)
+            set.insert(target->create_object_with_primary_key(pk).get_key());
+        wt->commit();
+        return db;
+    };
+    auto db_1 = create(path_1, {1, 2, 3});
+    auto db_2 = create(path_2, {3, 1, 2});
+    auto rt = db_1->start_read();
+    auto wt = db_2->start_write();
+    converters::EmbeddedObjectConverter embedded;
+    converters::InterRealmObjectConverter converter(rt->get_table("class_table"), wt->get_table("class_table"),
+                                                    &embedded);
+    bool was_changed = false;
+    auto obj = wt->get_table("class_table")->get_object(0);
+    converter.copy(rt->get_table("class_table")->get_object(0), obj, &was_changed);
+    CHECK_NOT(was_changed);
+}
+
+// If recovery is impossible, RecoverOrDiscard discards in the same reset, and says what that was
+TEST(ClientReset_RecoverOrDiscard_DiscardsIfRecoveryFails)
+{
+    enum class Obstacle { ErasedColumn, BadInstruction };
+    for (auto obstacle : {Obstacle::ErasedColumn, Obstacle::BadInstruction}) {
+        for (auto mode : {ClientResyncMode::Recover, ClientResyncMode::RecoverOrDiscard}) {
+            SHARED_GROUP_TEST_PATH(path_1);
+            SHARED_GROUP_TEST_PATH(path_2);
+            auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+                auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+                table->add_column(type_Int, "value");
+                table->create_object_with_primary_key(1).set("value", 1);
+            });
+            {
+                auto wt = db->start_write();
+                wt->get_table("class_table")->create_object_with_primary_key(2);
+                wt->commit();
+            }
+            {
+                auto wt = db->start_write();
+                auto table = wt->get_table("class_table");
+                table->create_object_with_primary_key(3);
+                if (obstacle == Obstacle::ErasedColumn) {
+                    table->remove_column(table->get_column_key("value"));
+                }
+                else {
+                    auto& encoder = static_cast<ClientReplication*>(db->get_replication())->get_instruction_encoder();
+                    char bad_instruction = 0x3e;
+                    const_cast<ChangesetEncoder::Buffer&>(encoder.buffer()).append(&bad_instruction, 1);
+                }
+                wt->commit();
+            }
+
+            if (mode == ClientResyncMode::Recover) {
+                sync::ClientReset config{mode, db_fresh, {ErrorCodes::SyncClientResetRequired, "Bad client file"}};
+                CHECK_THROW(_impl::client_reset::perform_client_reset(*test_context.logger, *db, std::move(config)),
+                            sync::ClientResetFailed);
+                CHECK(db->start_read()->get_table("class_table")->find_primary_key(3));
+                continue;
+            }
+
+            auto result = expect_reset(test_context, db, db_fresh, mode, true, true);
+            CHECK_NOT(result.did_recover);
+            if (CHECK_EQUAL(result.unrecovered.size(), 2)) {
+                CHECK_EQUAL(result.unrecovered[0].object_name, "table");
+                CHECK_EQUAL(result.unrecovered[0].primary_key, Mixed(2));
+                if (obstacle == Obstacle::ErasedColumn) {
+                    CHECK_EQUAL(result.unrecovered[1].primary_key, Mixed(3));
+                }
+                else {
+                    CHECK_EQUAL(result.unrecovered[1].object_name, "");
+                }
+            }
+            auto tr = db->start_read();
+            auto table = tr->get_table("class_table");
+            CHECK_EQUAL(table->size(), 1);
+            CHECK_EQUAL(table->get_object_with_primary_key(1).get<int64_t>("value"), 1);
+        }
+    }
 }
 
 TEST(ClientReset_Recover_UpdatesRemoteServerVersions)

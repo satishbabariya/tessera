@@ -24,6 +24,8 @@
 
 #include <tessera/util/flat_map.hpp>
 
+#include <set>
+
 namespace tessera::converters {
 
 // Takes two lists, src and dst, and makes dst equal src. src is unchanged.
@@ -137,69 +139,42 @@ void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool*
 
 void InterRealmValueConverter::copy_set(const SetBase& src, SetBase& dst, bool* update_out) const
 {
-    std::vector<size_t> sorted_src, sorted_dst, to_insert, to_delete;
-    constexpr bool ascending = true;
-    // the implementation could be storing elements in sorted order, but
-    // we don't assume that here.
-    src.sort(sorted_src, ascending);
-    dst.sort(sorted_dst, ascending);
-
-    size_t dst_ndx = 0;
-    size_t src_ndx = 0;
-    while (src_ndx < sorted_src.size()) {
-        if (dst_ndx == sorted_dst.size()) {
-            // if we have reached the end of the dst items, all remaining
-            // src items should be added
-            while (src_ndx < sorted_src.size()) {
-                to_insert.push_back(sorted_src[src_ndx++]);
-            }
-            break;
-        }
-        size_t ndx_in_src = sorted_src[src_ndx];
-        Mixed src_val = src.get_any(ndx_in_src);
-        while (dst_ndx < sorted_dst.size()) {
-            size_t ndx_in_dst = sorted_dst[dst_ndx];
-
-            int cmp = cmp_src_to_dst(src_val, dst.get_any(ndx_in_dst), nullptr, update_out);
-            if (cmp == 0) {
-                // equal: advance both src and dst
-                ++dst_ndx;
-                ++src_ndx;
-                break;
-            }
-            else if (cmp < 0) {
-                // src < dst: insert src, advance src only
-                to_insert.push_back(ndx_in_src);
-                ++src_ndx;
-                break;
-            }
-            else {
-                // src > dst: delete dst, advance only dst
-                to_delete.push_back(ndx_in_dst);
-                ++dst_ndx;
-                continue;
-            }
-        }
-    }
-    while (dst_ndx < sorted_dst.size()) {
-        to_delete.push_back(sorted_dst[dst_ndx++]);
-    }
-
-    std::sort(to_delete.begin(), to_delete.end());
-    for (auto it = to_delete.rbegin(); it != to_delete.rend(); ++it) {
-        dst.erase_any(dst.get_any(*it));
-    }
-    for (auto ndx : to_insert) {
-        InterRealmValueConverter::ConversionResult converted_src;
-        cmp_src_to_dst(src.get_any(ndx), Mixed{}, &converted_src, update_out);
+    // The keys of an object are not the same in both files, so links must be
+    // converted before they are compared. For the same reason, the sets are not
+    // sorted in the same way if they contain links.
+    std::set<Mixed> to_insert;
+    for (size_t i = 0, size = src.size(); i < size; ++i) {
+        ConversionResult converted_src;
+        Mixed src_value = src.get_any(i);
+        cmp_src_to_dst(src_value, Mixed{}, &converted_src, nullptr);
+        if (converted_src.converted_value.is_null() && !src_value.is_null())
+            continue; // a link to an object that does not exist in dst
         // we do not support a set of embedded objects
         TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
-        dst.insert_any(converted_src.converted_value);
+        to_insert.insert(converted_src.converted_value);
     }
 
-    if (update_out && (to_delete.size() || to_insert.size())) {
-        *update_out = true;
+    std::vector<size_t> to_delete;
+    for (size_t i = 0, size = dst.size(); i < size; ++i) {
+        Mixed value = dst.get_any(i);
+        if (m_opposite_of_src && value.is_type(type_TypedLink))
+            value = value.get<ObjKey>(); // as in converted_value
+        auto it = to_insert.find(value);
+        // Numbers of different types can be equal
+        bool is_same = it != to_insert.end() && it->is_null() == value.is_null() &&
+                       (value.is_null() || it->get_type() == value.get_type());
+        if (is_same)
+            to_insert.erase(it);
+        else
+            to_delete.push_back(i);
     }
+
+    if (update_out && (!to_insert.empty() || !to_delete.empty()))
+        *update_out = true;
+    for (auto it = to_delete.rbegin(); it != to_delete.rend(); ++it)
+        dst.erase_any(dst.get_any(*it));
+    for (Mixed value : to_insert)
+        dst.insert_any(value);
 }
 
 void InterRealmValueConverter::copy_dictionary(const Dictionary& src, Dictionary& dst, bool* update_out) const
@@ -391,7 +366,7 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
                 copy_list_in_mixed(src_list, dst_list, left_src, left_dst, coll_type);
             }
         }
-        else if (dst_any != src_any) {
+        else if (!is_same_list_element(src_any, dst_any)) {
             // Mixed vs Mixed
             InterRealmValueConverter::ConversionResult converted_src;
             bool update_out = false;
@@ -412,13 +387,15 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
     while (right_dst > right_src)
         dst_list.remove(right_dst--);
 
-    // append remainig src into dst
+    // Insert the remaining src into dst. The positions are not the same anymore
+    // after a link that is left out.
     for (int i = left_src; i <= right_src; ++i) {
         auto src_any = src_list.get(i);
         if (is_collection(src_any)) {
             auto coll_type = to_collection_type(src_any);
-            dst_list.insert_collection(i, coll_type);
-            copy_list_in_mixed(src_list, dst_list, i, i, coll_type);
+            dst_list.insert_collection(left_dst, coll_type);
+            copy_list_in_mixed(src_list, dst_list, i, left_dst, coll_type);
+            left_dst += 1;
         }
         else {
             InterRealmValueConverter::ConversionResult converted_src;
@@ -429,7 +406,8 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
                 // ignore trying to insert a link to a object which no longer exists
             }
             else {
-                dst_list.insert_any(i, converted_src.converted_value);
+                dst_list.insert_any(left_dst, converted_src.converted_value);
+                left_dst += 1;
             }
         }
     }
@@ -452,7 +430,7 @@ void InterRealmValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictio
 
         auto cmp = key_src.compare(key_dst);
         if (cmp == 0) {
-            if (src_any != dst_any) {
+            if (!is_same_value(src_any, dst_any)) {
                 to_insert.push_back(src_ndx);
             }
             else if (is_collection(src_any) &&
@@ -499,17 +477,12 @@ void InterRealmValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictio
             copy_dictionary_in_mixed(src_dictionary, dst_dictionary, key.get_string(), coll_type);
         }
         else {
-
             InterRealmValueConverter::ConversionResult converted_src;
-            bool update_out = false;
-            cmp_src_to_dst(any, Mixed{}, &converted_src, &update_out);
-            if (update_out) {
-                // we do not support embedded objects
-                TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
-                dst_dictionary.insert(key, converted_src.converted_value);
-            }
-            else
-                dst_dictionary.insert(key, any);
+            cmp_src_to_dst(any, Mixed{}, &converted_src, nullptr);
+            // we do not support embedded objects
+            TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
+            // null if it is a link to an object that does not exist in dst
+            dst_dictionary.insert(key, converted_src.converted_value);
         }
     }
 }
@@ -520,7 +493,7 @@ bool InterRealmValueConverter::check_if_list_elements_match(const Lst<Mixed>& sr
     TESSERA_ASSERT(ndx_src < src_list.size() && ndx_dst < dst_list.size());
     auto src_any = src_list.get_any(ndx_src);
     auto dst_any = dst_list.get_any(ndx_dst);
-    if (src_any != dst_any)
+    if (!is_same_list_element(src_any, dst_any))
         return false;
     if (!is_collection(src_any))
         return true;
@@ -563,7 +536,7 @@ bool InterRealmValueConverter::check_if_dictionary_elements_match(const Dictiona
     TESSERA_ASSERT(src_dictionary.contains(key) && dst_dictionary.contains(key));
     auto src_any = src_dictionary.get(key);
     auto dst_any = dst_dictionary.get(key);
-    if (src_any != dst_any)
+    if (!is_same_value(src_any, dst_any))
         return false;
     if (!is_collection(src_any))
         return true;
@@ -627,6 +600,20 @@ void InterRealmValueConverter::copy_dictionary_in_mixed(const Dictionary& src_di
         auto n_dst_dictionary = dst_dictionary.get_dictionary(key);
         handle_dictionary_in_mixed(*n_src_dictionary, *n_dst_dictionary);
     }
+}
+
+// The keys of an object are not the same in both files, so links cannot be
+// compared as they are.
+bool InterRealmValueConverter::is_same_value(Mixed src, Mixed dst) const
+{
+    return cmp_src_to_dst(src, dst, nullptr, nullptr) == 0;
+}
+
+// A link to an object that does not exist in dst becomes null elsewhere, but is
+// left out of a list.
+bool InterRealmValueConverter::is_same_list_element(Mixed src, Mixed dst) const
+{
+    return is_same_value(src, dst) && src.is_null() == dst.is_null();
 }
 
 bool InterRealmValueConverter::is_collection(Mixed mixed) const
@@ -710,6 +697,10 @@ int InterRealmValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionRes
     if (m_primitive_types_only || !src.is_type(type_Link, type_TypedLink)) {
         converted_src = src;
         cmp = src.compare(dst);
+        if (cmp == 0 && !src.is_null() && src.get_type() != dst.get_type()) {
+            // Numbers of different types can be equal, but are not the same
+            cmp = src.get_type() < dst.get_type() ? -1 : 1;
+        }
     }
     else if (m_opposite_of_src) {
         ObjKey src_link_key = src.get<ObjKey>();

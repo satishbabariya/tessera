@@ -52,6 +52,7 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case AutoClientResetFailed:
         case BadChangeset:
         case ConnectionClosed:
+        case SyncChangesNotRecovered:
         case SyncClientResetRequired:
         case SyncCompensatingWrite:
         case SyncPermissionDenied:
@@ -381,6 +382,7 @@ static const constexpr MapElem string_to_error_code[] = {
     {"ServiceNotFound", ErrorCodes::ServiceNotFound},
     {"ServiceTypeNotFound", ErrorCodes::ServiceTypeNotFound},
     {"StaleAccessor", ErrorCodes::StaleAccessor},
+    {"SyncChangesNotRecovered", ErrorCodes::SyncChangesNotRecovered},
     {"SyncClientResetRequired", ErrorCodes::SyncClientResetRequired},
     {"SyncCompensatingWrite", ErrorCodes::SyncCompensatingWrite},
     {"SyncConnectFailed", ErrorCodes::SyncConnectFailed},

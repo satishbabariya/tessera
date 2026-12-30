@@ -23,15 +23,41 @@
 #include <tessera/transaction.hpp>
 #include <tessera/util/logger.hpp>
 
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
 namespace tessera::_impl::client_reset {
 struct RecoveredChange {
     util::AppendBuffer<char> encoded_changeset;
     sync::ClientHistory::version_type version;
 };
 
+// The changes that a reset loses, each of them once.
+class UnrecoveredChanges {
+public:
+    void add(StringData object_name, Mixed primary_key, StringData property, std::string_view reason);
+    // Adds the objects that these changes create, change or erase.
+    void add_all(const std::vector<sync::ClientHistory::LocalChange>& changesets, std::string_view reason);
+
+    std::vector<sync::UnrecoveredChangeInfo> release()
+    {
+        return std::move(m_changes);
+    }
+
+private:
+    std::vector<sync::UnrecoveredChangeInfo> m_changes;
+    std::set<std::tuple<std::string, OwnedMixed, std::string>> m_known;
+};
+
+// Applies the changes to `dest_tr`. What cannot be applied, because the data it
+// is about is gone, is added to `unrecovered`. Throws ClientResetFailed if the
+// changes as a whole cannot be recovered.
 std::vector<RecoveredChange>
 process_recovered_changesets(Transaction& dest_tr, Transaction& pre_reset_state, util::Logger& logger,
-                             const std::vector<sync::ClientHistory::LocalChange>& changesets);
+                             const std::vector<sync::ClientHistory::LocalChange>& changesets,
+                             UnrecoveredChanges& unrecovered);
 } // namespace tessera::_impl::client_reset
 
 #endif // TESSERA_NOINST_CLIENT_RESET_RECOVERY_HPP

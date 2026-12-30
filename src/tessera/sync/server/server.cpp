@@ -3980,6 +3980,10 @@ void ServerFile::finalize_work_stage_1()
         num_changesets_removed += num_changesets;
         num_bytes_removed += num_bytes;
         m_changesets_from_downstream.erase(client_file_ident);
+        // Otherwise the next session of this client would be told that these
+        // changesets are integrated (see bootstrap_client_session()), and its
+        // uploads would be ignored.
+        m_work.changesets_from_downstream.erase(client_file_ident);
     }
 
     TESSERA_ASSERT(num_changesets_removed <= m_num_changesets_from_downstream);

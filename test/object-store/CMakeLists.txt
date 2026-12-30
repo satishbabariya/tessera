@@ -50,6 +50,7 @@ if(TESSERA_ENABLE_SYNC)
         sync/file.cpp
         sync/session/connection_change_notifications.cpp
         sync/session/progress_notifications.cpp
+        sync/client_recovery.cpp
         sync/session/session.cpp
         sync/session/wait_for_completion.cpp
         sync/sync_manager.cpp

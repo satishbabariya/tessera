@@ -51,7 +51,7 @@ bool is_fresh_path(const std::string& path)
     return path.substr(path.size() - suffix_len, suffix_len) == c_fresh_suffix;
 }
 
-bool perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& reset_config)
+std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& reset_config)
 {
     TESSERA_ASSERT(reset_config.mode != ClientResyncMode::Manual);
     TESSERA_ASSERT(reset_config.fresh_copy);
@@ -83,26 +83,25 @@ bool perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& rese
     if (!local_realm_exists) {
         logger.debug(util::LogCategory::reset,
                      "Local database file has never been written to, so skipping client reset.");
-        return false;
+        return std::nullopt;
     }
 
     auto notify_before = std::move(reset_config.notify_before_client_reset);
     auto notify_after = std::move(reset_config.notify_after_client_reset);
 
-    VersionID frozen_before_state_version = notify_before ? notify_before() : latest_version;
+    if (notify_before)
+        notify_before();
 
-    // If m_notify_after is set, pin the previous state to keep it around.
-    TransactionRef previous_state;
-    if (notify_after) {
-        previous_state = db.start_frozen(frozen_before_state_version);
-    }
-    bool did_recover = client_reset::perform_client_reset_diff(db, reset_config, logger); // throws
+    auto result = client_reset::perform_client_reset_diff(db, reset_config, logger); // throws
 
     if (notify_after) {
-        notify_after(previous_state->get_version_of_current_transaction(), did_recover);
+        // Not the version that notify_before() has returned, because something can
+        // have been written since.
+        notify_after(result.frozen_before->get_version_of_current_transaction(), result.did_recover);
     }
+    result.frozen_before.reset();
 
-    return true;
+    return result;
 }
 
 } // namespace tessera::_impl::client_reset

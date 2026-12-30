@@ -40,6 +40,25 @@ using namespace tessera::sync;
 
 namespace {
 
+Mixed primary_key_to_mixed(const sync::Changeset& changeset, const instr::PrimaryKey& key)
+{
+    return mpark::visit(util::overload{
+                            [](mpark::monostate) {
+                                return Mixed{};
+                            },
+                            [&](InternString str) {
+                                return Mixed{changeset.get_string(str)};
+                            },
+                            [](GlobalKey) -> Mixed {
+                                TESSERA_UNREACHABLE(); // Every table has a primary key
+                            },
+                            [](auto value) {
+                                return Mixed{value};
+                            },
+                        },
+                        key);
+}
+
 // State tracking of operations on list indices. All list operations in a recovered changeset
 // must apply to a "known" index. An index is known if the element at that position was added
 // by the recovery itself. If any operation applies to an "unknown" index, the list will go into
@@ -58,12 +77,10 @@ struct ListTracker {
     bool remove(uint32_t index, uint32_t& remote_index_out);
     bool requires_manual_copy() const;
     void queue_for_manual_copy();
-    void mark_as_copied();
 
 private:
     std::vector<CrossListIndex> m_indices_allowed;
     bool m_requires_manual_copy = false;
-    bool m_has_been_copied = false;
 };
 
 struct InternDictKey {
@@ -132,6 +149,7 @@ struct ListPath {
 
     void append(const Element& item);
     bool operator<(const ListPath& other) const noexcept;
+    bool starts_with(const ListPath& prefix) const noexcept;
     std::string path_to_string(Transaction& remote, const InterningBuffer& buffer);
 
     using const_iterator = typename std::vector<Element>::const_iterator;
@@ -160,8 +178,9 @@ private:
 };
 
 struct RecoverLocalChangesetsHandler : public sync::InstructionApplier {
-    RecoverLocalChangesetsHandler(Transaction& dest_wt, Transaction& frozen_pre_local_state, util::Logger& logger);
-    util::AppendBuffer<char> process_changeset(const ChunkedBinaryData& changeset);
+    RecoverLocalChangesetsHandler(Transaction& dest_wt, Transaction& frozen_pre_local_state, util::Logger& logger,
+                                  client_reset::UnrecoveredChanges& unrecovered);
+    util::AppendBuffer<char> process_changeset(const ChunkedBinaryData& changeset, bool is_last);
 
 private:
     using Instruction = sync::Instruction;
@@ -187,6 +206,7 @@ private:
         void on_finish() override {}
 
         void update_path_index(uint32_t ndx);
+        void on_replace(Mixed old_value, const instr::Payload& new_value);
 
         ListPath m_list_path;
         Instruction::PathInstruction& m_mutable_instr;
@@ -196,9 +216,20 @@ private:
     TESSERA_NORETURN void handle_error(const std::string& message) const;
     void copy_lists_with_unrecoverable_changes();
 
-    bool resolve_path(ListPath& path, Obj remote_obj, Obj local_obj,
-                      util::UniqueFunction<void(LstBase&, LstBase&)> callback);
-    bool resolve(ListPath& path, util::UniqueFunction<void(LstBase&, LstBase&)> callback);
+    // Forget what is known about the lists at or below this path, because what
+    // was there is gone.
+    void forget_lists(const ListPath& path);
+
+    // The application is told about these changes, unless it has erased the
+    // object later on.
+    void not_recovered(const Instruction::PathInstruction& instr, std::string_view reason);
+    void not_recovered(StringData class_name, Mixed primary_key, StringData property, std::string_view reason);
+    bool link_target_was_erased_locally(const instr::Payload& payload);
+
+    enum class Resolved { yes, not_in_local, not_in_remote };
+    Resolved resolve_path(ListPath& path, Obj remote_obj, Obj local_obj,
+                          util::UniqueFunction<void(LstBase&, LstBase&)> callback);
+    Resolved resolve(ListPath& path, util::UniqueFunction<void(LstBase&, LstBase&)> callback);
 
 #define TESSERA_DECLARE_INSTRUCTION_HANDLER(X) void operator()(const Instruction::X&) override;
     TESSERA_FOR_EACH_INSTRUCTION_TYPE(TESSERA_DECLARE_INSTRUCTION_HANDLER)
@@ -215,6 +246,8 @@ private:
     // If not, the lists here will be copied verbatim from the local state to the remote.
     util::FlatMap<ListPath, ListTracker> m_lists;
     Replication* m_replication;
+    client_reset::UnrecoveredChanges& m_unrecovered;
+    const sync::Changeset* m_changeset = nullptr;
 };
 
 util::Optional<ListTracker::CrossListIndex> ListTracker::insert(uint32_t local_index, size_t remote_list_size)
@@ -352,19 +385,13 @@ bool ListTracker::remove(uint32_t index, uint32_t& remote_index_out)
 
 bool ListTracker::requires_manual_copy() const
 {
-    // We only ever need to copy a list once as we go straight to the final state
-    return m_requires_manual_copy && !m_has_been_copied;
+    return m_requires_manual_copy;
 }
 
 void ListTracker::queue_for_manual_copy()
 {
     m_requires_manual_copy = true;
     m_indices_allowed.clear();
-}
-
-void ListTracker::mark_as_copied()
-{
-    m_has_been_copied = true;
 }
 
 std::string_view InterningBuffer::get_key(const InternDictKey& key) const
@@ -445,10 +472,21 @@ void ListPath::append(const Element& item)
 
 bool ListPath::operator<(const ListPath& other) const noexcept
 {
-    if (m_table_key < other.m_table_key || m_obj_key < other.m_obj_key || m_path.size() < other.m_path.size()) {
-        return true;
-    }
+    if (m_table_key != other.m_table_key)
+        return m_table_key < other.m_table_key;
+    if (m_obj_key != other.m_obj_key)
+        return m_obj_key < other.m_obj_key;
     return std::lexicographical_compare(m_path.begin(), m_path.end(), other.m_path.begin(), other.m_path.end());
+}
+
+bool ListPath::starts_with(const ListPath& prefix) const noexcept
+{
+    auto equal = [](const Element& a, const Element& b) {
+        return !(a < b) && !(b < a);
+    };
+    return m_table_key == prefix.m_table_key && m_obj_key == prefix.m_obj_key &&
+           m_path.size() >= prefix.m_path.size() &&
+           std::equal(prefix.m_path.begin(), prefix.m_path.end(), m_path.begin(), equal);
 }
 
 std::string ListPath::path_to_string(Transaction& remote, const InterningBuffer& buffer)
@@ -481,11 +519,13 @@ std::string ListPath::path_to_string(Transaction& remote, const InterningBuffer&
 
 RecoverLocalChangesetsHandler::RecoverLocalChangesetsHandler(Transaction& dest_wt,
                                                              Transaction& frozen_pre_local_state,
-                                                             util::Logger& logger)
+                                                             util::Logger& logger,
+                                                             client_reset::UnrecoveredChanges& unrecovered)
     : InstructionApplier(dest_wt)
     , m_frozen_pre_local_state{frozen_pre_local_state}
     , m_logger{logger}
     , m_replication{dest_wt.get_replication()}
+    , m_unrecovered{unrecovered}
 {
 }
 
@@ -497,7 +537,8 @@ TESSERA_NORETURN void RecoverLocalChangesetsHandler::handle_error(const std::str
     throw tessera::sync::ClientResetFailed(full_message);
 }
 
-util::AppendBuffer<char> RecoverLocalChangesetsHandler::process_changeset(const ChunkedBinaryData& changeset)
+util::AppendBuffer<char> RecoverLocalChangesetsHandler::process_changeset(const ChunkedBinaryData& changeset,
+                                                                          bool is_last)
 {
     ChunkedBinaryInputStream in{changeset};
     size_t decompressed_size;
@@ -515,6 +556,7 @@ util::AppendBuffer<char> RecoverLocalChangesetsHandler::process_changeset(const 
     }
 #endif
 
+    m_changeset = &parsed_changeset;
     InstructionApplier::begin_apply(parsed_changeset);
     for (auto instr : parsed_changeset) {
         if (!instr)
@@ -522,8 +564,12 @@ util::AppendBuffer<char> RecoverLocalChangesetsHandler::process_changeset(const 
         instr->visit(*this); // Throws
     }
     InstructionApplier::end_apply();
+    m_changeset = nullptr;
 
-    copy_lists_with_unrecoverable_changes();
+    // The lists are copied in their final state. Doing that any earlier would let
+    // the changes that are still to come undo it.
+    if (is_last)
+        copy_lists_with_unrecoverable_changes();
 
     auto& repl = static_cast<ClientReplication&>(*m_replication);
     auto buffer = repl.get_instruction_encoder().release();
@@ -553,7 +599,7 @@ void RecoverLocalChangesetsHandler::copy_lists_with_unrecoverable_changes()
             continue;
 
         std::string path_str = path.path_to_string(m_transaction, m_intern_keys);
-        bool did_translate = resolve(path, [&](LstBase& remote_list, LstBase& local_list) {
+        Resolved resolved = resolve(path, [&](LstBase& remote_list, LstBase& local_list) {
             ConstTableRef local_table = local_list.get_table();
             ConstTableRef remote_table = remote_list.get_table();
             ColKey local_col_key = local_list.get_col_key();
@@ -565,40 +611,57 @@ void RecoverLocalChangesetsHandler::copy_lists_with_unrecoverable_changes()
             value_converter.copy_list(local_list, remote_list);
             embedded_object_tracker.process_pending();
         });
-        if (did_translate) {
-            tracker.mark_as_copied();
-        }
-        else {
-            // object no longer exists in the local state, ignore and continue
-            m_logger.warn(util::LogCategory::reset,
-                          "Discarding a list recovery made to an object which could not be resolved. "
-                          "remote_path='%1'",
-                          path_str);
+        if (resolved == Resolved::yes)
+            continue;
+
+        // The object, or what contained the list, is gone.
+        m_logger.warn(util::LogCategory::reset,
+                      "Discarding a list recovery made to an object which could not be resolved. "
+                      "remote_path='%1'",
+                      path_str);
+        if (resolved == Resolved::not_in_remote) {
+            TableRef table = m_transaction.get_table(path.table_key());
+            if (Obj obj = table->try_get_object(path.obj_key())) {
+                not_recovered(table->get_class_name(), obj.get_primary_key(),
+                              table->get_column_name(path.begin()->col_key), "The list no longer exists");
+            }
+            // Otherwise the recovery itself has erased the object
         }
     }
     embedded_object_tracker.process_pending();
 }
 
-bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj, Obj local_obj,
-                                                 util::UniqueFunction<void(LstBase&, LstBase&)> callback)
+auto RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj, Obj local_obj,
+                                                 util::UniqueFunction<void(LstBase&, LstBase&)> callback) -> Resolved
 {
+    // Links to embedded objects cannot be compared, because the keys of those
+    // objects are not the same in both files.
+    auto is_same_kind = [](Mixed a, Mixed b) {
+        if (a.is_type(type_Link, type_TypedLink))
+            return b.is_type(type_Link, type_TypedLink);
+        return !a.is_null() && !b.is_null() && a.get_type() == b.get_type();
+    };
+    auto is_container = [](Mixed value) {
+        return value.is_type(type_List, type_Dictionary, type_Link, type_TypedLink);
+    };
     DictionaryPtr local_dict, remote_dict;
     for (auto it = path.begin(); it != path.end();) {
-        if (!remote_obj || !local_obj) {
-            return false;
-        }
+        if (!local_obj)
+            return Resolved::not_in_local;
+        if (!remote_obj)
+            return Resolved::not_in_remote;
         TESSERA_ASSERT(it->type != ListPath::Element::Type::ListIndex);
 
         if (it->type == ListPath::Element::Type::InternKey) {
             StringData dict_key = m_intern_keys.get_key(it->intern_key);
-            // At least one dictionary does not contain the key.
-            if (!local_dict->contains(dict_key) || !remote_dict->contains(dict_key))
-                return false;
+            if (!local_dict->contains(dict_key))
+                return Resolved::not_in_local;
+            if (!remote_dict->contains(dict_key))
+                return Resolved::not_in_remote;
             auto local_any = local_dict->get(dict_key);
             auto remote_any = remote_dict->get(dict_key);
-            // Type mismatch.
-            if (local_any != remote_any)
-                return false;
+            if (!is_same_kind(local_any, remote_any))
+                return is_container(local_any) ? Resolved::not_in_remote : Resolved::not_in_local;
             if (local_any.is_type(type_Link, type_TypedLink)) {
                 local_obj = local_dict->get_object(dict_key);
                 remote_obj = remote_dict->get_object(dict_key);
@@ -613,10 +676,10 @@ bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj,
                 auto local_list = local_dict->get_list(dict_key);
                 auto remote_list = remote_dict->get_list(dict_key);
                 callback(*remote_list, *local_list);
-                return true;
+                return Resolved::yes;
             }
             else {
-                return false;
+                return Resolved::not_in_local;
             }
             ++it;
             continue;
@@ -638,7 +701,7 @@ bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj,
             auto remote_list = remote_obj.get_listbase_ptr(col);
             auto local_list = local_obj.get_listbase_ptr(local_col);
             callback(*remote_list, *local_list);
-            return true;
+            return Resolved::yes;
         }
         else if (col.is_dictionary()) {
             remote_dict = remote_obj.get_dictionary_ptr(col);
@@ -655,7 +718,7 @@ bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj,
                 Lst<Mixed> local_list{local_obj, local_col};
                 Lst<Mixed> remote_list{remote_obj, col};
                 callback(remote_list, local_list);
-                return true;
+                return Resolved::yes;
             }
             else if (local_any.is_type(type_Dictionary) && remote_any.is_type(type_Dictionary)) {
                 remote_dict = remote_obj.get_dictionary_ptr(col);
@@ -663,7 +726,7 @@ bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj,
                 ++it;
             }
             else {
-                return false;
+                return is_container(local_any) ? Resolved::not_in_remote : Resolved::not_in_local;
             }
         }
         else {
@@ -677,28 +740,63 @@ bool RecoverLocalChangesetsHandler::resolve_path(ListPath& path, Obj remote_obj,
             ++it;
         }
     }
-    return false;
+    return Resolved::not_in_local;
 }
 
-bool RecoverLocalChangesetsHandler::resolve(ListPath& path, util::UniqueFunction<void(LstBase&, LstBase&)> callback)
+auto RecoverLocalChangesetsHandler::resolve(ListPath& path,
+                                            util::UniqueFunction<void(LstBase&, LstBase&)> callback) -> Resolved
 {
     auto remote_table = m_transaction.get_table(path.table_key());
     if (!remote_table)
-        return false;
+        return Resolved::not_in_remote;
 
     auto local_table = m_frozen_pre_local_state.get_table(remote_table->get_name());
     if (!local_table)
-        return false;
+        return Resolved::not_in_local;
 
     auto remote_obj = remote_table->try_get_object(path.obj_key());
     if (!remote_obj)
-        return false;
+        return Resolved::not_in_remote;
 
     auto local_obj_key = local_table->find_primary_key(remote_obj.get_primary_key());
     if (!local_obj_key)
-        return false;
+        return Resolved::not_in_local;
 
     return resolve_path(path, remote_obj, local_table->get_object(local_obj_key), std::move(callback));
+}
+
+void RecoverLocalChangesetsHandler::forget_lists(const ListPath& path)
+{
+    for (auto& [list_path, tracker] : m_lists) {
+        if (list_path.starts_with(path))
+            tracker.clear();
+    }
+}
+
+void RecoverLocalChangesetsHandler::not_recovered(const Instruction::PathInstruction& instr, std::string_view reason)
+{
+    StringData class_name = get_string(instr.table);
+    not_recovered(class_name, primary_key_to_mixed(*m_changeset, instr.object), get_string(instr.field), reason);
+}
+
+void RecoverLocalChangesetsHandler::not_recovered(StringData class_name, Mixed primary_key, StringData property,
+                                                  std::string_view reason)
+{
+    Group::TableNameBuffer buffer;
+    auto local_table = m_frozen_pre_local_state.get_table(Group::class_name_to_table_name(class_name, buffer));
+    if (!local_table || !local_table->find_primary_key(primary_key))
+        return;
+    m_unrecovered.add(class_name, primary_key, property, reason);
+}
+
+bool RecoverLocalChangesetsHandler::link_target_was_erased_locally(const instr::Payload& payload)
+{
+    if (payload.type != instr::Payload::Type::Link)
+        return false;
+    Group::TableNameBuffer buffer;
+    StringData class_name = get_string(payload.data.link.target_table);
+    auto table = m_frozen_pre_local_state.get_table(Group::class_name_to_table_name(class_name, buffer));
+    return !table || !table->find_primary_key(primary_key_to_mixed(*m_changeset, payload.data.link.target));
 }
 
 RecoverLocalChangesetsHandler::RecoveryResolver::RecoveryResolver(RecoverLocalChangesetsHandler* applier,
@@ -759,6 +857,7 @@ RecoverLocalChangesetsHandler::RecoveryResolver::on_mixed_type_changed(const std
         util::format("Discarding a local %1 made to a collection which no longer exists along path. Error: %2",
                      m_instr_name, err_msg);
     m_recovery_applier->m_logger.warn(full_message.c_str());
+    m_recovery_applier->not_recovered(m_mutable_instr, "The collection no longer exists");
     return Status::DidNotResolve; // discard the instruction because the type of a property of collection item changed
 }
 
@@ -804,6 +903,7 @@ RecoverLocalChangesetsHandler::RecoveryResolver::on_null_link_advance(StringData
         util::LogCategory::reset,
         "Discarding a local %1 made to an embedded object which no longer exists along path '%2.%3'", m_instr_name,
         table_name, link_name);
+    m_recovery_applier->not_recovered(m_mutable_instr, "The embedded object no longer exists");
     return Status::DidNotResolve; // discard this instruction as it operates over a null link
 }
 
@@ -815,6 +915,7 @@ RecoverLocalChangesetsHandler::RecoveryResolver::on_dict_key_not_found(StringDat
         util::LogCategory::reset,
         "Discarding a local %1 because the key '%2' does not exist in a dictionary along path '%2.%3'", m_instr_name,
         key, table_name, field_name);
+    m_recovery_applier->not_recovered(m_mutable_instr, "The dictionary key no longer exists");
     return Status::DidNotResolve; // discard this instruction as its path cannot be resolved
 }
 
@@ -824,6 +925,7 @@ RecoverLocalChangesetsHandler::RecoveryResolver::on_begin(const util::Optional<O
     if (!obj) {
         m_recovery_applier->m_logger.warn(util::LogCategory::reset,
                                           "Cannot recover '%1' which operates on a deleted object", m_instr_name);
+        m_recovery_applier->not_recovered(m_mutable_instr, "The object was deleted");
         return Status::DidNotResolve;
     }
     m_list_path = ListPath(obj->get_table()->get_key(), obj->get_key());
@@ -837,6 +939,17 @@ void RecoverLocalChangesetsHandler::RecoveryResolver::update_path_index(uint32_t
     TESSERA_ASSERT_EX(distance < m_path_instr.path.size(), distance, m_path_instr.path.size());
     TESSERA_ASSERT(mpark::holds_alternative<uint32_t>(m_path_instr.path[distance]));
     m_mutable_instr.path[distance] = ndx;
+}
+
+void RecoverLocalChangesetsHandler::RecoveryResolver::on_replace(Mixed old_value, const instr::Payload& new_value)
+{
+    using Type = instr::Payload::Type;
+    // Creating what is there already does nothing
+    if ((new_value.type == Type::List && old_value.is_type(type_List)) ||
+        (new_value.type == Type::Dictionary && old_value.is_type(type_Dictionary)) ||
+        (new_value.type == Type::ObjectValue && !old_value.is_null()))
+        return;
+    m_recovery_applier->forget_lists(m_list_path);
 }
 
 void RecoverLocalChangesetsHandler::operator()(const Instruction::AddTable& instr)
@@ -909,6 +1022,8 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
                 // removing a dictionary value on a key that no longer exists is ignored
                 return Status::DidNotResolve;
             }
+            on_dict_key_advance(key.get_string());
+            on_replace(dict.try_get(key).value_or(Mixed{}), m_instr.value);
             return Status::Pending;
         }
         Status on_list_index(LstBase& list, uint32_t index) override
@@ -921,8 +1036,9 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
             m_instr.path.back() = cross_index->remote;
             return Status::Pending;
         }
-        Status on_property(Obj&, ColKey) override
+        Status on_property(Obj& obj, ColKey col) override
         {
+            on_replace(obj.get_any(col), m_instr.value);
             return Status::Pending;
         }
 
@@ -934,6 +1050,8 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
 
     if (UpdateResolver(this, instr_copy, instr_name).resolve() == RecoveryResolver::Status::Success) {
         if (!check_links_exist(instr_copy.value)) {
+            if (!link_target_was_erased_locally(instr_copy.value))
+                not_recovered(instr, "The linked object was deleted");
             if (!allows_null_links(instr_copy, instr_name)) {
                 m_logger.warn(util::LogCategory::reset, "Discarding an update which links to a deleted object");
                 return;
@@ -941,6 +1059,11 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
             instr_copy.value = {};
         }
         InstructionApplier::operator()(instr_copy);
+    }
+    else if (!check_links_exist(instr.value) && !link_target_was_erased_locally(instr.value)) {
+        // If this is about an element of a list that is copied later on, the copy
+        // leaves the link out.
+        not_recovered(instr, "The linked object was deleted");
     }
 }
 
@@ -958,6 +1081,7 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::AddInteger& in
             if (old_value.is_type(type_Int) && !obj.is_null(key)) {
                 return Status::Pending;
             }
+            m_recovery_applier->not_recovered(m_mutable_instr, "The value is no longer an integer");
             return Status::DidNotResolve;
         }
     };
@@ -999,24 +1123,23 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Clear& instr)
             // one level deeper than the current list.
         }
         void on_set(SetBase&) override {}
-        void on_dictionary(Dictionary&) override {}
+        void on_dictionary(Dictionary&) override
+        {
+            m_recovery_applier->forget_lists(m_list_path);
+        }
         Status on_dictionary_key(Dictionary& dict, Mixed key) override
         {
             on_dict_key_advance(key.get_string());
+            m_recovery_applier->forget_lists(m_list_path);
             // Create the collection if the key does not exist.
             if (dict.find(key) == dict.end()) {
                 dict.insert_collection(key.get_string(), m_collection_type);
-            }
-            else if (m_collection_type == CollectionType::List) {
-                m_recovery_applier->m_lists.at(m_list_path).clear();
             }
             return Status::Pending;
         }
         Status on_property(Obj&, ColKey) override
         {
-            if (m_collection_type == CollectionType::List) {
-                m_recovery_applier->m_lists.at(m_list_path).clear();
-            }
+            m_recovery_applier->forget_lists(m_list_path);
             return Status::Pending;
         }
 
@@ -1093,6 +1216,8 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::ArrayInsert& i
     static constexpr std::string_view instr_name("ArrayInsert");
     if (!check_links_exist(instr.value)) {
         m_logger.warn(util::LogCategory::reset, "Discarding %1 which links to a deleted object", instr_name);
+        if (!link_target_was_erased_locally(instr.value))
+            not_recovered(instr, "The linked object was deleted");
         return;
     }
     Instruction::ArrayInsert instr_copy = instr;
@@ -1178,6 +1303,8 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::SetInsert& ins
     static constexpr std::string_view instr_name("SetInsert");
     if (!check_links_exist(instr.value)) {
         m_logger.warn(util::LogCategory::reset, "Discarding a %1 which links to a deleted object", instr_name);
+        if (!link_target_was_erased_locally(instr.value))
+            not_recovered(instr, "The linked object was deleted");
         return;
     }
     Instruction::SetInsert instr_copy = instr;
@@ -1205,12 +1332,58 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::SetErase& inst
 
 std::vector<client_reset::RecoveredChange>
 client_reset::process_recovered_changesets(Transaction& dest_tr, Transaction& pre_reset_state, util::Logger& logger,
-                                           const std::vector<sync::ClientHistory::LocalChange>& local_changes)
+                                           const std::vector<sync::ClientHistory::LocalChange>& local_changes,
+                                           UnrecoveredChanges& unrecovered)
 {
-    RecoverLocalChangesetsHandler handler(dest_tr, pre_reset_state, logger);
+    RecoverLocalChangesetsHandler handler(dest_tr, pre_reset_state, logger, unrecovered);
     std::vector<RecoveredChange> encoded;
-    for (auto& local_change : local_changes) {
-        encoded.push_back({handler.process_changeset(local_change.changeset), local_change.version});
+    try {
+        for (auto& local_change : local_changes) {
+            bool is_last = (&local_change == &local_changes.back());
+            encoded.push_back({handler.process_changeset(local_change.changeset, is_last), local_change.version});
+        }
+    }
+    catch (const Exception& e) {
+        // Errors that are not about the changes, such as a full disk, pass through
+        if (e.code() != ErrorCodes::BadChangeset && !e.category().test(ErrorCategory::logic_error))
+            throw;
+        throw ClientResetFailed(
+            util::format("Unable to automatically recover local changes during client reset: '%1'", e.what()));
     }
     return encoded;
+}
+
+void client_reset::UnrecoveredChanges::add(StringData object_name, Mixed primary_key, StringData property,
+                                           std::string_view reason)
+{
+    if (m_known.emplace(object_name, primary_key, property).second)
+        m_changes.push_back({object_name, OwnedMixed{primary_key}, property, std::string(reason)});
+}
+
+void client_reset::UnrecoveredChanges::add_all(const std::vector<sync::ClientHistory::LocalChange>& changesets,
+                                               std::string_view reason)
+{
+    for (auto& change : changesets) {
+        ChunkedBinaryInputStream in{change.changeset};
+        size_t decompressed_size;
+        auto decompressed = util::compression::decompress_nonportable_input_stream(in, decompressed_size);
+        if (!decompressed)
+            continue;
+        sync::Changeset changeset;
+        try {
+            sync::parse_changeset(*decompressed, changeset); // Throws
+        }
+        catch (const sync::BadChangesetError&) {
+            // This may be the very reason for the reset. There is no telling what the changes were.
+            add({}, {}, {}, reason);
+            continue;
+        }
+        for (auto instr : changeset) {
+            if (!instr)
+                continue;
+            if (auto object = instr->get_if<instr::ObjectInstruction>()) {
+                add(changeset.get_string(object->table), primary_key_to_mixed(changeset, object->object), {}, reason);
+            }
+        }
+    }
 }

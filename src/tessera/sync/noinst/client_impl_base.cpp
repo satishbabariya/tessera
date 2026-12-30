@@ -1580,10 +1580,16 @@ void Session::on_integration_failure(const IntegrationException& error)
 
     m_client_error = util::make_optional<IntegrationException>(error);
     m_error_to_send = true;
-    SessionErrorInfo error_info{error.to_status(), IsFatal{false}};
-    error_info.server_requests_action = ProtocolErrorInfo::Action::Warning;
-    // Surface the error to the user otherwise is lost.
-    on_connection_state_changed(m_conn.get_state(), std::move(error_info));
+    if (error.code() == ErrorCodes::BadChangeset) {
+        // It would fail in the same way the next time
+        begin_client_reset(SessionErrorInfo{error.to_status(), IsFatal{true}}, false); // Throws
+    }
+    else {
+        SessionErrorInfo error_info{error.to_status(), IsFatal{false}};
+        error_info.server_requests_action = ProtocolErrorInfo::Action::Warning;
+        // Surface the error to the user otherwise is lost.
+        on_connection_state_changed(m_conn.get_state(), std::move(error_info));
+    }
 
     // Since the deactivation process has not been initiated, the UNBIND
     // message cannot have been sent unless an ERROR message was received.
@@ -1591,6 +1597,66 @@ void Session::on_integration_failure(const IntegrationException& error)
     if (m_ident_message_sent && !m_error_message_received && !m_suspended) {
         ensure_enlisted_to_send(); // Throws
     }
+}
+
+void Session::begin_client_reset(SessionErrorInfo error, bool upload_was_refused)
+{
+    TESSERA_ASSERT_EX(m_state == Active, m_state);
+    // The server may forbid to recover changes
+    if (error.server_requests_action != ProtocolErrorInfo::Action::ClientResetNoRecovery)
+        error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+    if (m_impending_client_reset) {
+        // The download failed, and now the server refuses the upload, too
+        m_impending_client_reset->upload_was_refused |= upload_was_refused;
+        if (error.server_requests_action == ProtocolErrorInfo::Action::ClientResetNoRecovery)
+            m_impending_client_reset->error.server_requests_action = error.server_requests_action;
+        return;
+    }
+    logger.info("Client reset required. Waiting for the server to confirm what it has"); // Throws
+    m_impending_client_reset.emplace(
+        ImpendingClientReset{std::move(error), upload_was_refused, m_last_version_available});
+}
+
+void Session::continue_client_reset(const UploadCursor& progress)
+{
+    TESSERA_ASSERT_EX(m_state == Active, m_state);
+    TESSERA_ASSERT(m_impending_client_reset && !m_suspended);
+
+    ClientHistory& history = get_history();
+    if (progress.client_version > m_progress.upload.client_version) {
+        // A part of what was downloaded may have been integrated before the
+        // error, so take the rest of the progress from the file.
+        version_type client_version;
+        SaltedFileIdent file_ident;
+        SyncProgress persisted;
+        history.get_status(client_version, file_ident, persisted); // Throws
+        persisted.upload = progress;
+        VersionInfo version_info;
+        history.set_sync_progress(persisted, 0, version_info); // Throws
+        do_recognize_sync_version(version_info.realm_version);
+        m_progress.upload = progress;
+        if (progress.client_version > m_upload_progress.client_version)
+            m_upload_progress = progress;
+    }
+
+    if (!m_impending_client_reset->upload_was_refused && upload_messages_allowed()) {
+        // Versions without changes of this client are never confirmed
+        UploadCursor cursor = m_progress.upload;
+        std::vector<UploadChangeset> changesets;
+        version_type locked_server_version = 0;
+        history.find_uploadable_changesets(cursor, m_impending_client_reset->upload_until, changesets,
+                                           locked_server_version); // Throws
+        if (!changesets.empty()) {
+            // Usually, uploading starts when the download is complete, but here it
+            // never will be.
+            m_delay_uploads = false;
+            ensure_enlisted_to_send(); // Throws
+            return;
+        }
+    }
+
+    logger.info("The server has everything up to version %1", m_progress.upload.client_version); // Throws
+    suspend(m_impending_client_reset->error);                                                    // Throws
 }
 
 void Session::on_changesets_integrated(version_type client_version, const SyncProgress& progress)
@@ -1757,6 +1823,13 @@ void Session::send_message()
     if (m_error_to_send)
         return send_json_error_message(); // Throws
 
+    if (m_impending_client_reset) {
+        if (!m_impending_client_reset->upload_was_refused && !m_delay_uploads &&
+            m_upload_progress.client_version < m_impending_client_reset->upload_until)
+            send_upload_message(); // Throws
+        return;
+    }
+
     // Stop sending upload and mark messages when the client detects an error.
     if (m_client_error) {
         return;
@@ -1851,7 +1924,8 @@ void Session::send_upload_message()
     if (TESSERA_UNLIKELY(get_client().is_dry_run()))
         return;
 
-    version_type target_upload_version = m_last_version_available;
+    version_type target_upload_version =
+        m_impending_client_reset ? m_impending_client_reset->upload_until : m_last_version_available;
 
     bool server_version_to_ack =
         m_upload_progress.last_integrated_server_version < m_download_progress.server_version;
@@ -2028,15 +2102,17 @@ bool Session::client_reset_if_needed()
     // Save a copy of the status and action in case an error/exception occurs
     Status cr_status = client_reset_config->error;
     ProtocolErrorInfo::Action cr_action = client_reset_config->action;
+    std::vector<UnrecoveredChangeInfo> unrecovered;
 
     try {
         // The file ident from the fresh realm will be copied over to the local realm
-        bool did_reset = client_reset::perform_client_reset(logger, *get_db(), std::move(*client_reset_config));
+        auto result = client_reset::perform_client_reset(logger, *get_db(), std::move(*client_reset_config));
 
         call_debug_hook(SyncClientHookEvent::ClientResetMergeComplete);
-        if (!did_reset) {
+        if (!result) {
             return false;
         }
+        unrecovered = std::move(result->unrecovered);
     }
     catch (const std::exception& e) {
         auto err_msg = util::format("A fatal error occurred during '%1' client reset diff for %2: '%3'", cr_action,
@@ -2076,6 +2152,18 @@ bool Session::client_reset_if_needed()
 
     // Checks if there is a pending client reset
     handle_pending_client_reset_acknowledgement();
+
+    if (!unrecovered.empty()) {
+        SessionErrorInfo error_info{
+            Status{ErrorCodes::SyncChangesNotRecovered,
+                   util::format("A client reset could not keep %1 changes that were not uploaded yet. It was done "
+                                "because of this error: %2",
+                                unrecovered.size(), cr_status)},
+            IsFatal{false}};
+        error_info.server_requests_action = ProtocolErrorInfo::Action::Warning;
+        error_info.unrecovered_changes = std::move(unrecovered);
+        on_connection_state_changed(m_conn.get_state(), std::move(error_info)); // Throws
+    }
 
     return true;
 }
@@ -2143,7 +2231,7 @@ Status Session::receive_download_message(const DownloadMessage& message)
 
     // Ignore download messages when the client detects an error. This is to prevent transforming the same bad
     // changeset over and over again.
-    if (m_client_error) {
+    if (m_client_error && !m_impending_client_reset) {
         logger.debug("Ignoring download message because the client detected an integration error");
         return Status::OK();
     }
@@ -2155,6 +2243,16 @@ Status Session::receive_download_message(const DownloadMessage& message)
     if (auto status = check_received_sync_progress(progress); TESSERA_UNLIKELY(!status.is_ok())) {
         logger.error("Bad sync progress received (%1)", status);
         return status;
+    }
+    if (m_impending_client_reset) {
+        logger.debug("Ignoring the changes in the download message because of the impending client reset");
+        auto hook_action =
+            call_debug_hook(SyncClientHookEvent::DownloadMessageReceived, progress, message.changesets.size());
+        if (hook_action != SyncClientHookAction::NoAction)
+            return Status::OK();
+        if (!m_suspended && !m_unbind_message_sent)
+            continue_client_reset(progress.upload); // Throws
+        return Status::OK();
     }
 
     version_type server_version = m_progress.download.server_version;
@@ -2212,6 +2310,12 @@ Status Session::receive_download_message(const DownloadMessage& message)
     }
     TESSERA_ASSERT_EX(hook_action == SyncClientHookAction::NoAction, hook_action);
 
+    if (m_impending_client_reset) {
+        // Integrating it failed, but it can still tell what the server has
+        continue_client_reset(progress.upload); // Throws
+        return Status::OK();
+    }
+
     // When we receive a DOWNLOAD message successfully, we can clear the backoff timer value used to reconnect
     // after a retryable session error.
     clear_resumption_delay_state();
@@ -2242,6 +2346,11 @@ Status Session::receive_mark_message(request_ident_type request_ident)
                 m_last_download_mark_sent, m_last_download_mark_received)};
     }
 
+    // The download is not complete if it could not be integrated. The message is
+    // sent again when the session is resumed.
+    if (m_suspended || m_impending_client_reset)
+        return Status::OK(); // Success
+
     m_server_version_at_last_download_mark = m_progress.download.server_version;
     m_last_download_mark_received = request_ident;
     check_for_download_completion(); // Throws
@@ -2264,9 +2373,8 @@ Status Session::receive_unbound_message()
     // The fact that the UNBIND message has been sent, but an ERROR message has
     // not been received, implies that the deactivation process must have been
     // initiated, so this session must be in the Deactivating state or the session
-    // has been suspended because of a client side error.
-    TESSERA_ASSERT_EX(m_state == Deactivating || m_suspended, m_state);
-
+    // has been suspended because of a client side error. In the latter case, it
+    // may have been resumed since.
     m_unbound_message_received = true;
 
     // Detect completion of the unbinding process
@@ -2275,6 +2383,9 @@ Status Session::receive_unbound_message()
         // completes.
         complete_deactivation(); // Throws
         // Life cycle state is now Deactivated
+    }
+    else if (m_unbind_message_send_complete && m_state == Active && !m_suspended) {
+        initiate_rebind(); // Throws
     }
 
     return Status::OK(); // Success
@@ -2329,6 +2440,17 @@ Status Session::receive_error_message(const ProtocolErrorInfo& info)
     if (session_error.status == ErrorCodes::SyncClientResetRequired &&
         session_error.server_requests_action == ProtocolErrorInfo::Action::NoAction) {
         session_error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+    }
+    if (session_error.status == ErrorCodes::BadChangeset && m_state == Active && !m_suspended) {
+        // The server refuses what was uploaded, and it would do so the next time.
+        // Bind again without uploading anything. The first DOWNLOAD message then
+        // tells which of the earlier changes the server has.
+        begin_client_reset(std::move(session_error), true); // Throws
+        if (unbind_process_complete())
+            initiate_rebind(); // Throws
+        else if (!m_unbind_message_sent)
+            ensure_enlisted_to_send(); // Throws
+        return Status::OK();
     }
     suspend(session_error);
     return Status::OK();

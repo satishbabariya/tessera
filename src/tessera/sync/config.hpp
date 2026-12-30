@@ -73,6 +73,9 @@ struct SyncError {
     // If this error resulted from a compensating write, this vector will contain information about each object
     // that caused a compensating write and why the write was illegal.
     std::vector<sync::CompensatingWriteErrorInfo> compensating_writes_info;
+    // If the status is SyncChangesNotRecovered, these are the changes that a client reset has lost. They are all
+    // changes that were not uploaded yet. notify_after_client_reset gets the Realm as it was before, which has them.
+    std::vector<sync::UnrecoveredChangeInfo> unrecovered_changes_info;
 
     SyncError(Status status, bool is_fatal, std::optional<std::string_view> server_log = std::nullopt,
               std::vector<sync::CompensatingWriteErrorInfo> compensating_writes = {});
@@ -119,7 +122,7 @@ enum class ClientResyncMode : unsigned char {
     DiscardLocal,
     // Attempt to recover unsynchronized but committed changes.
     Recover,
-    // Attempt recovery and if that fails, discard local.
+    // Attempt recovery and if that fails, discard local. The error handler gets SyncChangesNotRecovered then.
     RecoverOrDiscard,
 };
 
@@ -209,9 +212,13 @@ struct SyncConfig {
     bool apply_server_changes = true;
 
     // The name of the directory which Realms should be backed up to following
-    // a client reset in ClientResyncMode::Manual mode
+    // a client reset in ClientResyncMode::Manual mode, or one that failed
     util::Optional<std::string> recovery_directory;
-    ClientResyncMode client_resync_mode = ClientResyncMode::Manual;
+    // What to do if this client can no longer synchronize: if it cannot apply what it downloads, if the server
+    // refuses what it uploads, or if the server no longer knows it. In the default mode, it downloads the data again
+    // and then makes the changes again that were not uploaded. The error handler gets SyncChangesNotRecovered if some
+    // of them could not be kept, and AutoClientResetFailed if it did not work at all.
+    ClientResyncMode client_resync_mode = ClientResyncMode::Recover;
     std::function<void(std::shared_ptr<Realm> before)> notify_before_client_reset;
     std::function<void(std::shared_ptr<Realm> frozen_before, ThreadSafeReference after, bool did_recover)>
         notify_after_client_reset;

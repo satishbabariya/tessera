@@ -68,7 +68,15 @@ void transfer_group(const Transaction& tr_src, Transaction& tr_dst, util::Logger
 // If the fresh path is provided, the local Realm is changed such that its state is equal
 // to the fresh Realm. Then the local Realm will have its client file ident set to
 // the file ident from the fresh realm
-bool perform_client_reset_diff(DB& db, sync::ClientReset& reset_config, util::Logger& logger);
+struct ClientResetResult {
+    // False if the changes that were not uploaded have been discarded
+    bool did_recover;
+    // What was lost, unless the mode is DiscardLocal
+    std::vector<sync::UnrecoveredChangeInfo> unrecovered;
+    // The state that was reset, with everything that was written until then
+    TransactionRef frozen_before;
+};
+ClientResetResult perform_client_reset_diff(DB& db, sync::ClientReset& reset_config, util::Logger& logger);
 
 } // namespace _impl::client_reset
 } // namespace tessera

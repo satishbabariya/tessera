@@ -211,6 +211,7 @@ if(TESSERA_ENABLE_SYNC)
         test_history_compaction.cpp
         test_changeset_encoding.cpp
         test_client_reset.cpp
+        test_client_reset_random.cpp
         test_crypto.cpp
         test_embedded_objects.cpp
         test_instruction_replication.cpp
