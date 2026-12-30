@@ -731,7 +731,7 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
         Session session_2 = fixture.make_session(db_2, "/test", std::move(session_config));
         SessionErrorInfo error = pf.future.get();
         CHECK_EQUAL(error.raw_error_code, int(ProtocolError::client_file_expired));
-        CHECK(error.server_requests_action == ProtocolErrorInfo::Action::ClientReset);
+        CHECK(error.action == ProtocolErrorInfo::Action::ClientReset);
     }
     CHECK_EQUAL(get_value(*db_2), 39);
 
@@ -744,11 +744,10 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
     }
     {
         Session::Config session_config;
-        session_config.client_reset_config = Session::Config::ClientReset{
-            recover ? ClientResyncMode::Recover : ClientResyncMode::DiscardLocal,
-            DB::create(make_client_replication(), fresh_path),
-            {ErrorCodes::SyncClientResetRequired, "expired"},
-            recover ? ProtocolErrorInfo::Action::ClientReset : ProtocolErrorInfo::Action::ClientResetNoRecovery};
+        session_config.client_reset_config =
+            Session::Config::ClientReset{recover ? ClientResyncMode::Recover : ClientResyncMode::DiscardLocal,
+                                         DB::create(make_client_replication(), fresh_path),
+                                         {ErrorCodes::SyncClientResetRequired, "expired"}};
         Session session_2 = fixture.make_session(db_2, "/test", std::move(session_config));
         session_2.wait_for_upload_complete_or_client_stopped();
         session_2.wait_for_download_complete_or_client_stopped();

@@ -291,7 +291,6 @@ SyncSession::SyncSession(Private, SyncClient& client, std::shared_ptr<DB> db, co
     TESSERA_ASSERT(m_config.sync_config);
     // we don't want the following configs enabled during a client reset
     m_config.scheduler = nullptr;
-    m_config.audit_config = nullptr;
 }
 
 void SyncSession::detach_from_sync_manager()
@@ -301,19 +300,14 @@ void SyncSession::detach_from_sync_manager()
     m_sync_manager = nullptr;
 }
 
-void SyncSession::update_error_and_mark_file_for_deletion(SyncError& error, ShouldBackup should_backup)
+void SyncSession::update_error_and_mark_file_for_deletion(SyncError& error)
 {
     util::CheckedLockGuard config_lock(m_config_mutex);
     // Add a SyncFileActionMetadata marking the Realm as needing to be deleted.
     auto original_path = path();
     error.user_info[SyncError::c_original_file_path_key] = original_path;
-    using Action = SyncFileAction;
-    auto action = should_backup == ShouldBackup::yes ? Action::BackUpThenDeleteRealm : Action::DeleteRealm;
-    std::string recovery_path = m_config.sync_config->user->create_file_action(
-        action, original_path, m_config.sync_config->recovery_directory);
-    if (should_backup == ShouldBackup::yes) {
-        error.user_info[SyncError::c_recovery_file_path_key] = recovery_path;
-    }
+    error.user_info[SyncError::c_recovery_file_path_key] = m_config.sync_config->user->create_file_action(
+        SyncFileAction::BackUpThenDeleteRealm, original_path, m_config.sync_config->recovery_directory);
 }
 
 void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
@@ -332,19 +326,6 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
             return;
         }
         m_fresh_copy_requested = true;
-    }
-
-    // first check that recovery will not be prevented
-    if (error_info.server_requests_action == sync::ProtocolErrorInfo::Action::ClientResetNoRecovery) {
-        auto mode = config(&SyncConfig::client_resync_mode);
-        if (mode == ClientResyncMode::Recover) {
-            handle_fresh_realm_downloaded(
-                nullptr,
-                {ErrorCodes::RuntimeError,
-                 "A client reset is required but the server does not permit recovery for this client"},
-                error_info);
-            return;
-        }
     }
 
     std::vector<char> encryption_key;
@@ -440,8 +421,8 @@ void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const s
 
         sync::SessionErrorInfo synthetic(
             Status{ErrorCodes::AutoClientResetFailed,
-                   util::format("A fatal error occurred during '%1' client reset for %2: '%3'",
-                                cr_error_info.server_requests_action, cr_error_info.status, result)},
+                   util::format("A fatal error occurred during client reset for %1: '%2'", cr_error_info.status,
+                                result)},
             sync::IsFatal{true});
         handle_error(synthetic);
         return;
@@ -510,7 +491,7 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
 {
     enum class NextStateAfterError { none, inactive, error };
     auto next_state = error.is_fatal ? NextStateAfterError::error : NextStateAfterError::none;
-    std::optional<ShouldBackup> delete_file;
+    bool delete_file = false;
     bool log_out_user = false;
     bool unrecognized_by_client = false;
 
@@ -518,14 +499,12 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
         // At this point, automatic recovery has been attempted but it failed.
         // Fallback to a manual reset and let the user try to handle it.
         next_state = NextStateAfterError::inactive;
-        delete_file = ShouldBackup::yes;
+        delete_file = true;
     }
-    else if (error.server_requests_action != sync::ProtocolErrorInfo::Action::NoAction) {
-        switch (error.server_requests_action) {
+    else if (error.action != sync::ProtocolErrorInfo::Action::NoAction) {
+        switch (error.action) {
             case sync::ProtocolErrorInfo::Action::NoAction:
                 TESSERA_UNREACHABLE(); // Excluded above
-            case sync::ProtocolErrorInfo::Action::ApplicationBug:
-                [[fallthrough]];
             case sync::ProtocolErrorInfo::Action::ProtocolViolation:
                 next_state = NextStateAfterError::inactive;
                 break;
@@ -534,17 +513,11 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
             case sync::ProtocolErrorInfo::Action::Transient:
                 // Not real errors, don't need to be reported to the binding.
                 return;
-            case sync::ProtocolErrorInfo::Action::DeleteRealm:
-                next_state = NextStateAfterError::inactive;
-                delete_file = ShouldBackup::no;
-                break;
             case sync::ProtocolErrorInfo::Action::ClientReset:
-                [[fallthrough]];
-            case sync::ProtocolErrorInfo::Action::ClientResetNoRecovery:
                 switch (config(&SyncConfig::client_resync_mode)) {
                     case ClientResyncMode::Manual:
                         next_state = NextStateAfterError::inactive;
-                        delete_file = ShouldBackup::yes;
+                        delete_file = true;
                         break;
                     case ClientResyncMode::DiscardLocal:
                         [[fallthrough]];
@@ -573,12 +546,12 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
 
     util::CheckedUniqueLock lock(m_state_mutex);
     SyncError sync_error{error.status, error.is_fatal};
-    sync_error.server_requests_action = error.server_requests_action;
+    sync_error.action = error.action;
     sync_error.is_unrecognized_by_client = unrecognized_by_client;
     sync_error.unrecovered_changes_info = std::move(error.unrecovered_changes);
 
     if (delete_file)
-        update_error_and_mark_file_for_deletion(sync_error, *delete_file);
+        update_error_and_mark_file_for_deletion(sync_error);
 
     if (m_state == State::Dying && error.is_fatal) {
         become_inactive(std::move(lock), error.status);
@@ -646,7 +619,7 @@ static sync::Session::Config::ClientReset make_client_reset_config(const RealmCo
     TESSERA_ASSERT(sync_config->client_resync_mode != ClientResyncMode::Manual);
 
     sync::Session::Config::ClientReset config{sync_config->client_resync_mode, std::move(fresh_copy),
-                                              std::move(error_info.status), error_info.server_requests_action};
+                                              std::move(error_info.status)};
 
     // The conditions here are asymmetric because if we have *either* a before
     // or after callback we need to make sure to initialize the local schema
@@ -728,10 +701,8 @@ void SyncSession::create_sync_session()
 
     if (m_client_reset_error) {
         auto client_reset_error = std::exchange(m_client_reset_error, std::nullopt);
-        if (client_reset_error->server_requests_action != sync::ProtocolErrorInfo::Action::NoAction) {
-            session_config.client_reset_config = make_client_reset_config(
-                m_config, m_config.sync_config, std::move(m_client_reset_fresh_copy), std::move(*client_reset_error));
-        }
+        session_config.client_reset_config = make_client_reset_config(
+            m_config, m_config.sync_config, std::move(m_client_reset_fresh_copy), std::move(*client_reset_error));
     }
 
     session_config.progress_handler = [weak_self](uint_fast64_t downloaded, uint_fast64_t downloadable,

@@ -134,8 +134,8 @@ install(FILES ${SYNC_NETWORK_PUBLIC_HEADERS}
 install(FILES ../../external/mpark/variant.hpp
         DESTINATION include/external/mpark
         COMPONENT devel)
-# external/json is not installed. Its only consumer in the installed set was
-# object-store/audit_serializer.hpp, which is internal now, so publishing a
+# external/json is not installed. No
+# installed header needs it, so publishing a
 # vendored nlohmann/json at include/external/json/ put a generic directory on
 # every consumer's include path for nothing. mpark/variant.hpp above stays: it is
 # genuinely reached from the public headers.

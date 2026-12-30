@@ -1423,7 +1423,7 @@ TEST_CASE("notifications: TableView delivery", "[notifications]") {
 
 
 #if TESSERA_ENABLE_SYNC
-TEST_CASE("notifications: sync", "[sync][pbs][notifications]") {
+TEST_CASE("notifications: sync", "[sync][notifications]") {
     _impl::RealmCoordinator::assert_no_open_realms();
 
     TestSyncManager init_sync_manager({}, {false});

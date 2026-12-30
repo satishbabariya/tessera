@@ -920,7 +920,7 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
 }
 
 #if TESSERA_ENABLE_SYNC
-TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
+TEST_CASE("Get database using Async Open", "[sync][async open]") {
     if (!util::EventLoop::has_implementation())
         return;
 
@@ -1313,7 +1313,7 @@ TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
 }
 
 
-TEST_CASE("Shareddatabase: convert", "[sync][pbs][convert]") {
+TEST_CASE("Shareddatabase: convert", "[sync][convert]") {
     TestSyncManager tsm;
     ObjectSchema object_schema = {"object",
                                   {
@@ -1446,7 +1446,7 @@ TEST_CASE("Shareddatabase: convert", "[sync][pbs][convert]") {
     }
 }
 
-TEST_CASE("Shareddatabase: convert - embedded objects", "[sync][pbs][convert][embedded objects]") {
+TEST_CASE("Shareddatabase: convert - embedded objects", "[sync][convert][embedded objects]") {
     TestSyncManager tsm;
     ObjectSchema object_schema = {"object",
                                   {

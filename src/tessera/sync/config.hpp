@@ -56,7 +56,7 @@ struct SyncError {
     bool is_unrecognized_by_client = false;
     // the server may explicitly send down an action the client should take as part of an error (i.e, client reset)
     // if this is set, it overrides the clients interpretation of the error
-    sync::ProtocolErrorInfo::Action server_requests_action = sync::ProtocolErrorInfo::Action::NoAction;
+    sync::ProtocolErrorInfo::Action action = sync::ProtocolErrorInfo::Action::NoAction;
     // If the status is SyncChangesNotRecovered, these are the changes that a client reset has lost. They are all
     // changes that were not uploaded yet. notify_after_client_reset gets the Realm as it was before, which has them.
     std::vector<sync::UnrecoveredChangeInfo> unrecovered_changes_info;

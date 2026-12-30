@@ -38,8 +38,7 @@ SyncError::SyncError(Status status, bool is_fatal)
 /// The error indicates a client reset situation.
 bool SyncError::is_client_reset_requested() const
 {
-    if (server_requests_action == sync::ProtocolErrorInfo::Action::ClientReset ||
-        server_requests_action == sync::ProtocolErrorInfo::Action::ClientResetNoRecovery) {
+    if (action == sync::ProtocolErrorInfo::Action::ClientReset) {
         return true;
     }
     if (status == ErrorCodes::AutoClientResetFailed) {

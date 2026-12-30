@@ -378,9 +378,7 @@ TEST_TYPES(ClientReset_LocalChangesWhenOffline, std::true_type, std::false_type)
     Session::Config::ClientReset cr_config{
         recover ? ClientResyncMode::Recover : ClientResyncMode::DiscardLocal,
         sg_fresh1,
-        {ErrorCodes::SyncClientResetRequired, "Bad client file identifier (IDENT)"},
-        recover ? sync::ProtocolErrorInfo::Action::ClientReset
-                : sync::ProtocolErrorInfo::Action::ClientResetNoRecovery};
+        {ErrorCodes::SyncClientResetRequired, "Bad client file identifier (IDENT)"}};
     Session::Config session_config_3;
     session_config_3.client_reset_config = std::move(cr_config);
     Session session_3 = fixture.make_session(sg, server_path, std::move(session_config_3));
@@ -749,10 +747,8 @@ TEST(ClientReset_DoNotRecoverSchema)
         Session::Config session_config;
         std::string error_msg = "Some bad client file identifier (IDENT)";
         {
-            Session::Config::ClientReset cr_config{ClientResyncMode::DiscardLocal,
-                                                   sg_fresh1,
-                                                   {ErrorCodes::SyncClientResetRequired, error_msg},
-                                                   sync::ProtocolErrorInfo::Action::ClientReset};
+            Session::Config::ClientReset cr_config{
+                ClientResyncMode::DiscardLocal, sg_fresh1, {ErrorCodes::SyncClientResetRequired, error_msg}};
             session_config.client_reset_config = std::move(cr_config);
         }
 
@@ -853,8 +849,7 @@ TEST(ClientReset_PinnedVersion)
 #endif // !TESSERA_MOBILE
 
 _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test_context, DBRef& target, DBRef& fresh,
-                                                    ClientResyncMode mode, bool allow_recovery = true,
-                                                    bool recovery_fails = false)
+                                                    ClientResyncMode mode, bool recovery_fails = false)
 {
     CHECK(target);
     CHECK(fresh);
@@ -881,18 +876,12 @@ _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test
     }
 
     Status error{ErrorCodes::SyncClientResetRequired, "Bad client file identifier (IDENT)"};
-    auto action = allow_recovery ? sync::ProtocolErrorInfo::Action::ClientReset
-                                 : sync::ProtocolErrorInfo::Action::ClientResetNoRecovery;
     // Pending reset store doesn't save RecoverOrDiscard
-    auto expected_mode = [](ClientResyncMode mode, bool allow_recovery) {
-        if (mode != ClientResyncMode::RecoverOrDiscard)
-            return mode;
-        if (allow_recovery)
-            return ClientResyncMode::Recover;
-        return ClientResyncMode::DiscardLocal;
-    }(mode, allow_recovery && !recovery_fails);
+    auto expected_mode = mode;
+    if (mode == ClientResyncMode::RecoverOrDiscard)
+        expected_mode = recovery_fails ? ClientResyncMode::DiscardLocal : ClientResyncMode::Recover;
 
-    sync::ClientReset cr_config{mode, fresh, error, action};
+    sync::ClientReset cr_config{mode, fresh, error};
 
     auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
     CHECK(result);
@@ -922,7 +911,6 @@ _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test
         auto tr = target->start_read();
         auto pending_reset = PendingResetStore::has_pending_reset(*tr);
         CHECK(pending_reset);
-        CHECK(pending_reset->action == action);
         CHECK(pending_reset->mode == expected_mode);
         CHECK(pending_reset->error == error);
         tr->promote_to_write();
@@ -945,39 +933,17 @@ TEST(ClientReset_ConvertResyncMode)
     CHECK_THROW(PendingResetStore::from_resync_mode(ClientResyncMode::Manual), sync::ClientResetFailed);
 }
 
-TEST(ClientReset_ConvertResetAction)
-{
-    CHECK(PendingResetStore::to_reset_action(0) == sync::ProtocolErrorInfo::Action::NoAction);
-    CHECK(PendingResetStore::to_reset_action(1) == sync::ProtocolErrorInfo::Action::ClientReset);
-    CHECK(PendingResetStore::to_reset_action(2) == sync::ProtocolErrorInfo::Action::ClientResetNoRecovery);
-    // 3 and 4 were MigrateToFLX and RevertToPBS. Flexible sync is gone, so a
-    // file still carrying either reads back as no action rather than throwing.
-    CHECK(PendingResetStore::to_reset_action(3) == sync::ProtocolErrorInfo::Action::NoAction);
-    CHECK(PendingResetStore::to_reset_action(4) == sync::ProtocolErrorInfo::Action::NoAction);
-    CHECK(PendingResetStore::to_reset_action(5) == sync::ProtocolErrorInfo::Action::NoAction);
-
-    CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::ClientReset) == 1);
-    CHECK(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::ClientResetNoRecovery) == 2);
-    CHECK_THROW(PendingResetStore::from_reset_action(sync::ProtocolErrorInfo::Action::LogOutUser),
-                sync::ClientResetFailed);
-}
-
-TEST_TYPES(
-    ClientReset_TrackReset,
-    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::ClientReset>,
-    std::integral_constant<sync::ProtocolErrorInfo::Action, sync::ProtocolErrorInfo::Action::ClientResetNoRecovery>)
+TEST(ClientReset_TrackReset)
 {
     SHARED_GROUP_TEST_PATH(test_path);
     DBRef db = DB::create(make_client_replication(), test_path);
     Status error{ErrorCodes::SyncClientResetRequired, "Bad client file ident"};
-    sync::ProtocolErrorInfo::Action reset_action = TEST_TYPE::value;
     auto tr = db->start_write();
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, reset_action, error);
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, error);
     tr->commit_and_continue_as_read();
     auto reset = PendingResetStore::has_pending_reset(*tr);
     CHECK(reset);
     CHECK(reset->mode == ClientResyncMode::DiscardLocal);
-    CHECK(reset->action == reset_action);
     CHECK(reset->error == error);
     auto timestamp = Timestamp(std::chrono::system_clock::now());
     // Verify timestamp is at least close to current time
@@ -992,31 +958,27 @@ TEST(ClientReset_TrackReset_SchemaMismatches)
 
     // Table does not exist
     CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, sync::ProtocolErrorInfo::Action::ClientReset,
-                                   Status::OK());
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, Status::OK());
     CHECK(PendingResetStore::has_pending_reset(*tr));
 
     // Table exists but has no columns
     tr->remove_table("client_reset_metadata");
     tr->add_table("client_reset_metadata");
     CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, sync::ProtocolErrorInfo::Action::ClientReset,
-                                   Status::OK());
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, Status::OK());
     CHECK(PendingResetStore::has_pending_reset(*tr));
 
     // Table has columns but is missing one
     auto table = tr->get_table("client_reset_metadata");
     table->remove_column(*table->get_column_keys().begin());
     CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, sync::ProtocolErrorInfo::Action::ClientReset,
-                                   Status::OK());
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, Status::OK());
     CHECK(PendingResetStore::has_pending_reset(*tr));
 
     // Table has too many objects
     tr->get_table("client_reset_metadata")->create_object();
     CHECK_NOT(PendingResetStore::has_pending_reset(*tr));
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, sync::ProtocolErrorInfo::Action::ClientReset,
-                                   Status::OK());
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, Status::OK());
     CHECK(PendingResetStore::has_pending_reset(*tr));
 }
 
@@ -1025,8 +987,7 @@ TEST(ClientReset_TrackReset_ChecksForMatchingVersion)
     SHARED_GROUP_TEST_PATH(test_path);
     DBRef db = DB::create(make_client_replication(), test_path);
     auto tr = db->start_write();
-    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, sync::ProtocolErrorInfo::Action::ClientReset,
-                                   Status::OK());
+    PendingResetStore::track_reset(*tr, ClientResyncMode::DiscardLocal, Status::OK());
 
     CHECK(PendingResetStore::has_pending_reset(*tr));
     auto obj = *tr->get_table("client_reset_metadata")->begin();
@@ -1131,13 +1092,9 @@ TEST(ClientReset_NoChanges)
 
 TEST(ClientReset_SimpleNonconflictingChanges)
 {
-    const std::pair<ClientResyncMode, bool> modes[] = {
-        {ClientResyncMode::Recover, true},
-        {ClientResyncMode::RecoverOrDiscard, true},
-        {ClientResyncMode::RecoverOrDiscard, false},
-        {ClientResyncMode::DiscardLocal, false},
-    };
-    for (auto [mode, allow_recovery] : modes) {
+    for (auto mode :
+         {ClientResyncMode::Recover, ClientResyncMode::RecoverOrDiscard, ClientResyncMode::DiscardLocal}) {
+        const bool recover = mode != ClientResyncMode::DiscardLocal;
         SHARED_GROUP_TEST_PATH(path_1);
         SHARED_GROUP_TEST_PATH(path_2);
 
@@ -1164,9 +1121,9 @@ TEST(ClientReset_SimpleNonconflictingChanges)
             wt->commit();
         }
 
-        expect_reset(test_context, db, db_fresh, mode, allow_recovery);
+        expect_reset(test_context, db, db_fresh, mode);
 
-        if (allow_recovery) {
+        if (recover) {
             // Should have both the objects created locally and from the reset realm
             auto tr = db->start_read();
             auto table = tr->get_table("class_table");
@@ -1185,13 +1142,9 @@ TEST(ClientReset_SimpleNonconflictingChanges)
 
 TEST(ClientReset_SimpleConflictingWrites)
 {
-    const std::pair<ClientResyncMode, bool> modes[] = {
-        {ClientResyncMode::Recover, true},
-        {ClientResyncMode::RecoverOrDiscard, true},
-        {ClientResyncMode::RecoverOrDiscard, false},
-        {ClientResyncMode::DiscardLocal, false},
-    };
-    for (auto [mode, allow_recovery] : modes) {
+    for (auto mode :
+         {ClientResyncMode::Recover, ClientResyncMode::RecoverOrDiscard, ClientResyncMode::DiscardLocal}) {
+        const bool recover = mode != ClientResyncMode::DiscardLocal;
         SHARED_GROUP_TEST_PATH(path_1);
         SHARED_GROUP_TEST_PATH(path_2);
 
@@ -1221,12 +1174,12 @@ TEST(ClientReset_SimpleConflictingWrites)
             wt->commit();
         }
 
-        expect_reset(test_context, db, db_fresh, mode, allow_recovery);
+        expect_reset(test_context, db, db_fresh, mode);
 
         auto tr = db->start_read();
         auto table = tr->get_table("class_table");
         CHECK_EQUAL(table->size(), 3);
-        if (allow_recovery) {
+        if (recover) {
             CHECK_EQUAL(table->get_object_with_primary_key(1).get<int64_t>("value"), 11);
             CHECK_EQUAL(table->get_object_with_primary_key(2).get<int64_t>("value"), 12);
             CHECK_EQUAL(table->get_object_with_primary_key(3).get<int64_t>("value"), 13);
@@ -1237,25 +1190,6 @@ TEST(ClientReset_SimpleConflictingWrites)
             CHECK_EQUAL(table->get_object_with_primary_key(3).get<int64_t>("value"), 0);
         }
     }
-}
-
-TEST(ClientReset_Recover_RecoveryDisabled)
-{
-    SHARED_GROUP_TEST_PATH(path_1);
-    SHARED_GROUP_TEST_PATH(path_2);
-
-    auto dbs = prepare_db(path_1, path_2, [](Transaction& tr) {
-        tr.add_table_with_primary_key("class_table", type_Int, "pk");
-    });
-    sync::ClientReset cr_config{ClientResyncMode::Recover,
-                                dbs.second,
-                                {ErrorCodes::SyncClientResetRequired, "Bad client file identifier (IDENT)"},
-                                sync::ProtocolErrorInfo::Action::ClientResetNoRecovery};
-
-    CHECK_THROW(_impl::client_reset::perform_client_reset(*test_context.logger, *dbs.first, std::move(cr_config)),
-                sync::ClientResetFailed);
-    auto rd_tr = dbs.first->start_frozen();
-    CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
 }
 
 TEST(ClientReset_Recover_ModificationsOnDeletedObject)
@@ -1513,7 +1447,7 @@ TEST(ClientReset_RecoverOrDiscard_DiscardsIfRecoveryFails)
                 continue;
             }
 
-            auto result = expect_reset(test_context, db, db_fresh, mode, true, true);
+            auto result = expect_reset(test_context, db, db_fresh, mode, true);
             CHECK_NOT(result.did_recover);
             if (CHECK_EQUAL(result.unrecovered.size(), 2)) {
                 CHECK_EQUAL(result.unrecovered[0].object_name, "table");

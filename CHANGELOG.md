@@ -26,7 +26,17 @@ client's file, and are uploaded after the upgrade.
   `SyncServerPermissionsChanged`, `SyncUserMismatch` and `SyncWriteNotAllowed` are gone,
   and so are 25 values of `sync::ProtocolError`. No Tessera server caused them.
   `ProtocolError::illegal_realm_path` is `illegal_server_path`.
-
+* The server URL starts with `ws://` or `wss://`. `realm://` and `realms://`, which
+  meant the same, are errors, and `ClientConfig::enable_default_port_hack` is gone.
+  `ProtocolEnvelope` has only `ws` (the default) and `wss`.
+* `SyncError::server_requests_action` is `action`: the client decides it, not the server.
+  `sync::ProtocolErrorInfo::Action` lost `ApplicationBug`, `DeleteRealm` and
+  `ClientResetNoRecovery`, which nothing could cause, and `sync::ClientReset` lost its
+  `action`.
+* `AuditConfig`, `AuditInterface` and `RealmConfig::audit_config` are gone. Setting
+  `audit_config` ended the process, because the only implementation was for App Services.
+  The constructors of `Object` no longer take the parent that only this used.
+* `SchemaValidationMode::SyncPBS` is `SchemaValidationMode::Sync`.
 * `SyncManager::set_sync_route(url, verified)` is `set_server_url(url)`, and
   `sync_route()` is `server_url()`. There is no `verified` any more: the client
   behaves as it did with `true`. `SyncSession::full_realm_url()` is `server_url()`,
@@ -61,8 +71,9 @@ client's file, and are uploaded after the upgrade.
 
 ### Fixed
 
-* A client whose server answers with 301 or 308 (moved permanently) stops with a
-  fatal `SyncConnectFailed` that says so. It tried again without telling anyone.
+* A client whose server answers with 301 or 308 (moved permanently) reports a fatal
+  `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
+  tries again, with a growing delay.
 * Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.

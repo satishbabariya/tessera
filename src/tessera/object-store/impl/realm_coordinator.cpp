@@ -22,7 +22,6 @@
 #include <tessera/object-store/impl/external_commit_helper.hpp>
 #include <tessera/object-store/impl/transact_log_handler.hpp>
 #include <tessera/object-store/impl/weak_realm_notifier.hpp>
-#include <tessera/object-store/audit.hpp>
 #include <tessera/object-store/binding_context.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
@@ -327,16 +326,6 @@ void RealmCoordinator::do_get_realm(RealmConfig&& config, std::shared_ptr<Realm>
 #ifdef TESSERA_ENABLE_SYNC
     if (m_sync_session && m_sync_session->user()->is_logged_in())
         m_sync_session->revive_if_needed();
-
-    if (realm->config().audit_config) {
-        if (m_audit_context)
-            m_audit_context->update_metadata(realm->config().audit_config->metadata);
-        else
-            m_audit_context = make_audit_context(m_db, realm->config());
-    }
-#else
-    if (realm->config().audit_config)
-        TESSERA_TERMINATE("Cannot use Audit interface if Tessera is built without Sync");
 #endif
 
     // Cached frozen Realms need to initialize their schema before releasing

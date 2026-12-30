@@ -94,17 +94,8 @@ IDENTITY_PATTERNS=(
     '<realm-file-name>'
 )
 
-# Known and deliberate. Each entry names something that must keep the old
-# spelling, with the reason:
-#
-#   realm:// realms://       The sync connection URL scheme. Renaming it is a
-#                            public configuration change, and the obvious
-#                            spelling (tesseras://) is poor; it is settled with
-#                            the rest of the protocol in Phase 1.
-ALLOWED='"realm://"|"realms://"|"realm:"|"realms:"'
-
 for pat in "${IDENTITY_PATTERNS[@]}"; do
-    HITS=$(scan "$pat" | grep -Ev "$ALLOWED" || true)
+    HITS=$(scan "$pat" || true)
     if [ -n "$HITS" ]; then
         echo "FAIL: identity string residue matching '$pat':"
         echo "$HITS" | sed 's/^/    /'

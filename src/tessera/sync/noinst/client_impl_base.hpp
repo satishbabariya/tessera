@@ -251,7 +251,6 @@ private:
     const ResumptionDelayInfo m_reconnect_backoff_info;
     const bool m_disable_upload_activation_delay;
     const bool m_dry_run; // For testing purposes only
-    const bool m_enable_default_port_hack;
     const bool m_fix_up_object_ids;
     const std::function<RoundtripTimeHandler> m_roundtrip_time_handler;
     const std::string m_user_agent_string;
@@ -1170,7 +1169,7 @@ inline void ClientImpl::Connection::voluntary_disconnect()
     }
     m_reconnect_info.update(ConnectionTerminationReason::closed_voluntarily);
     SessionErrorInfo error_info{Status{ErrorCodes::ConnectionClosed, "Connection closed"}, IsFatal{false}};
-    error_info.server_requests_action = ProtocolErrorInfo::Action::Transient;
+    error_info.action = ProtocolErrorInfo::Action::Transient;
 
     disconnect(std::move(error_info)); // Throws
 }
