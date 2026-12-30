@@ -36,10 +36,6 @@ class SyncSession;
 class Realm;
 class ThreadSafeReference;
 
-namespace bson {
-class Bson;
-}
-
 namespace sync {
 using port_type = std::uint_fast16_t;
 enum class ProtocolError;
@@ -187,15 +183,16 @@ struct SyncConfig {
                                    const char* pem_data, size_t pem_size, int preverify_ok, int depth);
 
     std::shared_ptr<SyncUser> user;
-    std::string partition_value;
+    /// The path that identifies the database on the server, such as "/teams/42". Every client that uses the same path
+    /// gets the same data. A leading slash is added if there is none. See docs/server_path.md for what it can
+    /// contain.
+    std::string server_path;
     SyncSessionStopPolicy stop_policy = SyncSessionStopPolicy::AfterChangesUploaded;
     std::function<SyncSessionErrorHandler> error_handler;
 
     // {@
-    /// DEPRECATED - Will be removed in a future release
     // The following parameters are only used by the default SyncSocket implementation. Custom SyncSocket
     // implementations must handle these directly, if these features are supported.
-    util::Optional<std::string> authorization_header_name; // not used
     std::map<std::string, std::string> custom_http_headers;
     bool client_validate_ssl = true;
     util::Optional<std::string> ssl_trust_certificate_path;
@@ -234,9 +231,7 @@ struct SyncConfig {
     bool simulate_integration_error = false;
 
     SyncConfig() = default;
-    explicit SyncConfig(std::shared_ptr<SyncUser> user, bson::Bson partition);
-    explicit SyncConfig(std::shared_ptr<SyncUser> user, std::string partition);
-    explicit SyncConfig(std::shared_ptr<SyncUser> user, const char* partition);
+    explicit SyncConfig(std::shared_ptr<SyncUser> user, std::string server_path);
 };
 
 } // namespace tessera

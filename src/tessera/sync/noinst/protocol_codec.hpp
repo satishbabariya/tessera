@@ -490,7 +490,6 @@ private:
             {"ClientReset", action::ClientReset},
             {"ClientResetNoRecovery", action::ClientResetNoRecovery},
             {"RefreshUser", action::RefreshUser},
-            {"RefreshLocation", action::RefreshLocation},
             {"LogOutUser", action::LogOutUser},
         };
 
@@ -525,9 +524,9 @@ private:
             {"trace", util::Logger::Level::trace},
         };
 
-        // See if the log_message contains the appservices_request_id
+        // See if the log_message contains an id for the connection
         if (auto it = message_body.find("co_id"); it != message_body.end() && it->is_string()) {
-            connection.receive_appservices_request_id(it->get<std::string_view>());
+            connection.receive_connection_id(it->get<std::string_view>());
         }
 
         std::string_view log_level;

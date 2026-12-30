@@ -451,8 +451,6 @@ public:
 
         ClusterTopology cluster_topology = ClusterTopology::separate_nodes;
 
-        std::string authorization_header_name = "Authorization";
-
         // Run servers without public key if `server_public_key_path` is the
         // empty string.
         std::string server_public_key_path = test_server_key_path();
@@ -525,6 +523,8 @@ public:
             config_2.history_clock = config.history_clock;
             config_2.max_open_files = config.server_max_open_files;
             config_2.logger = m_server_loggers[i];
+            config_2.listen_address = listen_address;
+            config_2.listen_port = listen_port;
             config_2.token_expiration_clock = &m_fake_token_expiration_clock;
             config_2.ssl = m_enable_server_ssl;
             config_2.ssl_certificate_path = config.server_ssl_certificate_path;
@@ -533,14 +533,13 @@ public:
             config_2.connection_reaper_interval = config.server_connection_reaper_interval;
             config_2.max_download_size = config.max_download_size;
             config_2.tcp_no_delay = true;
-            config_2.authorization_header_name = config.authorization_header_name;
             config_2.encryption_key = config.server_encryption_key;
             config_2.enable_download_bootstrap_cache = config.server_enable_download_bootstrap_cache;
             config_2.max_protocol_version = config.server_max_protocol_version;
             config_2.disable_download_for = std::move(config.server_disable_download_for);
             config_2.session_bootstrap_callback = std::move(config.server_session_bootstrap_callback);
             m_servers[i] = std::make_unique<Server>(std::move(dir), std::move(public_key), std::move(config_2));
-            m_servers[i]->start(listen_address, listen_port);
+            m_servers[i]->start();
             m_server_ports[i] = m_servers[i]->listen_endpoint().port();
         }
 
@@ -700,13 +699,13 @@ public:
         return *m_servers[server_index];
     }
 
-    Session make_session(int client_index, int server_index, DBRef db, std::string realm_identifier,
+    Session make_session(int client_index, int server_index, DBRef db, std::string server_path,
                          Session::Config config = {})
     {
         //  *ClientServerFixture uses the service identifier "/tessera-sync" to distinguish Sync
         //  connections, while BaaS does not.
         config.service_identifier = "/tessera-sync";
-        config.realm_identifier = std::move(realm_identifier);
+        config.server_path = std::move(server_path);
 
         // Every session needs a token, not only those built through
         // make_bound_session. This did not matter while the client sent an empty
@@ -921,16 +920,14 @@ public:
         return MultiClientServerFixture::get_server(0);
     }
 
-    Session make_session(DBRef db, std::string realm_identifier, Session::Config&& config = {})
+    Session make_session(DBRef db, std::string server_path, Session::Config&& config = {})
     {
-        return MultiClientServerFixture::make_session(0, 0, std::move(db), std::move(realm_identifier),
-                                                      std::move(config));
+        return MultiClientServerFixture::make_session(0, 0, std::move(db), std::move(server_path), std::move(config));
     }
-    Session make_session(std::string const& path, std::string realm_identifier, Session::Config&& config = {})
+    Session make_session(std::string const& path, std::string server_path, Session::Config&& config = {})
     {
         auto db = DB::create(make_client_replication(), path);
-        return MultiClientServerFixture::make_session(0, 0, std::move(db), std::move(realm_identifier),
-                                                      std::move(config));
+        return MultiClientServerFixture::make_session(0, 0, std::move(db), std::move(server_path), std::move(config));
     }
 
     Session make_bound_session(DBRef db, std::string server_path = "/test", Session::Config&& config = {})

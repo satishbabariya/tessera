@@ -35,11 +35,10 @@ struct VirtualPathComponents {
 VirtualPathComponents parse_virtual_path(const std::string& root_path, const std::string& virt_path);
 
 
-// A virtual path may be written with or without its leading slash, and with
-// quotation marks, which clients put around partition values. All the ways of
-// writing a path name the same Realm file, so anything that compares paths, or
-// looks something up by path, must use the canonical one: a leading slash and
-// no quotation marks. Does not check that the path is valid.
+// A virtual path may be written with or without its leading slash. Both name the
+// same file, so anything that compares paths, or looks something up by path,
+// must use the canonical one, which has the slash. Does not check that the path
+// is valid.
 std::string canonical_virtual_path(const std::string& virt_path);
 
 // If virt_path is valid, the return value is the local Realm path corresponding to the

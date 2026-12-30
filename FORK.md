@@ -26,7 +26,7 @@ names, file extension and CMake package are all renamed.
 
 ## What is retained, and why
 
-**Every copyright notice.** 560 files carry `Copyright ... Realm Inc.` headers,
+**Every copyright notice.** 545 files carry `Copyright ... Realm Inc.` headers,
 and they are untouched. Apache 2.0 section 4(b) requires retaining all copyright,
 patent, trademark and attribution notices in derivative works. The rename script
 (`tools/rename.sh`) skips any line matching `Copyright` or `Realm Inc`, and the
@@ -57,7 +57,9 @@ export with Realm, import with Tessera.
 The layers that talked to MongoDB's proprietary cloud are removed: App, MongoDB
 remote access, push notifications, JWT auth against Atlas endpoints, the audit
 backend, and the BAAS test infrastructure. The services they targeted no longer
-exist.
+exist. What the rest of the API still had only for them, such as BSON partition
+values, HTTP requests and looking up the server's address, went before 1.0. See
+`docs/findings/8-an-api-shaped-by-a-service-that-is-gone.md`.
 
 Flexible sync (FLX) outlived them by one phase -- see
 `docs/findings/0a-flx-deferred.md` for why -- and was removed at the start of

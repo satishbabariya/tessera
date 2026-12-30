@@ -86,10 +86,6 @@ public:
         /// util::Logger::Level::info.
         std::shared_ptr<util::Logger> logger;
 
-        /// A unique id of this server. Used in the backup protocol to tell
-        /// slaves apart.
-        std::string id = "unknown";
-
         /// The address at which the listening socket is bound.
         /// The address can be a name or on numerical form.
         /// Use "localhost" to listen on the loopback interface.
@@ -102,11 +98,6 @@ public:
         std::string listen_port;
 
         bool reuse_address = true;
-
-        /// authorization_header_name sets the name of the HTTP header used to
-        /// receive the Realm access token. The value of the HTTP header is
-        /// "Bearer <token>"
-        std::string authorization_header_name = "Authorization";
 
         /// The listening socket accepts TLS/SSL connections if `ssl` is
         /// true, and non-secure tcp connections otherwise.
@@ -309,10 +300,6 @@ public:
     /// This can be done immediately after start() returns.
     void start();
 
-    /// A helper function, for backwards compatibility, that starts a listening
-    /// socket without SSL at the specified address and port.
-    void start(const std::string& listen_address, const std::string& listen_port, bool reuse_address = true);
-
     /// Return the resolved and bound endpoint of the listening socket.
     network::Endpoint listen_endpoint() const;
 
@@ -328,40 +315,6 @@ public:
 
     /// Must not be called while run() is executing.
     std::uint_fast64_t errors_seen() const noexcept;
-
-    /// stop_sync_and_wait_for_backup_completion() will immediately drop all
-    /// client connections, and wait for backup completion. New client
-    /// connections will be rejected. The completion handler is called either
-    /// when a backup slave has a full copy of all Realms or after timing out.
-    /// The function is only supposed to be used on the backup master.
-    ///
-    /// The function times out depending on the value of the argument
-    /// 'timeout'.  If 'timeout' is non-negative, the function times out after
-    /// 'timeout' milliseconds.  The completion handler is guaranteed to be
-    /// called after time out. If 'timeout' is -1, the function never times
-    /// out.
-    ///
-    /// The signature of the completion handler is void(bool did_complete),
-    /// where did_complete is true if the master knows that the slave is up to
-    /// date, and false otherwise. If the server is not a backup master, the
-    /// completion handler will be called with did_complete set to false.
-    ///
-    /// If there is no connected backup slave, or the backup slave disconnects,
-    /// the server will wait for the backup slave to reconnect and obtain a
-    /// full copy of all Realms.
-    ///
-    /// After the completion handler is called, the user will still have to stop
-    /// the server event loop by calling stop() and destroy the server
-    /// object. stop_sync_and_wait_for_backup_completion() can be called from
-    /// any thread. If the function is called multiple times before completion,
-    /// only one of the completion handlers will be called.
-    ///
-    /// The completion handler will be called by the thread that executes run().
-    ///
-    /// CAUTION: The completion handler may be called before
-    /// stop_sync_and_wait_for_backup_completion() returns.
-    void stop_sync_and_wait_for_backup_completion(util::UniqueFunction<void(bool did_complete)> completion_handler,
-                                                  milliseconds_type timeout);
 
     /// See Config::connection_reaper_timeout..
     void set_connection_reaper_timeout(milliseconds_type);
@@ -386,17 +339,9 @@ public:
     /// Inform the server about an external change to one of the Realm files
     /// managed by the server.
     ///
-    /// CAUTION: On a server where backup is enabled, Realm files are not
-    /// allowed to be modified by agents external to the server, i.e., they are
-    /// not allowed to be modified, except by the server itself.
-    ///
     /// This function is fully thread-safe and may be called at any time during
     /// the life of the server object.
     void recognize_external_change(const std::string& virt_path);
-
-    /// Get accumulated time spent on runs of the worker thread(s) since start
-    /// of the server.
-    void get_workunit_timers(milliseconds_type& parallel_section, milliseconds_type& sequential_section);
 
 private:
     class Implementation;

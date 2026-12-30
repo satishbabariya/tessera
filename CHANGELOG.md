@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+This release removes what the API had only for MongoDB's App Services, which Tessera
+never had. The sync protocol and the file formats are as they were.
+
+* `SyncManager::set_sync_route(url, verified)` is `set_server_url(url)`, and
+  `sync_route()` is `server_url()`. There is no `verified` any more: the client
+  behaves as it did with `true`. `SyncSession::full_realm_url()` is `server_url()`,
+  and `realm_url_verified()` is gone.
+* `SyncConfig::partition_value` is `server_path`, a plain string, and the
+  constructor that took a BSON value is gone. Pass the path of the database on the
+  server, such as `"/teams/42"`. The server no longer ignores quotation marks in a
+  path. The error for a bad path is `BadServerPath` (`RLM_ERR_BAD_SERVER_PATH`); it
+  was `BadSyncPartitionValue`.
+* `SyncUser::CompletionHandler` takes a `Status`. `AuthError` means that the user
+  cannot be authenticated any more. Every other error is temporary.
+  `request_refresh_location()`, `track_realm()` and `legacy_identities()` are gone
+  from `SyncUser`. `TokenUser` is used as before.
+* Gone: `app::AppError`, `app::GenericNetworkTransport` and its request and response
+  types, `RealmJWT`, `SyncFileManager`, the `tessera/util/bson/` headers, and the
+  error codes that only App Services could cause. `RLM_ERR_AUTH_ERROR` and
+  `RLM_ERR_MALFORMED_JSON` have new values.
+* `sync::Session::Config::realm_identifier` is `server_path`, and `server_verified`
+  is gone. `get_appservices_connection_id()` is `get_connection_id()`, and
+  `WebSocketInterface::get_appservices_request_id()` is gone.
+* `authorization_header_name`, which did nothing, is gone from `SyncConfig`,
+  `sync::Session::Config` and `sync::Server::Config`.
+* Gone from `sync::Server`: `Config::id`, `start(address, port)`,
+  `stop_sync_and_wait_for_backup_completion()` and `get_workunit_timers()`. Set
+  `Config::listen_address` and `listen_port`, and call `start()`. The server program
+  no longer has `--id`.
+
+### Enhancements
+
+* The TLS, proxy and custom header options of `SyncConfig` are not deprecated any
+  more. A self-hosted server can need them.
+
+### Fixed
+
+* A client whose server answers with 301 or 308 (moved permanently) stops with a
+  fatal `SyncConnectFailed` that says so. It tried again without telling anyone.
+* Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
+
 ## 0.12.0 (2026-12-30)
 
 ### What 0.12.0 changes for you

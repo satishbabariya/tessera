@@ -1,11 +1,8 @@
 #include <tessera/object-store/sync/token_user.hpp>
 
 #include <tessera/db.hpp>
-#include <tessera/object-store/sync/generic_network_transport.hpp>
 #include <tessera/object-store/sync/impl/sync_file.hpp>
-#include <tessera/object-store/sync/jwt.hpp>
 #include <tessera/object-store/sync/sync_manager.hpp>
-#include <tessera/sync/network/http.hpp>
 #include <tessera/util/base64.hpp>
 #include <tessera/util/file.hpp>
 
@@ -24,10 +21,15 @@ int64_t read_token_expiry(std::string_view token) noexcept
     if (token.empty())
         return 0;
     try {
-        if (token.find(':') == std::string_view::npos && RealmJWT::validate(token))
-            return RealmJWT(token).expires_at;
-
         std::string_view payload = token.substr(0, token.find(':'));
+        if (payload.size() == token.size()) {
+            // A JWT is `header.payload.signature`. Its payload is base64url without padding, which base64_decode()
+            // accepts.
+            size_t first = token.find('.');
+            size_t last = token.rfind('.');
+            if (first != last)
+                payload = token.substr(first + 1, last - first - 1);
+        }
         std::vector<char> buffer(util::base64_decoded_size(payload.size()));
         auto size = util::base64_decode(payload, buffer);
         if (!size)
@@ -183,55 +185,27 @@ void TokenUser::request_log_out()
     log_out();
 }
 
-void TokenUser::request_refresh_location(CompletionHandler&& completion)
-{
-    // There is no location service to ask: the route is what the application
-    // gave SyncManager::set_sync_route. Completing without an error restarts
-    // the session against it.
-    completion(std::nullopt);
-}
-
 void TokenUser::request_access_token(CompletionHandler&& completion)
 {
-    // SyncSession speaks upstream's App Services errors. An HTTPError carrying
-    // 401 is what it treats as "this user cannot be authenticated": it logs the
-    // user out and reports an AuthError to each session's error handler. A
-    // CustomError, which is neither a client error nor a 401, is what it
-    // treats as transient.
-    auto unauthorized = [](std::string message) {
-        return app::AppError(ErrorCodes::HTTPError, std::move(message), "",
-                             static_cast<int>(sync::HTTPStatus::Unauthorized));
-    };
     if (!m_refresher) {
-        completion(unauthorized("The server refused the access token, and this user has no way to refresh it"));
+        completion(
+            {ErrorCodes::AuthError, "The server refused the access token, and this user has no way to refresh it"});
         return;
     }
-    m_refresher([self = shared_from_this(), completion = std::move(completion),
-                 unauthorized](StatusWith<std::string> result) mutable {
-        if (!result.is_ok()) {
-            if (result.get_status() == ErrorCodes::AuthError) {
-                completion(unauthorized(result.get_status().reason()));
+    m_refresher(
+        [self = shared_from_this(), completion = std::move(completion)](StatusWith<std::string> result) mutable {
+            if (!result.is_ok()) {
+                completion(result.get_status());
+                return;
             }
-            else {
-                completion(app::AppError(ErrorCodes::CustomError, result.get_status().reason()));
+            // The session pulls the token from the user when the completion runs,
+            // so store it without pushing it to the sessions a second time.
+            {
+                util::CheckedLockGuard lock(self->m_mutex);
+                self->m_access_token = std::move(result.get_value());
             }
-            return;
-        }
-        // The session pulls the token from the user when the completion runs,
-        // so store it without pushing it to the sessions a second time.
-        {
-            util::CheckedLockGuard lock(self->m_mutex);
-            self->m_access_token = std::move(result.get_value());
-        }
-        completion(std::nullopt);
-    });
-}
-
-void TokenUser::track_realm(std::string_view)
-{
-    // Upstream's app::User recorded these so that removing a user could delete
-    // its files. A TokenUser is not removed, and the application chose the
-    // paths itself, so there is nothing to record.
+            completion(Status::OK());
+        });
 }
 
 std::string TokenUser::create_file_action(SyncFileAction action, std::string_view original_path,

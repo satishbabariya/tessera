@@ -129,16 +129,16 @@ static const std::string fake_refresh_token = ENCODE_FAKE_JWT("not_a_real_token"
 static const std::string fake_access_token = ENCODE_FAKE_JWT("also_not_real");
 static const std::string fake_device_id = "123400000000000000000000";
 
-SyncTestFile::SyncTestFile(TestSyncManager& tsm, std::string name, std::string user_name)
-    : SyncTestFile(tsm.fake_user(user_name), bson::Bson(name))
+SyncTestFile::SyncTestFile(TestSyncManager& tsm, std::string server_path, std::string user_name)
+    : SyncTestFile(tsm.fake_user(user_name), std::move(server_path))
 {
 }
 
 
-SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, bson::Bson partition, util::Optional<Schema> schema)
+SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, std::string server_path, util::Optional<Schema> schema)
 {
     TESSERA_ASSERT(user);
-    sync_config = std::make_shared<tessera::SyncConfig>(user, partition);
+    sync_config = std::make_shared<tessera::SyncConfig>(user, std::move(server_path));
     sync_config->stop_policy = SyncSessionStopPolicy::Immediately;
     sync_config->error_handler = [](std::shared_ptr<SyncSession>, SyncError error) {
         util::format(std::cerr, "An unexpected sync error was caught by the default SyncTestFile handler: '%1'\n",
@@ -150,12 +150,12 @@ SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, bson::Bson partition,
     schema_mode = SchemaMode::AdditiveExplicit;
 }
 
-SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, bson::Bson partition,
+SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, std::string server_path,
                            tessera::util::Optional<tessera::Schema> schema,
                            std::function<SyncSessionErrorHandler>&& error_handler)
 {
     TESSERA_ASSERT(user);
-    sync_config = std::make_shared<tessera::SyncConfig>(user, partition);
+    sync_config = std::make_shared<tessera::SyncConfig>(user, std::move(server_path));
     sync_config->stop_policy = SyncSessionStopPolicy::Immediately;
     sync_config->error_handler = std::move(error_handler);
     schema_version = 1;
@@ -163,8 +163,8 @@ SyncTestFile::SyncTestFile(std::shared_ptr<SyncUser> user, bson::Bson partition,
     schema_mode = SchemaMode::AdditiveExplicit;
 }
 
-SyncTestFile::SyncTestFile(TestSyncManager& tsm, bson::Bson partition, Schema schema)
-    : SyncTestFile(tsm.fake_user("test"), std::move(partition), std::move(schema))
+SyncTestFile::SyncTestFile(TestSyncManager& tsm, std::string server_path, Schema schema)
+    : SyncTestFile(tsm.fake_user("test"), std::move(server_path), std::move(schema))
 {
 }
 
@@ -298,7 +298,7 @@ TestSyncManager::TestSyncManager(const Config& config, const SyncServer::Config&
 {
     util::try_make_dir(m_base_file_path);
 
-    m_sync_manager->set_sync_route(m_sync_server.base_url() + "/tessera-sync", true);
+    m_sync_manager->set_server_url(m_sync_server.base_url() + "/tessera-sync");
     if (config.start_sync_client) {
         m_sync_manager->get_sync_client();
     }

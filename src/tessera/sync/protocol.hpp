@@ -259,10 +259,9 @@ struct ProtocolErrorInfo {
         DeleteRealm,
         ClientReset,
         ClientResetNoRecovery,
-        // The RefreshUser/RefreshLocation/LogOutUser actions are currently generated internally when the
+        // The RefreshUser/LogOutUser actions are currently generated internally when the
         // sync websocket is closed with specific error codes.
         RefreshUser,
-        RefreshLocation,
         LogOutUser,
     };
 
@@ -421,8 +420,6 @@ inline std::ostream& operator<<(std::ostream& o, ProtocolErrorInfo::Action actio
             return o << "ClientResetNoRecovery";
         case ProtocolErrorInfo::Action::RefreshUser:
             return o << "RefreshUser";
-        case ProtocolErrorInfo::Action::RefreshLocation:
-            return o << "RefreshLocation";
         case ProtocolErrorInfo::Action::LogOutUser:
             return o << "LogOutUser";
     }

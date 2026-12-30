@@ -96,7 +96,7 @@ public:
     void handle_pending_client_reset_acknowledgement();
 
     // Can be called from any thread.
-    std::string get_appservices_connection_id();
+    std::string get_connection_id();
 
     // Can be called from any thread, but inherently cannot be called
     // concurrently with calls to any of the other non-confined functions.
@@ -110,9 +110,7 @@ private:
     const ProtocolEnvelope m_protocol_envelope;
     const std::string m_server_address;
     const port_type m_server_port;
-    const bool m_server_verified;
     const std::string m_user_id;
-    const std::string m_authorization_header_name;
     const std::map<std::string, std::string> m_custom_http_headers;
     const bool m_verify_servers_ssl_certificate;
     const bool m_simulate_integration_error;
@@ -546,7 +544,6 @@ void ClientImpl::actualize_and_finalize_session_wrappers()
 
 
 ClientImpl::Connection& ClientImpl::get_connection(ServerEndpoint endpoint,
-                                                   const std::string& authorization_header_name,
                                                    const std::map<std::string, std::string>& custom_http_headers,
                                                    bool verify_servers_ssl_certificate,
                                                    Optional<std::string> ssl_trust_certificate_path,
@@ -568,9 +565,9 @@ ClientImpl::Connection& ClientImpl::get_connection(ServerEndpoint endpoint,
     TESSERA_ASSERT(!server_slot.connection);
     connection_ident_type ident = m_prev_connection_ident + 1;
     std::unique_ptr<ClientImpl::Connection> conn_2 = std::make_unique<ClientImpl::Connection>(
-        *this, ident, std::move(endpoint), authorization_header_name, custom_http_headers,
-        verify_servers_ssl_certificate, std::move(ssl_trust_certificate_path), std::move(ssl_verify_callback),
-        std::move(proxy_config), server_slot.reconnect_info); // Throws
+        *this, ident, std::move(endpoint), custom_http_headers, verify_servers_ssl_certificate,
+        std::move(ssl_trust_certificate_path), std::move(ssl_verify_callback), std::move(proxy_config),
+        server_slot.reconnect_info); // Throws
     ClientImpl::Connection& conn = *conn_2;
     if (!m_one_connection_per_session) {
         server_slot.connection = std::move(conn_2);
@@ -852,16 +849,14 @@ SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, Session::Config&& c
     , m_protocol_envelope{config.protocol_envelope}
     , m_server_address{std::move(config.server_address)}
     , m_server_port{config.server_port}
-    , m_server_verified{config.server_verified}
     , m_user_id(std::move(config.user_id))
-    , m_authorization_header_name{config.authorization_header_name}
     , m_custom_http_headers{std::move(config.custom_http_headers)}
     , m_verify_servers_ssl_certificate{config.verify_servers_ssl_certificate}
     , m_simulate_integration_error{config.simulate_integration_error}
     , m_ssl_trust_certificate_path{std::move(config.ssl_trust_certificate_path)}
     , m_ssl_verify_callback{std::move(config.ssl_verify_callback)}
     , m_http_request_path_prefix{std::move(config.service_identifier)}
-    , m_virt_path{std::move(config.realm_identifier)}
+    , m_virt_path{std::move(config.server_path)}
     , m_proxy_config{std::move(config.proxy_config)}
     , m_signed_access_token{std::move(config.signed_user_token)}
     , m_client_reset_config{std::move(config.client_reset_config)}
@@ -1066,12 +1061,12 @@ void SessionWrapper::actualize()
         m_db->remove_commit_listener(this);
     });
 
-    ServerEndpoint endpoint{m_protocol_envelope, m_server_address, m_server_port, m_user_id, m_server_verified};
+    ServerEndpoint endpoint{m_protocol_envelope, m_server_address, m_server_port, m_user_id};
     bool was_created = false;
-    ClientImpl::Connection& conn = m_client.get_connection(
-        std::move(endpoint), m_authorization_header_name, m_custom_http_headers, m_verify_servers_ssl_certificate,
-        m_ssl_trust_certificate_path, m_ssl_verify_callback, m_proxy_config,
-        was_created); // Throws
+    ClientImpl::Connection& conn =
+        m_client.get_connection(std::move(endpoint), m_custom_http_headers, m_verify_servers_ssl_certificate,
+                                m_ssl_trust_certificate_path, m_ssl_verify_callback, m_proxy_config,
+                                was_created); // Throws
     ScopeExitFail remove_connection([&]() noexcept {
         if (was_created)
             m_client.remove_connection(conn);
@@ -1392,7 +1387,7 @@ void SessionWrapper::handle_pending_client_reset_acknowledgement()
         });
 }
 
-std::string SessionWrapper::get_appservices_connection_id()
+std::string SessionWrapper::get_connection_id()
 {
     auto pf = util::make_promise_future<std::string>();
 
@@ -1407,7 +1402,7 @@ std::string SessionWrapper::get_appservices_connection_id()
             return;
         }
 
-        promise.emplace_value(self->m_sess->get_connection().get_active_appservices_connection_id());
+        promise.emplace_value(self->m_sess->get_connection().get_server_connection_id());
     });
 
     return pf.future.get();
@@ -1416,7 +1411,6 @@ std::string SessionWrapper::get_appservices_connection_id()
 // ################ ClientImpl::Connection ################
 
 ClientImpl::Connection::Connection(ClientImpl& client, connection_ident_type ident, ServerEndpoint endpoint,
-                                   const std::string& authorization_header_name,
                                    const std::map<std::string, std::string>& custom_http_headers,
                                    bool verify_servers_ssl_certificate,
                                    Optional<std::string> ssl_trust_certificate_path,
@@ -1424,15 +1418,14 @@ ClientImpl::Connection::Connection(ClientImpl& client, connection_ident_type ide
                                    Optional<ProxyConfig> proxy_config, ReconnectInfo reconnect_info)
     : logger{make_logger(ident, std::nullopt, client.logger.base_logger)} // Throws
     , m_client{client}
-    , m_verify_servers_ssl_certificate{verify_servers_ssl_certificate}    // DEPRECATED
-    , m_ssl_trust_certificate_path{std::move(ssl_trust_certificate_path)} // DEPRECATED
-    , m_ssl_verify_callback{std::move(ssl_verify_callback)}               // DEPRECATED
-    , m_proxy_config{std::move(proxy_config)}                             // DEPRECATED
+    , m_verify_servers_ssl_certificate{verify_servers_ssl_certificate}
+    , m_ssl_trust_certificate_path{std::move(ssl_trust_certificate_path)}
+    , m_ssl_verify_callback{std::move(ssl_verify_callback)}
+    , m_proxy_config{std::move(proxy_config)}
     , m_reconnect_info{reconnect_info}
     , m_ident{ident}
     , m_server_endpoint{std::move(endpoint)}
-    , m_authorization_header_name{authorization_header_name} // DEPRECATED
-    , m_custom_http_headers{custom_http_headers}             // DEPRECATED
+    , m_custom_http_headers{custom_http_headers}
 {
     m_on_idle = m_client.create_trigger([this](Status status) {
         if (status == ErrorCodes::OperationAborted)
@@ -1627,9 +1620,9 @@ void Session::abandon() noexcept
     SessionWrapper::abandon(std::move(wrapper));
 }
 
-std::string Session::get_appservices_connection_id()
+std::string Session::get_connection_id()
 {
-    return m_impl->get_appservices_connection_id();
+    return m_impl->get_connection_id();
 }
 
 std::ostream& operator<<(std::ostream& os, ProxyConfig::Type proxyType)

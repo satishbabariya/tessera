@@ -46,7 +46,7 @@ TEST(ServerDir_InvalidVirtualPath)
 TEST(ServerDir_CanonicalVirtualPath)
 {
     TEST_DIR(root_path);
-    for (const char* virt_path : {"/dir/db", "dir/db", "\"dir/db\"", "/\"dir\"/\"db\"", "/d\"ir/db"}) {
+    for (const char* virt_path : {"/dir/db", "dir/db"}) {
         CHECK_EQUAL(canonical_virtual_path(virt_path), "/dir/db");
         VirtualPathComponents components = parse_virtual_path(root_path, virt_path);
         CHECK(components.is_valid);
@@ -56,7 +56,7 @@ TEST(ServerDir_CanonicalVirtualPath)
     make_dirs(root_path, "/dir/db");
     CHECK(util::File::is_dir(util::File::resolve("dir", root_path)));
 
-    for (const char* virt_path : {"\"\"", "/\".\".", "\"../db\"", "/db.te\"ss"})
+    for (const char* virt_path : {"", "../db", "\"dir/db\"", "/d\"ir/db"})
         CHECK_NOT(parse_virtual_path(root_path, virt_path).is_valid);
 }
 

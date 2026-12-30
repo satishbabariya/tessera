@@ -54,7 +54,6 @@ void usage(const char* argv0)
                  "  --no-history-compaction\n"
                  "                         keep every change, also those that later ones have\n"
                  "                         replaced\n"
-                 "  --id ID                server id, reported in the backup protocol\n"
                  "  --log-level LEVEL      all, trace, debug, detail, info, warn, error,\n"
                  "                         fatal, off (default: info)\n"
                  "  --authenticate-nobody  run without a public key. The server will then\n"
@@ -102,7 +101,7 @@ void wait_for_signal_then_stop()
 
 int main(int argc, char** argv)
 {
-    std::string root, listen_address = "localhost", listen_port = "7800", id = "tessera";
+    std::string root, listen_address = "localhost", listen_port = "7800";
     std::string tls_cert_path, tls_key_path;
     std::vector<std::string> public_key_paths;
     util::Logger::Level level = util::Logger::Level::info;
@@ -123,7 +122,6 @@ int main(int argc, char** argv)
         else if (arg == "--public-key")          public_key_paths.push_back(value("--public-key"));
         else if (arg == "--listen")              listen_address = value("--listen");
         else if (arg == "--port")                listen_port = value("--port");
-        else if (arg == "--id")                  id = value("--id");
         else if (arg == "--tls-cert")            tls_cert_path = value("--tls-cert");
         else if (arg == "--tls-key")             tls_key_path = value("--tls-key");
         else if (arg == "--log-level") {
@@ -235,7 +233,6 @@ int main(int argc, char** argv)
         config.logger = logger;
         config.listen_address = listen_address;
         config.listen_port = listen_port;
-        config.id = id;
         config.history_compaction = history_compaction;
         config.history_retention = std::chrono::hours(24) * history_retention_days;
         config.ssl = tls;

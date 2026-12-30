@@ -38,17 +38,16 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case CallbackFailed:
         case MaximumFileSizeExceeded:
         case MultipleSyncAgents:
-        case NotCloneable:
         case ObjectAlreadyExists:
         case OutOfDiskSpace:
         case OutOfMemory:
         case RangeError:
         case RuntimeError:
-        case SchemaVersionMismatch:
         case UnsupportedFileFormatVersion:
         case OperationAborted:
             return ErrorCategory().set(ErrorCategory::runtime_error);
 
+        case AuthError:
         case AutoClientResetFailed:
         case BadChangeset:
         case ConnectionClosed:
@@ -123,6 +122,7 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case InvalidSortDescriptor:
         case KeyNotFound:
         case LimitExceeded:
+        case MalformedJson:
         case MissingPrimaryKey:
         case MissingPropertyValue:
         case ModifyPrimaryKey:
@@ -138,109 +138,11 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case UnexpectedPrimaryKey:
             return ErrorCategory().set(ErrorCategory::invalid_argument).set(ErrorCategory::logic_error);
 
-        case BadSyncPartitionValue:
-        case SyncInvalidSchemaChange:
-        case WrongSyncType:
+        case BadServerPath:
             return ErrorCategory()
                 .set(ErrorCategory::invalid_argument)
                 .set(ErrorCategory::logic_error)
                 .set(ErrorCategory::sync_error);
-
-        case CustomError:
-            return ErrorCategory()
-                .set(ErrorCategory::runtime_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::custom_error);
-
-        case HTTPError:
-            return ErrorCategory()
-                .set(ErrorCategory::runtime_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::http_error);
-
-        case ClientRedirectError:
-        case ClientTooManyRedirects:
-            return ErrorCategory()
-                .set(ErrorCategory::runtime_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::client_error);
-
-        case ClientUserNotFound:
-        case ClientUserNotLoggedIn:
-        case ClientUserAlreadyNamed:
-            return ErrorCategory()
-                .set(ErrorCategory::logic_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::client_error);
-
-        case BadBsonParse:
-        case BadToken:
-        case MalformedJson:
-        case MissingJsonKey:
-            return ErrorCategory()
-                .set(ErrorCategory::logic_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::json_error);
-
-        case APIKeyAlreadyExists:
-        case APIKeyNotFound:
-        case AWSError:
-        case AccountNameInUse:
-        case AppServerError:
-        case AppUnknownError:
-        case ArgumentsNotAllowed:
-        case AuthError:
-        case AuthProviderAlreadyExists:
-        case AuthProviderDuplicateName:
-        case AuthProviderNotFound:
-        case BadRequest:
-        case DomainNotAllowed:
-        case ExecutionTimeLimitExceeded:
-        case FunctionAlreadyExists:
-        case FunctionDuplicateName:
-        case FunctionExecutionError:
-        case FunctionInvalid:
-        case FunctionNotFound:
-        case FunctionSyntaxError:
-        case GCMError:
-        case IncomingWebhookAlreadyExists:
-        case IncomingWebhookAuthFailed:
-        case IncomingWebhookDuplicateName:
-        case IncomingWebhookNotFound:
-        case InternalServerError:
-        case InvalidParameter:
-        case InvalidPassword:
-        case InvalidSession:
-        case MaintenanceInProgress:
-        case MissingAuthReq:
-        case MissingParameter:
-        case MongoDBError:
-        case NoMatchingRuleFound:
-        case NotCallable:
-        case ReadSizeLimitExceeded:
-        case RestrictedHost:
-        case RuleAlreadyExists:
-        case RuleDuplicateName:
-        case RuleNotFound:
-        case SchemaValidationFailedWrite:
-        case ServiceAlreadyExists:
-        case ServiceCommandNotFound:
-        case ServiceNotFound:
-        case ServiceTypeNotFound:
-        case TwilioError:
-        case UserAlreadyConfirmed:
-        case UserAppDomainMismatch:
-        case UserDisabled:
-        case UserNotFound:
-        case UserpassTokenInvalid:
-        case InvalidServerResponse:
-        case ValueAlreadyExists:
-        case ValueDuplicateName:
-        case ValueNotFound:
-            return ErrorCategory()
-                .set(ErrorCategory::runtime_error)
-                .set(ErrorCategory::app_error)
-                .set(ErrorCategory::service_error);
 
         case UnknownError:
             break;
@@ -256,63 +158,29 @@ struct MapElem {
 
 // Note: this array must be kept in sorted order
 static const constexpr MapElem string_to_error_code[] = {
-    {"APIKeyAlreadyExists", ErrorCodes::APIKeyAlreadyExists},
-    {"APIKeyNotFound", ErrorCodes::APIKeyNotFound},
-    {"AWSError", ErrorCodes::AWSError},
-    {"AccountNameInUse", ErrorCodes::AccountNameInUse},
     {"AddressSpaceExhausted", ErrorCodes::AddressSpaceExhausted},
-    {"AppServerError", ErrorCodes::AppServerError},
-    {"AppUnknownError", ErrorCodes::AppUnknownError},
-    {"ArgumentsNotAllowed", ErrorCodes::ArgumentsNotAllowed},
     {"AuthError", ErrorCodes::AuthError},
-    {"AuthProviderAlreadyExists", ErrorCodes::AuthProviderAlreadyExists},
-    {"AuthProviderDuplicateName", ErrorCodes::AuthProviderDuplicateName},
-    {"AuthProviderNotFound", ErrorCodes::AuthProviderNotFound},
     {"AutoClientResetFailed", ErrorCodes::AutoClientResetFailed},
-    {"BadBsonParse", ErrorCodes::BadBsonParse},
     {"BadChangeset", ErrorCodes::BadChangeset},
-    {"BadRequest", ErrorCodes::BadRequest},
+    {"BadServerPath", ErrorCodes::BadServerPath},
     {"BadServerUrl", ErrorCodes::BadServerUrl},
-    {"BadSyncPartitionValue", ErrorCodes::BadSyncPartitionValue},
-    {"BadToken", ErrorCodes::BadToken},
     {"BadVersion", ErrorCodes::BadVersion},
     {"BrokenInvariant", ErrorCodes::BrokenInvariant},
     {"BrokenPromise", ErrorCodes::BrokenPromise},
     {"CallbackFailed", ErrorCodes::CallbackFailed},
-    {"ClientRedirectError", ErrorCodes::ClientRedirectError},
-    {"ClientTooManyRedirects", ErrorCodes::ClientTooManyRedirects},
-    {"ClientUserAlreadyNamed", ErrorCodes::ClientUserAlreadyNamed},
-    {"ClientUserNotFound", ErrorCodes::ClientUserNotFound},
-    {"ClientUserNotLoggedIn", ErrorCodes::ClientUserNotLoggedIn},
     {"ClosedRealm", ErrorCodes::ClosedRealm},
     {"ConnectionClosed", ErrorCodes::ConnectionClosed},
     {"CrossTableLinkTarget", ErrorCodes::CrossTableLinkTarget},
-    {"CustomError", ErrorCodes::CustomError},
     {"DecryptionFailed", ErrorCodes::DecryptionFailed},
     {"DeleteOnOpenRealm", ErrorCodes::DeleteOnOpenRealm},
-    {"DomainNotAllowed", ErrorCodes::DomainNotAllowed},
-    {"ExecutionTimeLimitExceeded", ErrorCodes::ExecutionTimeLimitExceeded},
     {"FileAlreadyExists", ErrorCodes::FileAlreadyExists},
     {"FileFormatUpgradeRequired", ErrorCodes::FileFormatUpgradeRequired},
     {"FileNotFound", ErrorCodes::FileNotFound},
     {"FileOperationFailed", ErrorCodes::FileOperationFailed},
-    {"FunctionAlreadyExists", ErrorCodes::FunctionAlreadyExists},
-    {"FunctionDuplicateName", ErrorCodes::FunctionDuplicateName},
-    {"FunctionExecutionError", ErrorCodes::FunctionExecutionError},
-    {"FunctionInvalid", ErrorCodes::FunctionInvalid},
-    {"FunctionNotFound", ErrorCodes::FunctionNotFound},
-    {"FunctionSyntaxError", ErrorCodes::FunctionSyntaxError},
-    {"GCMError", ErrorCodes::GCMError},
-    {"HTTPError", ErrorCodes::HTTPError},
     {"IllegalOperation", ErrorCodes::IllegalOperation},
-    {"IncomingWebhookAlreadyExists", ErrorCodes::IncomingWebhookAlreadyExists},
-    {"IncomingWebhookAuthFailed", ErrorCodes::IncomingWebhookAuthFailed},
-    {"IncomingWebhookDuplicateName", ErrorCodes::IncomingWebhookDuplicateName},
-    {"IncomingWebhookNotFound", ErrorCodes::IncomingWebhookNotFound},
     {"IncompatibleHistories", ErrorCodes::IncompatibleHistories},
     {"IncompatibleLockFile", ErrorCodes::IncompatibleLockFile},
     {"IncompatibleSession", ErrorCodes::IncompatibleSession},
-    {"InternalServerError", ErrorCodes::InternalServerError},
     {"InvalidArgument", ErrorCodes::InvalidArgument},
     {"InvalidCombination", ErrorCodes::IllegalCombination},
     {"InvalidDatabase", ErrorCodes::InvalidDatabase},
@@ -320,15 +188,11 @@ static const constexpr MapElem string_to_error_code[] = {
     {"InvalidDictionaryValue", ErrorCodes::InvalidDictionaryValue},
     {"InvalidEncryptionKey", ErrorCodes::InvalidEncryptionKey},
     {"InvalidName", ErrorCodes::InvalidName},
-    {"InvalidParameter", ErrorCodes::InvalidParameter},
-    {"InvalidPassword", ErrorCodes::InvalidPassword},
     {"InvalidProperty", ErrorCodes::InvalidProperty},
     {"InvalidQuery", ErrorCodes::InvalidQuery},
     {"InvalidQueryArg", ErrorCodes::InvalidQueryArg},
     {"InvalidSchemaChange", ErrorCodes::InvalidSchemaChange},
     {"InvalidSchemaVersion", ErrorCodes::InvalidSchemaVersion},
-    {"InvalidServerResponse", ErrorCodes::InvalidServerResponse},
-    {"InvalidSession", ErrorCodes::InvalidSession},
     {"InvalidSortDescriptor", ErrorCodes::InvalidSortDescriptor},
     {"InvalidTableRef", ErrorCodes::InvalidTableRef},
     {"InvalidatedObject", ErrorCodes::InvalidatedObject},
@@ -336,23 +200,15 @@ static const constexpr MapElem string_to_error_code[] = {
     {"KeyNotFound", ErrorCodes::KeyNotFound},
     {"LimitExceeded", ErrorCodes::LimitExceeded},
     {"LogicError", ErrorCodes::LogicError},
-    {"MaintenanceInProgress", ErrorCodes::MaintenanceInProgress},
     {"MalformedJson", ErrorCodes::MalformedJson},
     {"MaximumFileSizeExceeded", ErrorCodes::MaximumFileSizeExceeded},
     {"MigrationFailed", ErrorCodes::MigrationFailed},
     {"MismatchedConfig", ErrorCodes::MismatchedConfig},
-    {"MissingAuthReq", ErrorCodes::MissingAuthReq},
-    {"MissingJsonKey", ErrorCodes::MissingJsonKey},
-    {"MissingParameter", ErrorCodes::MissingParameter},
     {"MissingPrimaryKey", ErrorCodes::MissingPrimaryKey},
     {"MissingPropertyValue", ErrorCodes::MissingPropertyValue},
     {"ModifyPrimaryKey", ErrorCodes::ModifyPrimaryKey},
-    {"MongoDBError", ErrorCodes::MongoDBError},
     {"MultipleSyncAgents", ErrorCodes::MultipleSyncAgents},
-    {"NoMatchingRuleFound", ErrorCodes::NoMatchingRuleFound},
     {"NoSuchTable", ErrorCodes::NoSuchTable},
-    {"NotCallable", ErrorCodes::NotCallable},
-    {"NotCloneable", ErrorCodes::NotCloneable},
     {"NotSupported", ErrorCodes::NotSupported},
     {"OK", ErrorCodes::OK},
     {"ObjectAlreadyExists", ErrorCodes::ObjectAlreadyExists},
@@ -366,28 +222,16 @@ static const constexpr MapElem string_to_error_code[] = {
     {"RangeError", ErrorCodes::RangeError},
     {"ReadOnlyDB", ErrorCodes::ReadOnlyDB},
     {"ReadOnlyProperty", ErrorCodes::ReadOnlyProperty},
-    {"ReadSizeLimitExceeded", ErrorCodes::ReadSizeLimitExceeded},
-    {"RestrictedHost", ErrorCodes::RestrictedHost},
-    {"RuleAlreadyExists", ErrorCodes::RuleAlreadyExists},
-    {"RuleDuplicateName", ErrorCodes::RuleDuplicateName},
-    {"RuleNotFound", ErrorCodes::RuleNotFound},
     {"RuntimeError", ErrorCodes::RuntimeError},
     {"SchemaMismatch", ErrorCodes::SchemaMismatch},
     {"SchemaValidationFailed", ErrorCodes::SchemaValidationFailed},
-    {"SchemaValidationFailedWrite", ErrorCodes::SchemaValidationFailedWrite},
-    {"SchemaVersionMismatch", ErrorCodes::SchemaVersionMismatch},
     {"SerializationError", ErrorCodes::SerializationError},
-    {"ServiceAlreadyExists", ErrorCodes::ServiceAlreadyExists},
-    {"ServiceCommandNotFound", ErrorCodes::ServiceCommandNotFound},
-    {"ServiceNotFound", ErrorCodes::ServiceNotFound},
-    {"ServiceTypeNotFound", ErrorCodes::ServiceTypeNotFound},
     {"StaleAccessor", ErrorCodes::StaleAccessor},
     {"SyncChangesNotRecovered", ErrorCodes::SyncChangesNotRecovered},
     {"SyncClientResetRequired", ErrorCodes::SyncClientResetRequired},
     {"SyncCompensatingWrite", ErrorCodes::SyncCompensatingWrite},
     {"SyncConnectFailed", ErrorCodes::SyncConnectFailed},
     {"SyncConnectTimeout", ErrorCodes::SyncConnectTimeout},
-    {"SyncInvalidSchemaChange", ErrorCodes::SyncInvalidSchemaChange},
     {"SyncPermissionDenied", ErrorCodes::SyncPermissionDenied},
     {"SyncProtocolInvariantFailed", ErrorCodes::SyncProtocolInvariantFailed},
     {"SyncProtocolNegotiationFailed", ErrorCodes::SyncProtocolNegotiationFailed},
@@ -399,19 +243,9 @@ static const constexpr MapElem string_to_error_code[] = {
     {"TableNameInUse", ErrorCodes::TableNameInUse},
     {"TlsHandshakeFailed", ErrorCodes::TlsHandshakeFailed},
     {"TopLevelObject", ErrorCodes::TopLevelObject},
-    {"TwilioError", ErrorCodes::TwilioError},
     {"TypeMismatch", ErrorCodes::TypeMismatch},
     {"UnexpectedPrimaryKey", ErrorCodes::UnexpectedPrimaryKey},
     {"UnsupportedFileFormatVersion", ErrorCodes::UnsupportedFileFormatVersion},
-    {"UserAlreadyConfirmed", ErrorCodes::UserAlreadyConfirmed},
-    {"UserAppDomainMismatch", ErrorCodes::UserAppDomainMismatch},
-    {"UserDisabled", ErrorCodes::UserDisabled},
-    {"UserNotFound", ErrorCodes::UserNotFound},
-    {"UserpassTokenInvalid", ErrorCodes::UserpassTokenInvalid},
-    {"ValueAlreadyExists", ErrorCodes::ValueAlreadyExists},
-    {"ValueDuplicateName", ErrorCodes::ValueDuplicateName},
-    {"ValueNotFound", ErrorCodes::ValueNotFound},
-    {"WrongSyncType", ErrorCodes::WrongSyncType},
     {"WrongThread", ErrorCodes::WrongThread},
     {"WrongTransactionState", ErrorCodes::WrongTransactionState},
 };

@@ -20,7 +20,6 @@
 #include <tessera/sync/client.hpp>
 #include <tessera/sync/protocol.hpp>
 #include <tessera/sync/network/network.hpp>
-#include <tessera/util/bson/bson.hpp>
 
 #include <ostream>
 
@@ -68,19 +67,9 @@ bool SyncError::is_client_reset_requested() const
     return false;
 }
 
-SyncConfig::SyncConfig(std::shared_ptr<SyncUser> user, bson::Bson partition)
+SyncConfig::SyncConfig(std::shared_ptr<SyncUser> user, std::string server_path)
     : user(std::move(user))
-    , partition_value(partition.to_string())
-{
-}
-SyncConfig::SyncConfig(std::shared_ptr<SyncUser> user, std::string partition)
-    : user(std::move(user))
-    , partition_value(std::move(partition))
-{
-}
-SyncConfig::SyncConfig(std::shared_ptr<SyncUser> user, const char* partition)
-    : user(std::move(user))
-    , partition_value(partition)
+    , server_path(std::move(server_path))
 {
 }
 

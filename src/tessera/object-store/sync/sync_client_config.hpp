@@ -16,15 +16,9 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
-// Tessera: extracted from the former app_config.hpp. That header was named and
-// build-guarded as App Services, but two of its three types -- SyncClientTimeouts
-// and SyncClientConfig -- are core sync configuration used by SyncManager and
-// SyncSession. Only AppConfig was genuinely App Services, and it was deleted with
-// the rest of that layer. See docs/findings/0a-app-services.md.
 #ifndef TESSERA_OS_SYNC_CLIENT_CONFIG_HPP
 #define TESSERA_OS_SYNC_CLIENT_CONFIG_HPP
 
-#include <tessera/object-store/sync/generic_network_transport.hpp>
 #include <tessera/sync/binding_callback_thread_observer.hpp>
 #include <tessera/sync/config.hpp>
 #include <tessera/sync/socket_provider.hpp>
@@ -39,7 +33,7 @@ struct SyncClientTimeouts {
     uint64_t ping_keepalive_period;
     uint64_t pong_keepalive_timeout;
     uint64_t fast_reconnect_limit;
-    // Used for requesting location metadata at startup and reconnecting sync connections.
+    // Used for reconnecting to the server.
     // NOTE: delay_jitter_divisor is not configurable
     sync::ResumptionDelayInfo reconnect_backoff_info;
 };

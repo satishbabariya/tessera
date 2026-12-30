@@ -90,8 +90,6 @@ set(HEADERS
 if(TESSERA_ENABLE_SYNC)
     list(APPEND HEADERS
         sync/async_open_task.hpp
-        sync/generic_network_transport.hpp
-        sync/jwt.hpp
         sync/sync_client_config.hpp
         sync/sync_manager.hpp
         sync/sync_session.hpp
@@ -104,9 +102,7 @@ if(TESSERA_ENABLE_SYNC)
 
     list(APPEND SOURCES
         sync/async_open_task.cpp
-        sync/generic_network_transport.cpp
         sync/impl/sync_file.cpp
-        sync/jwt.cpp
         sync/sync_manager.cpp
         sync/sync_session.cpp
         sync/token_user.cpp)
@@ -122,10 +118,8 @@ if(TESSERA_ENABLE_SYNC)
             sync/impl/apple/system_configuration.cpp)
     elseif(EMSCRIPTEN)
         list(APPEND HEADERS
-            sync/impl/emscripten/network_transport.hpp
             sync/impl/emscripten/socket_provider.hpp)
         list(APPEND SOURCES
-            sync/impl/emscripten/network_transport.cpp
             sync/impl/emscripten/socket_provider.cpp)
     endif()
 endif()
@@ -232,7 +226,6 @@ set(OBJECT_STORE_INTERNAL_HEADERS
     # unbuildable there for as long as it has existed.
     sync/impl/apple/network_reachability_observer.hpp
     sync/impl/apple/system_configuration.hpp
-    sync/impl/emscripten/network_transport.hpp
     sync/impl/emscripten/socket_provider.hpp
     sync/impl/network_reachability.hpp
     sync/impl/sync_client.hpp

@@ -46,7 +46,6 @@ if(TESSERA_ENABLE_SYNC)
         util/sync/sync_test_utils.hpp
     )
     list(APPEND SOURCES
-        bson.cpp
         sync/file.cpp
         sync/session/connection_change_notifications.cpp
         sync/session/progress_notifications.cpp

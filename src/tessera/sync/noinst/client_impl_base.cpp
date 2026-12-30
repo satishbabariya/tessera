@@ -473,10 +473,6 @@ void Connection::websocket_connected_handler(const std::string& protocol)
                     (value_2 >= get_oldest_supported_protocol_version() && value_2 <= get_current_protocol_version());
                 if (good_version) {
                     logger.detail("Negotiated protocol version: %1", value_2);
-                    // For now, grab the connection ID from the websocket if it supports it. In the future, the server
-                    // will provide the appservices connection ID via a log message.
-                    // TODO: Remove once the server starts sending the connection ID
-                    receive_appservices_request_id(m_websocket->get_appservices_request_id());
                     m_negotiated_protocol_version = value_2;
                     handle_connection_established(); // Throws
                     return;
@@ -536,11 +532,6 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
         case WebSocketError::websocket_connection_failed: {
             SessionErrorInfo error_info(
                 {ErrorCodes::SyncConnectFailed, util::format("Failed to connect to sync: %1", msg)}, IsFatal{false});
-            // If the connection fails/times out and the server has not been contacted yet, refresh the location
-            // to make sure the websocket URL is correct
-            if (!m_server_endpoint.is_verified) {
-                error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshLocation;
-            }
             involuntary_disconnect(std::move(error_info), ConnectionTerminationReason::connect_operation_failed);
             break;
         }
@@ -586,19 +577,10 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
             break;
         }
         case WebSocketError::websocket_fatal_error: {
-            // Error is fatal if the sync_route has already been verified - if the sync_route has not
-            // been verified, then use a non-fatal error and try to perform a location update.
             SessionErrorInfo error_info(
-                {ErrorCodes::SyncConnectFailed, util::format("Failed to connect to sync: %1", msg)},
-                IsFatal{m_server_endpoint.is_verified});
-            ConnectionTerminationReason reason = ConnectionTerminationReason::http_response_says_fatal_error;
-            // If the connection fails/times out and the server has not been contacted yet, refresh the location
-            // to make sure the websocket URL is correct
-            if (!m_server_endpoint.is_verified) {
-                error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshLocation;
-                reason = ConnectionTerminationReason::connect_operation_failed;
-            }
-            involuntary_disconnect(std::move(error_info), reason);
+                {ErrorCodes::SyncConnectFailed, util::format("Failed to connect to sync: %1", msg)}, IsFatal{true});
+            involuntary_disconnect(std::move(error_info),
+                                   ConnectionTerminationReason::http_response_says_fatal_error);
             break;
         }
         case WebSocketError::websocket_forbidden: {
@@ -619,10 +601,13 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
             break;
         }
         case WebSocketError::websocket_moved_permanently: {
-            SessionErrorInfo error_info({ErrorCodes::ConnectionClosed, msg}, IsFatal{false});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshLocation;
+            // Redirects are not followed, because the new address has not been given to the application to agree to.
+            SessionErrorInfo error_info(
+                {ErrorCodes::SyncConnectFailed,
+                 util::format("The server has moved permanently. Use its new URL. (%1)", msg)},
+                IsFatal{true});
             involuntary_disconnect(std::move(error_info),
-                                   ConnectionTerminationReason::http_response_says_nonfatal_error);
+                                   ConnectionTerminationReason::http_response_says_fatal_error);
             break;
         }
         case WebSocketError::websocket_abnormal_closure: {
@@ -825,11 +810,6 @@ void Connection::handle_connect_wait(Status status)
     logger.info("Connect timeout"); // Throws
     SessionErrorInfo error_info({ErrorCodes::SyncConnectTimeout, "Sync connection was not fully established in time"},
                                 IsFatal{false});
-    // If the connection fails/times out and the server has not been contacted yet, refresh the location
-    // to make sure the websocket URL is correct
-    if (!m_server_endpoint.is_verified) {
-        error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshLocation;
-    }
     involuntary_disconnect(std::move(error_info), ConnectionTerminationReason::sync_connect_timeout); // Throws
 }
 
@@ -840,7 +820,6 @@ void Connection::handle_connection_established()
     m_connect_timer.reset();
 
     m_state = ConnectionState::connected;
-    m_server_endpoint.is_verified = true; // sync route is valid since connection is successful
 
     milliseconds_type now = monotonic_clock_now();
     m_pong_wait_started_at = now; // Initially, no time was spent waiting for a PONG message
@@ -1219,8 +1198,8 @@ void Connection::disconnect(const SessionErrorInfo& info)
     m_sessions_enlisted_to_send.clear();
     m_sending = false;
 
-    if (!m_appservices_coid.empty()) {
-        m_appservices_coid.clear();
+    if (!m_server_connection_id.empty()) {
+        m_server_connection_id.clear();
         logger.base_logger = make_logger(m_ident, std::nullopt, get_client().logger.base_logger);
         for (auto& [ident, sess] : m_sessions) {
             sess->logger.base_logger = Session::make_logger(ident, logger.base_logger);
@@ -1432,17 +1411,17 @@ void Connection::receive_server_log_message(session_ident_type session_ident, ut
 }
 
 
-void Connection::receive_appservices_request_id(std::string_view coid)
+void Connection::receive_connection_id(std::string_view id)
 {
-    if (coid.empty() || !m_appservices_coid.empty()) {
+    if (id.empty() || !m_server_connection_id.empty()) {
         return;
     }
-    m_appservices_coid = coid;
+    m_server_connection_id = id;
     logger.log(util::LogCategory::session, util::LogCategory::Level::info,
-               "Connected to app services with request id: \"%1\". Further log entries for this connection will be "
+               "The server calls this connection \"%1\". Further log entries for this connection will be "
                "prefixed with \"Connection[%2:%1]\" instead of \"Connection[%2]\"",
-               m_appservices_coid, m_ident);
-    logger.base_logger = make_logger(m_ident, m_appservices_coid, get_client().logger.base_logger);
+               m_server_connection_id, m_ident);
+    logger.base_logger = make_logger(m_ident, m_server_connection_id, get_client().logger.base_logger);
 
     for (auto& [ident, sess] : m_sessions) {
         sess->logger.base_logger = Session::make_logger(ident, logger.base_logger);
@@ -1473,9 +1452,9 @@ void Connection::enlist_to_send(Session* sess)
 }
 
 
-std::string Connection::get_active_appservices_connection_id()
+std::string Connection::get_server_connection_id()
 {
-    return m_appservices_coid;
+    return m_server_connection_id;
 }
 
 void Session::cancel_resumption_delay()

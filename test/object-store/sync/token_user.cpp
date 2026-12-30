@@ -217,6 +217,21 @@ TEST_CASE("TokenUser: reads the expiry the token claims", "[sync][token_user]") 
     CHECK_FALSE(garbage->access_token_expiry());
     CHECK_FALSE(garbage->access_token_refresh_required());
 
+    // A JWT is base64url without padding, so try each length the last group can have, and characters that differ
+    // from those of plain base64.
+    for (std::string filler : {"", "a", "ab", "abc", "???~~~>>>"}) {
+        std::string payload = util::format(R"({"exp":2000000000,"sub":"%1"})", filler);
+        std::string encoded(util::base64_encoded_size(payload.size()), '\0');
+        util::base64_encode(payload, encoded);
+        std::replace(encoded.begin(), encoded.end(), '+', '-');
+        std::replace(encoded.begin(), encoded.end(), '/', '_');
+        encoded.resize(encoded.find('=') == std::string::npos ? encoded.size() : encoded.find('='));
+        auto jwt = TokenUser::create(tsm.sync_manager(), "a", "eyJhbGciOiJSUzI1NiJ9." + encoded + ".c2ln", refresher);
+        CAPTURE(encoded);
+        REQUIRE(jwt->access_token_expiry());
+        CHECK(std::chrono::system_clock::to_time_t(*jwt->access_token_expiry()) == 2000000000);
+    }
+
     // Without a refresher there is nothing to ask, so an expired token is left
     // for the server to refuse.
     auto no_refresher = TokenUser::create(tsm.sync_manager(), "a", mint_token("a", seconds_from_now(-10)));

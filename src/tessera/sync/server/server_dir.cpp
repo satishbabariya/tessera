@@ -38,7 +38,6 @@ bool valid_virt_path_segment(const std::string& seg)
 std::string _impl::canonical_virtual_path(const std::string& virt_path)
 {
     std::string canonical = virt_path;
-    canonical.erase(std::remove(canonical.begin(), canonical.end(), '"'), canonical.end());
     if (canonical.empty() || canonical.front() != '/')
         canonical.insert(canonical.begin(), '/');
     return canonical;

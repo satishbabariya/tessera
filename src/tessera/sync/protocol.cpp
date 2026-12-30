@@ -158,7 +158,7 @@ Status protocol_error_to_status(ProtocolError error_code, std::string_view msg)
             case ProtocolError::other_session_error:
                 return ErrorCodes::RuntimeError;
             case ProtocolError::illegal_realm_path:
-                return ErrorCodes::BadSyncPartitionValue;
+                return ErrorCodes::BadServerPath;
             case ProtocolError::permission_denied:
                 return ErrorCodes::SyncPermissionDenied;
             case ProtocolError::bad_client_file_ident:

@@ -11,9 +11,7 @@ A segment:
 - does not start with `.`;
 - does not end with `.tess`, `.tess.lock` or `.tess.management`.
 
-The first `/` can be left out, and quotation marks are ignored, because a client
-that syncs by partition value sends a string as JSON. So `/users`, `users` and
-`"users"` are one database.
+The first `/` can be left out, so `/users` and `users` are one database.
 
 These rules exist because the path is also where the database is stored:
 `/app/users/alice` is the file `app/users/alice.tess` under the server's root

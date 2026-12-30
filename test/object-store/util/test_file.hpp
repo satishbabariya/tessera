@@ -203,10 +203,8 @@ struct TestUser : tessera::SyncUser {
     }
 
     void request_log_out() override {}
-    void request_refresh_location(CompletionHandler&&) override {}
     void request_access_token(CompletionHandler&&) override {}
 
-    void track_realm(std::string_view) override {}
     std::string create_file_action(tessera::SyncFileAction, std::string_view, std::optional<std::string>) override
     {
         return "";
@@ -224,13 +222,13 @@ struct SyncTestFile : TestFile {
         schema_mode = tessera::SchemaMode::AdditiveExplicit;
     }
 
-    SyncTestFile(TestSyncManager&, std::string name = "", std::string user_name = "test");
-    SyncTestFile(std::shared_ptr<tessera::SyncUser> user, tessera::bson::Bson partition,
+    SyncTestFile(TestSyncManager&, std::string server_path = "/default", std::string user_name = "test");
+    SyncTestFile(std::shared_ptr<tessera::SyncUser> user, std::string server_path,
                  tessera::util::Optional<tessera::Schema> schema = tessera::util::none);
-    SyncTestFile(std::shared_ptr<tessera::SyncUser> user, tessera::bson::Bson partition,
+    SyncTestFile(std::shared_ptr<tessera::SyncUser> user, std::string server_path,
                  tessera::util::Optional<tessera::Schema> schema,
                  std::function<tessera::SyncSessionErrorHandler>&& error_handler);
-    SyncTestFile(TestSyncManager&, tessera::bson::Bson partition, tessera::Schema schema);
+    SyncTestFile(TestSyncManager&, std::string server_path, tessera::Schema schema);
 };
 
 class TestSyncManager {

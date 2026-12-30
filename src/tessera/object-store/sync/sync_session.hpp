@@ -21,7 +21,6 @@
 
 #include <tessera/object-store/feature_checks.hpp>
 #include <tessera/object-store/shared_db.hpp>
-#include <tessera/object-store/sync/generic_network_transport.hpp>
 #include <tessera/sync/client_base.hpp>
 #include <tessera/sync/config.hpp>
 
@@ -260,33 +259,12 @@ public:
         return *m_config.sync_config;
     }
 
-    // When App is created, it will provide a generated websocket sync route when the SyncManager is
-    // created. When the next AppServices HTTP request is made via the App object, the location info
-    // will be requested and a verified websocket sync route will be provided to the SyncManager. If
-    // the SyncSession is started with a cached user, the websocket connection will be initially
-    // established using the generated sync route. If that connection is successful, then the sync
-    // route will be marked verified and used from that point on. If that connection fails, the
-    // SyncSession will update the location via an access token update to retrieve the verified
-    // sync route from the server's location info. The SyncSessio will then be restarted so it
-    // uses the updated sync route value.
-
-    // If the SyncSession is active, this function returns the sync route that is being used
-    // by the current underlying session to connect to the server.
-    std::string full_realm_url() const REQUIRES(!m_config_mutex)
+    // If the SyncSession is active, this function returns the URL that the current underlying
+    // session uses to connect to the server.
+    std::string server_url() const REQUIRES(!m_config_mutex)
     {
         util::CheckedLockGuard lock(m_config_mutex);
         return m_server_url;
-    }
-
-    // If the sync route value was returned by querying the location information, or the
-    // SyncSession has successfully connected to the server using the configured sync route,
-    // then the sync route will be marked "verified". Otherwise, the location information will
-    // be requested from the server if the connection fails when trying to open a websocket
-    // to the server.
-    bool realm_url_verified() const REQUIRES(!m_config_mutex)
-    {
-        util::CheckedLockGuard lock(m_config_mutex);
-        return m_server_url_verified;
     }
 
     // Create an external reference to this session. The sync session attempts to remain active
@@ -333,9 +311,9 @@ public:
             return sess->weak_from_this();
         }
 
-        static std::string get_appservices_connection_id(SyncSession& session)
+        static std::string get_connection_id(SyncSession& session)
         {
-            return session.get_appservices_connection_id();
+            return session.get_connection_id();
         }
 
         static util::Future<void> pause_async(SyncSession& session);
@@ -377,8 +355,7 @@ private:
 
     std::shared_ptr<SyncManager> sync_manager() const REQUIRES(!m_state_mutex);
 
-    static util::UniqueFunction<void(std::optional<app::AppError>)>
-    handle_refresh(const std::shared_ptr<SyncSession>&, bool);
+    static util::UniqueFunction<void(Status)> handle_refresh(const std::shared_ptr<SyncSession>&);
 
     void download_fresh_realm(const sync::SessionErrorInfo& error_info)
         REQUIRES(!m_config_mutex, !m_state_mutex, !m_connection_state_mutex);
@@ -387,8 +364,6 @@ private:
     void handle_error(sync::SessionErrorInfo) REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void handle_bad_auth(const std::shared_ptr<SyncUser>& user, Status status)
         REQUIRES(!m_state_mutex, !m_config_mutex);
-    void handle_location_update_failed(Status status)
-        REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void cancel_pending_waits(util::CheckedUniqueLock, Status) RELEASE(m_state_mutex);
     enum class ShouldBackup { yes, no };
     void update_error_and_mark_file_for_deletion(SyncError&, ShouldBackup) REQUIRES(m_state_mutex, !m_config_mutex);
@@ -424,7 +399,7 @@ private:
     void add_completion_callback(util::UniqueFunction<void(Status)> callback, ProgressDirection direction)
         REQUIRES(m_state_mutex);
 
-    std::string get_appservices_connection_id() const REQUIRES(!m_state_mutex);
+    std::string get_connection_id() const REQUIRES(!m_state_mutex);
 
 
     std::function<TransactionCallback> m_sync_transact_callback GUARDED_BY(m_state_mutex);
@@ -439,8 +414,7 @@ private:
     void assert_mutex_unlocked() ASSERT_CAPABILITY(!m_state_mutex) ASSERT_CAPABILITY(!m_config_mutex) {}
 
     // Updates the connection state for this SyncSession and notify any registered callbacks if changed.
-    // Also ensures server_url_verified is set if the connection state is updated to connected.
-    void update_connection_state(ConnectionState new_state) REQUIRES(!m_config_mutex, !m_connection_state_mutex);
+    void update_connection_state(ConnectionState new_state) REQUIRES(!m_connection_state_mutex);
 
     util::CheckedMutex m_state_mutex;
     util::CheckedMutex m_connection_state_mutex;
@@ -473,9 +447,8 @@ private:
     // logged-out user logs back in, the object store sync code will revive their sessions).
     std::unique_ptr<sync::Session> m_session GUARDED_BY(m_state_mutex);
 
-    // The fully-resolved URL of this Realm, including the server and the path.
+    // The server URL that m_session was created with.
     std::string m_server_url GUARDED_BY(m_config_mutex);
-    bool m_server_url_verified GUARDED_BY(m_config_mutex) = false;
 
     _impl::SyncProgressNotifier m_progress_notifier;
     ConnectionChangeNotifier m_connection_change_notifier;

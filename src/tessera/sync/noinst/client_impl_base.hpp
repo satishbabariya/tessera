@@ -38,12 +38,10 @@ struct ServerEndpoint {
     std::string address;
     network::Endpoint::port_type port;
     std::string user_id;
-    bool is_verified = false;
 
 private:
     auto to_tuple() const
     {
-        // is_verified is not part of an endpoint's identity.
         return std::make_tuple(envelope, std::ref(address), port, std::ref(user_id));
     }
 
@@ -332,13 +330,11 @@ private:
     // approach would be to allow for per-endpoint SSL parameters to be
     // specifiable through public member functions of ClientImpl from where they
     // could then be picked up as new connections are created on demand.
-    ClientImpl::Connection& get_connection(ServerEndpoint, const std::string& authorization_header_name,
-                                           const std::map<std::string, std::string>& custom_http_headers,
-                                           bool verify_servers_ssl_certificate,
-                                           util::Optional<std::string> ssl_trust_certificate_path,
-                                           std::function<SyncConfig::SSLVerifyCallback>,
-                                           util::Optional<SyncConfig::ProxyConfig>, bool& was_created)
-        REQUIRES(!m_drain_mutex);
+    ClientImpl::Connection&
+    get_connection(ServerEndpoint, const std::map<std::string, std::string>& custom_http_headers,
+                   bool verify_servers_ssl_certificate, util::Optional<std::string> ssl_trust_certificate_path,
+                   std::function<SyncConfig::SSLVerifyCallback>, util::Optional<SyncConfig::ProxyConfig>,
+                   bool& was_created) REQUIRES(!m_drain_mutex);
 
     // Destroys the specified connection.
     void remove_connection(ClientImpl::Connection&) noexcept REQUIRES(!m_drain_mutex);
@@ -485,9 +481,9 @@ public:
 
     void voluntary_disconnect();
 
-    std::string get_active_appservices_connection_id();
+    std::string get_server_connection_id();
 
-    Connection(ClientImpl&, connection_ident_type, ServerEndpoint, const std::string& authorization_header_name,
+    Connection(ClientImpl&, connection_ident_type, ServerEndpoint,
                const std::map<std::string, std::string>& custom_http_headers, bool verify_servers_ssl_certificate,
                util::Optional<std::string> ssl_trust_certificate_path, std::function<SSLVerifyCallback>,
                util::Optional<ProxyConfig>, ReconnectInfo);
@@ -564,7 +560,7 @@ private:
     void receive_mark_message(session_ident_type, request_ident_type);
     void receive_unbound_message(session_ident_type);
     void receive_server_log_message(session_ident_type, util::Logger::Level, std::string_view body);
-    void receive_appservices_request_id(std::string_view coid);
+    void receive_connection_id(std::string_view coid);
     void handle_protocol_error(Status status);
 
     // These are only called from Session class.
@@ -690,10 +686,9 @@ private:
 
     const connection_ident_type m_ident;
     ServerEndpoint m_server_endpoint;
-    std::string m_appservices_coid;
+    std::string m_server_connection_id;
 
     /// DEPRECATED - These will be removed in a future release
-    const std::string m_authorization_header_name;
     const std::map<std::string, std::string> m_custom_http_headers;
 
     std::string m_http_request_path_prefix;

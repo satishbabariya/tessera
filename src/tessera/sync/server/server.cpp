@@ -792,8 +792,6 @@ class ServerImpl : public ServerImplBase, public ServerHistory::Context {
 public:
     std::uint_fast64_t errors_seen = 0;
 
-    std::atomic<milliseconds_type> m_par_time;
-    std::atomic<milliseconds_type> m_seq_time;
 
     util::Mutex last_client_accesses_mutex;
 
@@ -875,26 +873,11 @@ public:
         return m_worker;
     }
 
-    void get_workunit_timers(milliseconds_type& parallel_section, milliseconds_type& sequential_section)
-    {
-        parallel_section = m_par_time;
-        sequential_section = m_seq_time;
-    }
-
     ServerImpl(const std::string& root_dir, util::Optional<sync::PKey>, Server::Config);
     ~ServerImpl() noexcept;
 
     void add_public_key(PKey);
     void start();
-
-    void start(std::string listen_address, std::string listen_port, bool reuse_address)
-    {
-        m_config.listen_address = listen_address;
-        m_config.listen_port = listen_port;
-        m_config.reuse_address = reuse_address;
-
-        start(); // Throws
-    }
 
     network::Endpoint listen_endpoint() const
     {
@@ -917,11 +900,6 @@ public:
     size_t get_number_of_sync_connections()
     {
         return m_sync_connections.size();
-    }
-
-    bool is_sync_stopped()
-    {
-        return m_sync_stopped;
     }
 
     const std::set<std::string>& get_realm_names() const noexcept
@@ -984,9 +962,6 @@ public:
     bool map_virtual_to_real_path(const std::string& virt_path, std::string& real_path);
 
     void recognize_external_change(const std::string& virt_path);
-
-    void stop_sync_and_wait_for_backup_completion(util::UniqueFunction<void(bool did_backup)> completion_handler,
-                                                  milliseconds_type timeout);
 
     // Server global outputbuffers that can be reused.
     // The server is single threaded, so there are no
@@ -1065,10 +1040,6 @@ private:
 
     bool m_stopped = false; // Protected by `m_mutex`
 
-    // m_sync_stopped is used by stop_sync_and_wait_for_backup_completion().
-    // When m_sync_stopped is true, the server does not perform any sync.
-    bool m_sync_stopped = false;
-
     std::atomic<bool> m_running{false}; // Debugging facility
     bool m_started = false;
 
@@ -1109,9 +1080,6 @@ private:
     }
 
     void do_recognize_external_change(const std::string& virt_path);
-
-    void do_stop_sync_and_wait_for_backup_completion(util::UniqueFunction<void(bool did_complete)> completion_handler,
-                                                     milliseconds_type timeout);
 };
 
 // ============================ SyncConnection ============================
@@ -1124,7 +1092,7 @@ public:
     SyncConnection(ServerImpl& serv, std::int_fast64_t id, std::unique_ptr<network::Socket>&& socket,
                    std::unique_ptr<network::ssl::Stream>&& ssl_stream,
                    std::unique_ptr<network::ReadAheadBuffer>&& read_ahead_buffer, int client_protocol_version,
-                   std::string client_user_agent, std::string remote_endpoint, std::string appservices_request_id,
+                   std::string client_user_agent, std::string remote_endpoint, std::string connection_id,
                    util::Optional<AccessToken> access_token)
         : logger_ptr{std::make_shared<util::PrefixLogger>(util::LogCategory::server, make_logger_prefix(id),
                                                           serv.logger_ptr)} // Throws
@@ -1139,7 +1107,7 @@ public:
         , m_client_protocol_version{client_protocol_version}
         , m_client_user_agent{std::move(client_user_agent)}
         , m_remote_endpoint{std::move(remote_endpoint)}
-        , m_appservices_request_id{std::move(appservices_request_id)}
+        , m_connection_id{std::move(connection_id)}
     {
         // Make the output buffer stream throw std::bad_alloc if it fails to
         // expand the buffer
@@ -1398,7 +1366,7 @@ private:
 
     const std::string m_remote_endpoint;
 
-    const std::string m_appservices_request_id;
+    const std::string m_connection_id;
 
     // A queue of sessions that have enlisted for an opportunity to send a
     // message. Sessions will be served in the order that they enlist. A session
@@ -1670,16 +1638,16 @@ public:
         }
     }
 
-    std::string get_appservices_request_id() const
+    std::string get_connection_id() const
     {
-        return m_appservices_request_id.to_string();
+        return m_connection_id.to_string();
     }
 
 private:
 util::Optional<AccessToken> m_access_token;
     ServerImpl& m_server;
     const int_fast64_t m_id;
-    const ObjectId m_appservices_request_id = ObjectId::gen();
+    const ObjectId m_connection_id = ObjectId::gen();
     std::unique_ptr<network::Socket> m_socket;
     std::unique_ptr<network::ssl::Stream> m_ssl_stream;
     std::unique_ptr<network::ReadAheadBuffer> m_read_ahead_buffer;
@@ -1783,14 +1751,6 @@ util::Optional<AccessToken> m_access_token;
 
     void handle_request_for_sync(const HTTPRequest& request)
     {
-        if (m_server.is_sync_stopped()) {
-            logger.debug("Attempt to create a sync connection to a server that has been "
-                         "stopped"); // Throws
-            handle_503_service_unavailable(request, "The server does not accept sync "
-                                                    "connections"); // Throws
-            return;
-        }
-
         // Authenticate the connection before upgrading it. This is where the
         // credential is: the client appends ?access_token=<token> to the handshake
         // URL. BIND carries no token -- upstream emptied that field in
@@ -2023,8 +1983,8 @@ util::Optional<AccessToken> m_access_token;
 
                 std::unique_ptr<SyncConnection> sync_conn = std::make_unique<SyncConnection>(
                     m_server, m_id, std::move(m_socket), std::move(m_ssl_stream), std::move(m_read_ahead_buffer),
-                    protocol_version, std::move(user_agent), std::move(m_remote_endpoint),
-                    get_appservices_request_id(), std::move(m_access_token)); // Throws
+                    protocol_version, std::move(user_agent), std::move(m_remote_endpoint), get_connection_id(),
+                    std::move(m_access_token)); // Throws
                 SyncConnection& sync_conn_ref = *sync_conn;
                 m_server.add_sync_connection(m_id, std::move(sync_conn));
                 m_server.remove_http_connection(m_id);
@@ -3613,9 +3573,6 @@ BootstrapError ServerFile::bootstrap_client_session(SaltedFileIdent client_file_
 // NOTE: This function is executed by the worker thread
 void ServerFile::worker_process_work_unit(WorkerState& state)
 {
-    SteadyTimePoint start_time = steady_clock_now();
-    milliseconds_type parallel_time = 0;
-
     Work& work = m_work;
     wlogger.debug("Work unit execution started"); // Throws
 
@@ -3635,11 +3592,6 @@ void ServerFile::worker_process_work_unit(WorkerState& state)
     }
 
     wlogger.debug("Work unit execution completed"); // Throws
-
-    milliseconds_type time = steady_duration(start_time);
-    milliseconds_type seq_time = time - parallel_time;
-    m_server.m_seq_time.fetch_add(seq_time, std::memory_order_relaxed);
-    m_server.m_par_time.fetch_add(parallel_time, std::memory_order_relaxed);
 
     // Pass control back to the network event loop thread
     network::Service& service = m_server.get_service();
@@ -3681,15 +3633,13 @@ void ServerFile::on_work_added()
 void ServerFile::group_unblock_work()
 {
     TESSERA_ASSERT(!m_has_work_in_progress);
-    if (TESSERA_LIKELY(!m_server.is_sync_stopped())) {
-        unblock_work(); // Throws
-        const Work& work = m_work;
-        if (TESSERA_LIKELY(work.has_primary_work)) {
-            logger.trace("Work unit unblocked"); // Throws
-            m_has_work_in_progress = true;
-            Worker& worker = m_server.get_worker();
-            worker.enqueue(this); // Throws
-        }
+    unblock_work(); // Throws
+    const Work& work = m_work;
+    if (TESSERA_LIKELY(work.has_primary_work)) {
+        logger.trace("Work unit unblocked"); // Throws
+        m_has_work_in_progress = true;
+        Worker& worker = m_server.get_worker();
+        worker.enqueue(this); // Throws
     }
 }
 
@@ -4223,7 +4173,6 @@ void ServerImpl::start()
     logger.info("Connection reaper timeout: %1 ms", m_config.connection_reaper_timeout);   // Throws
     logger.info("Connection reaper interval: %1 ms", m_config.connection_reaper_interval); // Throws
     logger.info("Connection soft close timeout: %1 ms", m_config.soft_close_timeout);      // Throws
-    logger.debug("Authorization header name: %1", m_config.authorization_header_name);     // Throws
 
     m_realm_names = _impl::find_realm_files(m_root_dir); // Throws
 
@@ -4452,20 +4401,6 @@ void ServerImpl::recognize_external_change(const std::string& virt_path)
 }
 
 
-void ServerImpl::stop_sync_and_wait_for_backup_completion(
-    util::UniqueFunction<void(bool did_backup)> completion_handler, milliseconds_type timeout)
-{
-    logger.info("stop_sync_and_wait_for_backup_completion() called with "
-                "timeout = %1",
-                timeout); // Throws
-
-    get_service().post([this, completion_handler = std::move(completion_handler), timeout](Status) mutable {
-        do_stop_sync_and_wait_for_backup_completion(std::move(completion_handler),
-                                                    timeout); // Throws
-    });
-}
-
-
 void ServerImpl::initiate_connection_reaper_timer(milliseconds_type timeout)
 {
     m_connection_reaper_timer.emplace(get_service());
@@ -4531,19 +4466,6 @@ void ServerImpl::do_recognize_external_change(const std::string& virt_path)
 }
 
 
-void ServerImpl::do_stop_sync_and_wait_for_backup_completion(
-    util::UniqueFunction<void(bool did_complete)> completion_handler, milliseconds_type timeout)
-{
-    static_cast<void>(timeout);
-    if (m_sync_stopped)
-        return;
-    do_close_connections(); // Throws
-    m_sync_stopped = true;
-    bool completion_reached = false;
-    completion_handler(completion_reached); // Throws
-}
-
-
 // ============================ SyncConnection implementation ============================
 
 SyncConnection::~SyncConnection() noexcept
@@ -4558,8 +4480,7 @@ void SyncConnection::initiate()
     m_last_activity_at = steady_clock_now();
     logger.debug("Sync Connection initiated");
     m_websocket.initiate_server_websocket_after_handshake();
-    send_log_message(util::Logger::Level::info, "Client connection established with server", 0,
-                     m_appservices_request_id);
+    send_log_message(util::Logger::Level::info, "Client connection established with server", 0, m_connection_id);
 }
 
 
@@ -5150,12 +5071,6 @@ void Server::start()
 }
 
 
-void Server::start(const std::string& listen_address, const std::string& listen_port, bool reuse_address)
-{
-    m_impl->start(listen_address, listen_port, reuse_address); // Throws
-}
-
-
 network::Endpoint Server::listen_endpoint() const
 {
     return m_impl->listen_endpoint(); // Throws
@@ -5180,13 +5095,6 @@ uint_fast64_t Server::errors_seen() const noexcept
 }
 
 
-void Server::stop_sync_and_wait_for_backup_completion(util::UniqueFunction<void(bool did_backup)> completion_handler,
-                                                      milliseconds_type timeout)
-{
-    m_impl->stop_sync_and_wait_for_backup_completion(std::move(completion_handler), timeout); // Throws
-}
-
-
 void Server::set_connection_reaper_timeout(milliseconds_type timeout)
 {
     m_impl->set_connection_reaper_timeout(timeout);
@@ -5208,10 +5116,4 @@ bool Server::map_virtual_to_real_path(const std::string& virt_path, std::string&
 void Server::recognize_external_change(const std::string& virt_path)
 {
     m_impl->recognize_external_change(virt_path); // Throws
-}
-
-
-void Server::get_workunit_timers(milliseconds_type& parallel_section, milliseconds_type& sequential_section)
-{
-    m_impl->get_workunit_timers(parallel_section, sequential_section);
 }

@@ -1142,7 +1142,7 @@ TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
         });
         REQUIRE(user->stored_completion);
         user->m_access_token = valid_token;
-        user->stored_completion({});
+        user->stored_completion(Status::OK());
         user->stored_completion = {};
 
         util::EventLoop::main().run_until([&] {
@@ -1157,7 +1157,7 @@ TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
             using TestUser::TestUser;
             void request_access_token(CompletionHandler&& completion) override
             {
-                completion(app::AppError(ErrorCodes::HTTPError, "403 error", "", 403));
+                completion({ErrorCodes::AuthError, "The user is disabled"});
             }
             bool access_token_refresh_required() const override
             {
@@ -1178,8 +1178,8 @@ TEST_CASE("Get database using Async Open", "[sync][pbs][async open]") {
         task->start([&](auto ref, auto error) {
             std::lock_guard<std::mutex> lock(mutex);
             REQUIRE(error);
-            REQUIRE_EXCEPTION(std::rethrow_exception(error), HTTPError,
-                              "Unable to refresh the user access token: 403 error. Client Error: 403");
+            REQUIRE_EXCEPTION(std::rethrow_exception(error), AuthError,
+                              "Unable to refresh the user access token: The user is disabled");
             REQUIRE(!ref);
             called = true;
         });

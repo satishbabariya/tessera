@@ -159,8 +159,8 @@ struct WebSocketEndpoint {
     std::vector<std::string> protocols; // Array of one or more websocket protocols
     bool is_ssl;                        // true if SSL should be used
 
-    /// DEPRECATED - These will be removed in a future release
-    /// These fields are deprecated and should not be used by custom socket provider implementations
+    /// The default implementation supports these. Others can ignore those that
+    /// their platform has no way to do.
     std::map<std::string, std::string> headers; // Only includes "custom" headers.
     bool verify_servers_ssl_certificate;
     util::Optional<std::string> ssl_trust_certificate_path;
@@ -179,17 +179,6 @@ struct WebSocketInterface {
     /// is destroyed
     virtual ~WebSocketInterface() = default;
 
-
-    /// For implementations that support it, return the app services request ID header
-    /// value, i.e. the "X-Appservices-Request-Id" header value.
-    ///
-    /// TODO: This will go away with RCORE-1380 since it's not strictly available in the
-    /// websocket spec. If HTTP headers aren't available, the default implementation of
-    /// returning an empty string is okay.
-    virtual std::string_view get_appservices_request_id() const noexcept
-    {
-        return {};
-    }
 
     /// Write data asynchronously to the WebSocket connection. The handler function
     /// will be called when the data has been sent successfully. The WebSocketOberver
