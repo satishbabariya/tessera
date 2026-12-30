@@ -1,6 +1,55 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-30)
+
+### What 0.12.0 changes for you
+
+**A client that can no longer upload or download resets itself and keeps the changes
+that it had not uploaded.** You do not have to do anything, and you no longer have to
+delete its file. This also frees clients that got stuck with an earlier version,
+once they are upgraded. If the changes cannot be made again at all, the client stops
+with `AutoClientResetFailed` and keeps the file.
+
+**Your error handler can get a new error, `SyncChangesNotRecovered`.** Some changes
+cannot be kept, such as one to an object that somebody else has deleted. The error
+lists them, so that your application can tell its user or make them again.
+
+**If your application handles client resets itself, set
+`SyncConfig::client_resync_mode` to `Manual`.** This was the default. The default is
+now `Recover`.
+
+**Upgrade the server first.** An older server can take changes that it has refused
+for changes that it has. A client that resets itself then believes it, and those
+changes are lost without an error.
+
+You can go back to 0.11.0: the sync protocol, the database file format and the
+server's history format are as they were.
+
+### What 0.12.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
+  clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
+  (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
+  Android and WASM are compiled, not tested: for iOS and WASM only the database
+  without sync, and Android for arm64-v8a only.
+- **A client whose data differs from the server's without being stuck is not
+  repaired,** because nothing tells it that it differs. If you know of one, delete
+  its local file and let it download again. **Changes that it had not uploaded are
+  lost then,** so save them first if you need them.
+- If your application ends between a reset and the call of the error handler, the
+  list of changes that could not be kept is lost. The log says that there were some,
+  but not always which.
+- After a reset for another reason, such as a client that was away for longer than
+  the server keeps its history, a change can in rare cases be made twice.
+- Random tests of conflicting changes find no more differences. That does not show
+  that there are none left.
+- A server file still grows by a few dozen bytes for every change that is
+  uploaded. A client that never returns keeps the history from its last visit on,
+  unless you set a retention period.
+- The API is stable in shape but not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 1 is still the only version, and there is still no promise
+  about how long it will be accepted.
 
 ### Breaking changes
 
