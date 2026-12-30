@@ -187,6 +187,7 @@ set(TESSERA_INSTALL_HEADERS
     table.hpp
     table_ref.hpp
     table_view.hpp
+    tessera.h
     transaction.hpp
     timestamp.hpp
     unicode.hpp
@@ -451,6 +452,7 @@ add_subdirectory(merge)
 if (TESSERA_ENABLE_SYNC)
     add_subdirectory(sync)
 endif()
+add_subdirectory(c)
 if(NOT TESSERA_BUILD_LIB_ONLY AND NOT WINDOWS_STORE)
     add_subdirectory(exec)
     set_macos_only(exec)

@@ -370,6 +370,11 @@ set(TESSERA_EXPORTED_TARGETS
         ObjectStore
         Merge
         )
+if(TARGET C)
+    list(APPEND TESSERA_EXPORTED_TARGETS C)
+else()
+    list(APPEND TESSERA_EXPORTED_TARGETS CStatic)
+endif()
 if(TESSERA_ENABLE_SYNC)
     list(APPEND TESSERA_EXPORTED_TARGETS Sync)
 endif()

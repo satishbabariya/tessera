@@ -361,6 +361,10 @@ void TableView::clear()
     });
     m_key_values.erase(it, m_key_values.end());
 
+    // The view of a list has an object as often as the list does, and it can be erased only once
+    std::sort(m_key_values.begin(), m_key_values.end());
+    m_key_values.erase(std::unique(m_key_values.begin(), m_key_values.end()), m_key_values.end());
+
     _impl::TableFriend::batch_erase_objects(*get_parent(), m_key_values); // Throws
 
     // It is important to not accidentally bring us in sync, if we were

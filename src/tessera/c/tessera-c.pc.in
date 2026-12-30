@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: tessera-c
+Description: The C interface of the Tessera database
+Version: @CONFIG_VERSION@
+Libs: -L${libdir} -ltessera-c
+Cflags: -I${includedir}
