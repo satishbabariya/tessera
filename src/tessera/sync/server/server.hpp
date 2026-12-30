@@ -97,6 +97,9 @@ public:
         /// listening port.
         std::string listen_port;
 
+        /// Whether the server can listen on a port right after another process has
+        /// stopped doing so. This has no effect on Windows, where it always can, and
+        /// where the socket option would let two servers listen on one port at once.
         bool reuse_address = true;
 
         /// The listening socket accepts TLS/SSL connections if `ssl` is

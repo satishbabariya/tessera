@@ -334,6 +334,18 @@ cut a release to discover: making a rule stricter without checking what depended
 on the old behaviour is how a documented procedure comes to describe something
 that cannot be done.
 
+## The Windows server
+
+Publishing the release on GitHub starts the `windows server` workflow, which builds the
+server from the tag, tries it, and attaches `tessera-server-<version>-windows-x64.zip`
+and its checksum. That takes about half an hour, so the release is without them at
+first. If it fails for a reason that has nothing to do with the code, re-run the failed
+jobs. It refuses a tag that is not the version in `dependencies.yml`.
+
+```sh
+gh release view v0.1.0 --json assets --jq '.assets[].name'
+```
+
 ## What 0.1.0 does not promise
 
 State this plainly in the release notes rather than letting people discover it:

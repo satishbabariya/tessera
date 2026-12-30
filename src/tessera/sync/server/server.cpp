@@ -4151,8 +4151,9 @@ void ServerImpl::listen()
         std::error_code ec;
         m_acceptor.open(i->protocol(), ec);
         if (!ec) {
-            using SocketBase = network::SocketBase;
-            m_acceptor.set_option(SocketBase::reuse_address(m_config.reuse_address), ec);
+#ifndef _WIN32
+            m_acceptor.set_option(network::SocketBase::reuse_address(m_config.reuse_address), ec);
+#endif
             if (!ec) {
                 m_acceptor.bind(*i, ec);
                 if (!ec)

@@ -13,6 +13,7 @@ set(SERVER_HEADERS
     access_token.hpp
     changeset_compactor.hpp
     clock.hpp
+    command_line.hpp
     compacted_list.hpp
     crypto_server.hpp
     permissions.hpp
@@ -70,8 +71,13 @@ install(FILES ${SERVER_INSTALL_HEADERS}
 # executable in this directory as making the server reachable, and refuses that
 # combination unless the server authenticates -- which is why this could not
 # have been added before #29.
-if(NOT TESSERA_BUILD_LIB_ONLY AND NOT CMAKE_SYSTEM_NAME MATCHES "^Windows")
-    add_executable(TesseraSyncServer tessera_sync_server.cpp)
+if(NOT TESSERA_BUILD_LIB_ONLY AND NOT WINDOWS_STORE)
+    set(TOOL_MANIFEST "")
+    if(WIN32)
+        # Lets paths be longer than 260 characters, where Windows is set up to
+        set(TOOL_MANIFEST long_paths.manifest)
+    endif()
+    add_executable(TesseraSyncServer tessera_sync_server.cpp ${TOOL_MANIFEST})
     set_target_properties(TesseraSyncServer PROPERTIES
                           OUTPUT_NAME "tessera-sync-server"
                           DEBUG_POSTFIX "${CMAKE_DEBUG_POSTFIX}")
@@ -89,7 +95,7 @@ if(NOT TESSERA_BUILD_LIB_ONLY AND NOT CMAKE_SYSTEM_NAME MATCHES "^Windows")
     # can_sign() == false as it did through v0.4.0. The stub cannot, so the tool
     # is not built where the stub is in use.
     if(APPLE OR TESSERA_HAVE_OPENSSL)
-    add_executable(TesseraToken tessera_token.cpp)
+    add_executable(TesseraToken tessera_token.cpp ${TOOL_MANIFEST})
     set_target_properties(TesseraToken PROPERTIES
                           OUTPUT_NAME "tessera-token"
                           DEBUG_POSTFIX "${CMAKE_DEBUG_POSTFIX}")

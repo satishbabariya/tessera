@@ -79,11 +79,21 @@ client's file, and are uploaded after the upgrade.
 
 ### Enhancements
 
+* **A server for Windows that you can download and run.** Each release has
+  `tessera-server-<version>-windows-x64.zip` attached, with `tessera-sync-server.exe`,
+  `tessera-token.exe` and a guide. Nothing else has to be installed. See
+  [docs/windows-server.md](docs/windows-server.md).
+* `tessera-token --generate-keys PRIVATE.pem PUBLIC.pem` makes the key pair that the
+  server and `tessera-token` need, so that you do not need the `openssl` program. Builds
+  that use Apple's crypto do not have it.
 * The TLS, proxy and custom header options of `SyncConfig` are not deprecated any
   more. A self-hosted server can need them.
 
 ### Fixed
 
+* On Windows, a second server cannot listen on a port that another one is using. Both
+  seemed to work, and clients reached either of them. `Server::Config::reuse_address` has
+  no effect there any more.
 * A client whose server answers with 301 or 308 (moved permanently) reports a fatal
   `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
   tries again, with a growing delay.

@@ -23,8 +23,8 @@ yet recommended for production data you cannot regenerate.
 - **Convergent sync.** A production-tested operational-transform engine and a
   sync client and a sync server, all installable today, with no cloud account
   and no vendor. The server authenticates and authorizes when given a public
-  key, and ships as a library and as `tessera-sync-server` (not on Windows or
-  in a `TESSERA_BUILD_LIB_ONLY` build) -- see [Self-hosting](#self-hosting).
+  key, and ships as a library and as `tessera-sync-server`, with a
+  [download for Windows](docs/windows-server.md) -- see [Self-hosting](#self-hosting).
 - **Encryption at rest.** Optional AES-256, applied per page below the engine.
 
 The trade-off worth knowing up front: **one write transaction at a time**, across
@@ -139,8 +139,10 @@ does exactly this: `find_package`, include, construct a `Server`, link. It runs
 on every pull request, so the claim on this line is checked rather than
 asserted.
 
-And there is a server you can run. `tessera-sync-server` is installed to `bin`
-alongside the inspector tools, except on Windows and in a
+And there is a server you can run. **For Windows, there is nothing to build:** every
+release after 0.12.0 has `tessera-server-<version>-windows-x64.zip` attached, and
+[docs/windows-server.md](docs/windows-server.md) says how to set it up. Elsewhere,
+`tessera-sync-server` is installed to `bin` alongside the inspector tools, except in a
 `TESSERA_BUILD_LIB_ONLY` build:
 
 ```console
@@ -153,7 +155,7 @@ Tessera - Listening on localhost:7800
 
 `SIGINT` or `SIGTERM` stops it cleanly -- the signal is taken by a thread
 waiting in `sigwait` rather than by a handler, because `Server::stop()` takes
-locks.
+locks. On Windows, Ctrl+C, Ctrl+Break and closing the window do.
 
 It refuses to start without a key unless you say so by name:
 
@@ -200,14 +202,17 @@ give the public half to the server and keep the private half wherever you issue
 credentials from:
 
 ```console
-$ openssl genrsa -out private.pem 2048
-$ openssl rsa -in private.pem -pubout -out public.pem
+$ tessera-token --generate-keys private.pem public.pem
 
 $ tessera-token --key private.pem --identity alice \
       --access download,upload --expires-in 86400 --verify public.pem
 verified: identity=alice path=<any> expires=1788327484
 eyJpZGVudGl0eSI6ImFsaWNlIiwiYWNjZXNzIjpbImRvd25sb2FkIiwidXBsb2FkIl0s...
 ```
+
+A build that uses Apple's crypto has no `--generate-keys`. There, or if you prefer it:
+`openssl genrsa -out private.pem 2048`, and then
+`openssl rsa -in private.pem -pubout -out public.pem`.
 
 `--path /some/db` restricts a token to one database; without it the token is
 valid for every path the server serves. `--verify` runs the result back through
