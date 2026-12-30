@@ -195,6 +195,23 @@ TEST_CASE("TokenUser: a transient refresh failure keeps the user logged in", "[s
     CHECK(user->state() == SyncUser::State::LoggedIn);
 }
 
+// A browser reports every failed connection in the same way, also when the network is
+// only away for a moment.
+TEST_CASE("TokenUser: a lost connection does not log out a user with no refresher", "[sync][token_user]") {
+    TestSyncManager tsm({}, verifying_server());
+    auto user = TokenUser::create(tsm.sync_manager(), "alice", mint_token("alice", never));
+    SyncTestFile config(user, "partition", schema);
+    auto database = Database::get_shared_database(config);
+
+    sync::SessionErrorInfo error{Status{ErrorCodes::ConnectionClosed, "abnormal closure"}, sync::IsFatal{false}};
+    error.action = sync::ProtocolErrorInfo::Action::RefreshUser;
+    SyncSession::OnlyForTesting::handle_error(*database->sync_session(), std::move(error));
+    CHECK(user->state() == SyncUser::State::LoggedIn);
+
+    write_object(database, 1);
+    REQUIRE_FALSE(wait_for_upload(*database));
+}
+
 TEST_CASE("TokenUser: reads the expiry the token claims", "[sync][token_user]") {
     TestSyncManager tsm;
     auto refresher = [](auto done) {

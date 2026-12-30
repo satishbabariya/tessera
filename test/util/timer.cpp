@@ -114,7 +114,7 @@ double Timer::calc_elapsed_seconds(uint_fast64_t ticks) const
 
 namespace {
 
-#ifdef CLOCK_MONOTONIC_RAW
+#if defined(CLOCK_MONOTONIC_RAW) && !defined(__EMSCRIPTEN__)
 const clockid_t real_time_clock_id = CLOCK_MONOTONIC_RAW; // (since Linux 2.6.28; Linux-specific)
 #else
 const clockid_t real_time_clock_id = CLOCK_MONOTONIC;

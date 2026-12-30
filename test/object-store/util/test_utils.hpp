@@ -192,6 +192,28 @@ inline ExceptionMatcher<void> make_exception_matcher(ErrorCodes::Error code, std
 
 std::ostream& operator<<(std::ostream&, const Exception&);
 
+/// A web build has no threads, does not keep a database in a file, and so has no use
+/// for asynchronous writes either. A test that needs one of them says so with these,
+/// which skip it there. The sync server in SyncServer runs in a thread too.
+#ifdef __EMSCRIPTEN__
+inline void skip_without_threads()
+{
+    SKIP("This platform has no threads");
+}
+inline void skip_without_files()
+{
+    SKIP("This platform does not keep a database in a file");
+}
+inline void skip_without_async_writes()
+{
+    SKIP("This platform has no asynchronous writes");
+}
+#else
+inline void skip_without_threads() {}
+inline void skip_without_files() {}
+inline void skip_without_async_writes() {}
+#endif
+
 class Database;
 /// Open a database at a given path, creating its files.
 void create_dummy_database(std::string path, std::shared_ptr<Database>* out = nullptr);

@@ -90,8 +90,27 @@ client's file, and are uploaded after the upgrade.
 * Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.
+* `DB::create_in_memory()` works with more than 32 versions in use at once. It ended the
+  process. The limit is 8192 now, and beyond it a commit throws `LimitExceeded`.
+* On the web (WASM), where CI had only compiled Tessera
+  ([details](docs/findings/9-a-web-build-that-had-never-run.md)):
+  * Opening a database works. It always failed, with "No support for process-shared
+    mutexes".
+  * An application that uses the object store links.
+  * A commit no longer aborts the page when a notification is registered.
+  * Losing the connection no longer logs out a user that has no refresher. A page is not
+    told whether the server refused the token, so such a user keeps trying. If you have
+    your own `SyncUser` that cannot get a new token, return `false` from the new
+    `can_refresh_access_token()`.
+  * Closing the last `SyncManager` no longer freezes the page. If you have your own
+    `SyncSocketProvider` for the web, implement the new `run_posted_handlers()`.
+  * Opening a database file for writing with `DB::create()`, and asynchronous writes, are
+    errors (`NotSupported`). The first lost data and the second aborted the page.
 
 ### Internal
+
+* The core and object store tests run on the web every night, in Chrome, and two clients
+  in a page sync through a real server.
 
 * The three test suites run on Windows on every pull request, not only at night, and a
   failure there or on Linux ARM64 stops a change from being merged.

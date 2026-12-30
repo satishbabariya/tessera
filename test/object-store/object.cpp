@@ -2000,6 +2000,7 @@ TEST_CASE("object") {
     if (!util::EventLoop::has_implementation())
         return;
     SECTION("defaults do not override values explicitly passed to create()") {
+        skip_without_threads();
         TestSyncManager init_sync_manager({}, {false});
         auto& server = init_sync_manager.sync_server();
         SyncTestFile config1(init_sync_manager, "shared");
@@ -2053,6 +2054,7 @@ TEST_CASE("object") {
 }
 
 TEST_CASE("Multithreaded object notifications") {
+    skip_without_threads();
     InMemoryTestFile config;
     auto r = Database::get_shared_database(config);
     r->update_schema({{"object", {{"value", PropertyType::Int}}}});

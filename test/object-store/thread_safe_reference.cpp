@@ -78,6 +78,7 @@ TEST_CASE("thread safe reference") {
     const auto int_obj_col = r->schema().find("int object")->persisted_properties[0].column_key;
 
     SECTION("version pinning") {
+        skip_without_files();
         CppContext ctx(r);
         r->begin_transaction();
         auto int_obj = create_object(r, "int object", {{"value", INT64_C(7)}});
@@ -312,6 +313,7 @@ TEST_CASE("thread safe reference") {
 
     SECTION("passing over") {
         SECTION("read-only `ThreadSafeReference`") {
+            skip_without_files();
             // We need to create a new `configuration` for the read-only tests since the `InMemoryTestFile` will be
             // gone as soon as we `close()` it which we need to do so we can re-open it in read-only after preparing /
             // writing data to it.
@@ -557,6 +559,7 @@ TEST_CASE("thread safe reference") {
         }
 
         SECTION("sorted int results") {
+            skip_without_threads();
             r->begin_transaction();
             auto obj = create_object(r, "int array", {{"value", AnyVector{INT64_C(0), INT64_C(2), INT64_C(1)}}});
             auto col = get_table(*r, "int array")->get_column_key("value");
@@ -607,6 +610,7 @@ TEST_CASE("thread safe reference") {
         }
 
         SECTION("distinct int results") {
+            skip_without_threads();
             r->begin_transaction();
             auto obj = create_object(
                 r, "int array", {{"value", AnyVector{INT64_C(3), INT64_C(2), INT64_C(1), INT64_C(1), INT64_C(2)}}});
@@ -1066,6 +1070,7 @@ TEST_CASE("thread safe reference") {
         r->invalidate();
 
         SECTION("object") {
+            skip_without_files();
             auto ref = create_ref([](auto& r) {
                 return create_object(r, "int object", {{"value", INT64_C(7)}});
             });
@@ -1080,6 +1085,7 @@ TEST_CASE("thread safe reference") {
         }
 
         SECTION("object list") {
+            skip_without_files();
             auto ref = create_ref([](auto& r) {
                 auto obj =
                     create_object(r, "int array object", {{"value", AnyVector{AnyDict{{"value", INT64_C(0)}}}}});
@@ -1097,6 +1103,7 @@ TEST_CASE("thread safe reference") {
         }
 
         SECTION("int list") {
+            skip_without_files();
             auto ref = create_ref([](auto& r) {
                 auto obj = create_object(r, "int array", {{"value", AnyVector{{INT64_C(1)}}}});
                 auto col = get_table(*r, "int array")->get_column_key("value");

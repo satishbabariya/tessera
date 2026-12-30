@@ -211,11 +211,22 @@ static const bool running_with_asan = true;
 static const bool running_with_asan = false;
 #endif
 
-#if TESSERA_ANDROID || TESSERA_IOS
-// android doesn't implement posix_spawn(), iOS doesn't permit starting another process
+#if TESSERA_ANDROID || TESSERA_IOS || defined(__EMSCRIPTEN__)
+// android does not implement posix_spawn(), and neither iOS nor a browser permits starting another process
 constexpr bool testing_supports_spawn_process = false;
 #else
 constexpr bool testing_supports_spawn_process = !running_with_valgrind;
+#endif
+
+#ifdef __EMSCRIPTEN__
+constexpr bool testing_supports_threads = false;
+// Whether what is written through one mapping of a file, or one descriptor's
+// lock, is noticed by another. In Emscripten mmap() makes a copy, and flock()
+// does nothing.
+constexpr bool testing_supports_file_sharing = false;
+#else
+constexpr bool testing_supports_threads = true;
+constexpr bool testing_supports_file_sharing = true;
 #endif
 
 //@{
@@ -269,11 +280,12 @@ struct TestDetails {
 
 
 struct Summary {
-    long num_disabled_tests; // TEST_IF()
-    long num_excluded_tests; // Excluded by filtering
-    long num_included_tests; // Included by filtering
-    long num_executed_tests; // num_included_tests times num_recurrences
-    long num_failed_tests;   // Out of num_executed_tests
+    long num_disabled_tests;    // TEST_IF()
+    long num_excluded_tests;    // Excluded by filtering
+    long num_unsupported_tests; // Stopped at something the platform does not have
+    long num_included_tests;    // Included by filtering
+    long num_executed_tests;    // num_included_tests times num_recurrences
+    long num_failed_tests;      // Out of num_executed_tests
     long long num_executed_checks;
     long long num_failed_checks; // Out of num_executed_checks
     double elapsed_seconds;

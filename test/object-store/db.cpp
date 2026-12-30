@@ -245,6 +245,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
 // Windows doesn't use fifos
 #ifndef _WIN32
     SECTION("should be able to set a FIFO fallback path") {
+        skip_without_files();
         std::string fallback_dir = util::make_temp_dir() + "/fallback/";
         tessera::util::try_make_dir(fallback_dir);
         TestFile config;
@@ -264,6 +265,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("automatically append dir separator to end of fallback path") {
+        skip_without_files();
         std::string fallback_dir = util::make_temp_dir() + "/fallback";
         tessera::util::try_make_dir(fallback_dir);
         TestFile config;
@@ -292,6 +294,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should apply the schema if one is supplied") {
+        skip_without_files();
         Database::get_shared_database(config);
 
         {
@@ -320,6 +323,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should properly roll back from migration errors") {
+        skip_without_files();
         Database::get_shared_database(config);
 
         config.schema_version = 2;
@@ -344,6 +348,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should read the schema from the file if none is supplied") {
+        skip_without_files();
         Database::get_shared_database(config);
 
         config.schema = util::none;
@@ -359,6 +364,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should read the proper schema from the file if a custom version is supplied") {
+        skip_without_files();
         Database::get_shared_database(config);
 
         config.schema = util::none;
@@ -412,6 +418,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should populate the table columns in the schema when opening as immutable") {
+        skip_without_files();
         Database::get_shared_database(config);
 
         config.schema_mode = SchemaMode::Immutable;
@@ -461,6 +468,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
 
 #ifndef _WIN32
     SECTION("should throw when creating the notification pipe fails") {
+        skip_without_files();
         // The ExternalCommitHelper implementation on Windows doesn't rely on FIFOs
         std::string expected_path = config.path + ".note";
         REQUIRE(util::try_make_dir(config.path + ".note"));
@@ -480,6 +488,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
 
 #if !TESSERA_USE_UV && !TEST_SCHEDULER_UV // uv scheduler does not support background threads
     SECTION("should get different instances on different threads") {
+        skip_without_threads();
         config.cache = true;
         auto database1 = Database::get_shared_database(config);
         JoiningThread([&] {
@@ -490,6 +499,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
 #endif
 
     SECTION("should detect use of database on incorrect thread") {
+        skip_without_threads();
         auto database = Database::get_shared_database(config);
         JoiningThread([&] {
             REQUIRE_THROWS_MATCHES(database->verify_thread(), LogicError,
@@ -540,6 +550,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("can use database with explicit scheduler on different thread") {
+        skip_without_threads();
         config.cache = true;
         config.scheduler = std::make_shared<SimpleScheduler>(1);
         auto database = Database::get_shared_database(config);
@@ -549,6 +560,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
     }
 
     SECTION("should get same instance for same explicit execution context on different thread") {
+        skip_without_threads();
         config.cache = true;
         config.scheduler = std::make_shared<SimpleScheduler>(1);
         auto database1 = Database::get_shared_database(config);
@@ -672,6 +684,7 @@ TEST_CASE("SharedDatabase: get_shared_database()") {
 }
 
 TEST_CASE("SharedDatabase: schema_subset_mode") {
+    skip_without_files();
     TestFile config;
     config.schema_mode = SchemaMode::AdditiveExplicit;
     config.schema_version = 1;
@@ -1597,6 +1610,7 @@ TEST_CASE("SharedDatabase: convert - embedded objects", "[sync][convert][embedde
 #endif // TESSERA_ENABLE_SYNC
 
 TEST_CASE("SharedDatabase: async writes") {
+    skip_without_async_writes();
     _impl::DatabaseCoordinator::assert_no_open_databases();
     if (!util::EventLoop::has_implementation())
         return;
@@ -2460,6 +2474,7 @@ TEST_CASE("SharedDatabase: async writes") {
 }
 
 TEST_CASE("Call run_async_completions after database has been closed") {
+    skip_without_async_writes();
     // This requires a special scheduler as we have to call Database::close
     // just after DB::AsyncCommitHelper has made a callback to the function
     // that asks the scheduler to invoke run_async_completions()
@@ -2708,6 +2723,7 @@ private:
 
 #ifndef _WIN32
 TEST_CASE("SharedDatabase: async_writes_2") {
+    skip_without_async_writes();
     _impl::DatabaseCoordinator::assert_no_open_databases();
     if (!util::EventLoop::has_implementation())
         return;
@@ -2834,6 +2850,7 @@ TEST_CASE("SharedDatabase: notifications") {
     }
 
     SECTION("notifications created in async transaction are sent synchronously") {
+        skip_without_async_writes();
         database->async_begin_transaction([&] {
             REQUIRE(change_count == 0);
             database->async_commit_transaction();
@@ -3005,6 +3022,7 @@ TEST_CASE("SharedDatabase: close()") {
     auto database = Database::get_shared_database(config);
 
     SECTION("all functions throw ClosedDatabaseException after close") {
+        skip_without_async_writes();
         const char* msg = "Cannot access database that has been closed.";
 
         database->close();
@@ -3086,6 +3104,7 @@ TEST_CASE("database::delete_files()") {
     (void)util::File(path + ".log", util::File::mode_Write);
 
     SECTION("Deleting files of a closed database succeeds.") {
+        skip_without_files();
         database->close();
         bool did_delete = false;
         Database::delete_files(path, &did_delete);
@@ -3100,6 +3119,7 @@ TEST_CASE("database::delete_files()") {
     }
 
     SECTION("Trying to delete files of an open database fails.") {
+        skip_without_files();
         REQUIRE_EXCEPTION(Database::delete_files(path), ErrorCodes::DeleteOnOpenDatabase,
                           util::format("Cannot delete files of an open database: '%1' is still in use.", path));
         REQUIRE(util::File::exists(path + ".lock"));
@@ -3360,6 +3380,7 @@ TEST_CASE("DatabaseCoordinator: schema cache") {
 }
 
 TEST_CASE("SharedDatabase: coordinator schema cache") {
+    skip_without_files();
     TestFile config;
     auto r = Database::get_shared_database(config);
     auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
@@ -3748,6 +3769,7 @@ TEST_CASE("SharedDatabase: SchemaChangedFunction") {
 }
 
 TEST_CASE("SharedDatabase: compact on launch") {
+    skip_without_files();
     // Make compactable database
     TestFile config;
     config.automatic_change_notifications = false;
@@ -3834,6 +3856,9 @@ struct ModeHardResetFile {
 TEMPLATE_TEST_CASE("SharedDatabase: update_schema with initialization_function", "[init][update schema]",
                    ModeAutomatic, ModeAdditive, ModeManual, ModeSoftResetFile, ModeHardResetFile)
 {
+    if constexpr (TestType::mode == SchemaMode::HardResetFile)
+        skip_without_files();
+
     TestFile config;
     config.schema_mode = TestType::mode;
     bool initialization_function_called = false;
@@ -3874,6 +3899,7 @@ TEMPLATE_TEST_CASE("SharedDatabase: update_schema with initialization_function",
     }
 
     SECTION("initialization function for versioned database") {
+        skip_without_files();
         // Initialize v0
         Database::get_shared_database(config);
 
@@ -3928,6 +3954,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
         }
 
         SECTION("remote commit") {
+            skip_without_threads();
             binding_context_start_notify_calls = 0;
             binding_context_end_notify_calls = 0;
             JoiningThread([&] {
@@ -3990,6 +4017,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
         }
 
         SECTION("remote commit") {
+            skip_without_threads();
             binding_context_start_notify_calls = 0;
             binding_context_end_notify_calls = 0;
             notification_calls = 0;
@@ -4040,6 +4068,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
         }
 
         SECTION("closed in notification callback for refresh()") {
+            skip_without_threads();
             do_close = false;
             coordinator->on_change();
             r->notify();
@@ -4064,6 +4093,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
         }
 
         SECTION("closed in will_send() for refresh()") {
+            skip_without_threads();
             do_close = false;
             coordinator->on_change();
             r->notify();
@@ -4087,6 +4117,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
 }
 
 TEST_CASE("DatabaseCoordinator: get_unbound_database()") {
+    skip_without_threads();
     TestFile config;
     config.cache = true;
     config.schema = Schema{
@@ -4150,6 +4181,7 @@ TEST_CASE("DatabaseCoordinator: get_unbound_database()") {
 }
 
 TEST_CASE("Immutable databases") {
+    skip_without_files();
     TestFile config; // can't be in-memory because we have to write a file to open in immutable mode
     config.schema_version = 1;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
@@ -4269,6 +4301,7 @@ TEST_CASE("KeyPathMapping generation") {
 
 TEST_CASE("Concurrent operations") {
     SECTION("Async commits together with online compaction") {
+        skip_without_async_writes();
         // This is a reproduction test for issue https://github.com/realm/realm-dart/issues/1396
         // First create a relatively large database, then delete the content and do some more
         // commits using async commits. If a compaction is started when doing an async commit

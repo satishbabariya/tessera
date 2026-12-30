@@ -184,6 +184,7 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
         }
 
         SECTION("refresh() blocks due to initial results not being ready") {
+            skip_without_threads();
             REQUIRE(notification_calls == 0);
             JoiningThread thread([&] {
                 std::this_thread::sleep_for(std::chrono::microseconds(5000));
@@ -194,6 +195,7 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
         }
 
         SECTION("begin_transaction() blocks due to initial results not being ready") {
+            skip_without_threads();
             REQUIRE(notification_calls == 0);
             JoiningThread thread([&] {
                 std::this_thread::sleep_for(std::chrono::microseconds(5000));
@@ -1038,6 +1040,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
     }
 
     SECTION("skipping must be done from the database's thread") {
+        skip_without_threads();
         advance_and_notify(*r);
         r->begin_transaction();
         JoiningThread([&] {
@@ -1127,6 +1130,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
     }
 
     SECTION("skipping every write in a loop with spurious background runs works") {
+        skip_without_threads();
         advance_and_notify(*r);
         REQUIRE(calls1 == 1);
 

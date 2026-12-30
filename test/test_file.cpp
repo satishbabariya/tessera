@@ -179,7 +179,7 @@ TEST_TYPES(File_MapMultiplePages, std::true_type, std::false_type)
     }
 }
 
-TEST_TYPES(File_ReaderAndWriter_SingleFile, std::true_type, std::false_type)
+TEST_TYPES_IF(File_ReaderAndWriter_SingleFile, testing_supports_file_sharing, std::true_type, std::false_type)
 {
     const size_t count = 4096 / sizeof(size_t) * 256 * 2;
 
@@ -202,7 +202,7 @@ TEST_TYPES(File_ReaderAndWriter_SingleFile, std::true_type, std::false_type)
     }
 }
 
-TEST_TYPES(File_ReaderAndWriter_MulitpleFiles, std::true_type, std::false_type)
+TEST_TYPES_IF(File_ReaderAndWriter_MulitpleFiles, testing_supports_file_sharing, std::true_type, std::false_type)
 {
     const size_t count = 4096 / sizeof(size_t) * 256 * 2;
 
@@ -269,7 +269,7 @@ TEST_TYPES(File_Offset, std::true_type, std::false_type)
     }
 }
 
-TEST_TYPES(File_MultipleWriters_SingleFile, std::true_type, std::false_type)
+TEST_TYPES_IF(File_MultipleWriters_SingleFile, testing_supports_file_sharing, std::true_type, std::false_type)
 {
     const size_t count = 4096 / sizeof(size_t) * 256 * 2;
     const size_t increments = 100;
@@ -310,7 +310,7 @@ TEST_TYPES(File_MultipleWriters_SingleFile, std::true_type, std::false_type)
     }
 }
 
-TEST_TYPES(File_MultipleWriters_MultipleFiles, std::true_type, std::false_type)
+TEST_TYPES_IF(File_MultipleWriters_MultipleFiles, testing_supports_file_sharing, std::true_type, std::false_type)
 {
     const size_t count = 4096 / sizeof(size_t) * 256 * 2;
     const size_t increments = 100;

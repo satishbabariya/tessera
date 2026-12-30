@@ -296,7 +296,7 @@ TEST(Utils_File_ForEach)
     }
 }
 
-TEST(Utils_File_Lock)
+TEST_IF(Utils_File_Lock, testing_supports_file_sharing)
 {
     TEST_DIR(dir);
     util::try_make_dir(dir);
@@ -316,8 +316,8 @@ TEST(Utils_File_SystemErrorMessage)
     std::string_view message = "my message";
 #ifdef _WIN32
     const char* expected = "my message: too many files open (%1)";
-#elif defined(__linux__) && !defined(__GLIBC__)
-    // Linux and not glibc implies Musl, which has its own message
+#elif defined(__EMSCRIPTEN__) || (defined(__linux__) && !defined(__GLIBC__))
+    // Linux and not glibc implies Musl, which has its own message. Emscripten uses Musl too.
     const char* expected = "my message: No file descriptors available (%1)";
 #else
     const char* expected = "my message: Too many open files (%1)";

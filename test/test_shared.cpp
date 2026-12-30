@@ -602,6 +602,31 @@ TEST(Shared_ReadOverReadAfterCompact)
 }
 
 
+// There is room for 32 versions from the start. A file grows when there are more, and
+// a database that is only in memory used to abort.
+TEST(Shared_ManyVersionsInMemory)
+{
+    auto db = DB::create_in_memory(make_in_database_history(), "", DBOptions());
+    ColKey col;
+    ObjKey key;
+    {
+        auto wt = db->start_write();
+        auto table = wt->add_table("table");
+        col = table->add_column(type_Int, "value");
+        key = table->create_object().get_key();
+        wt->commit();
+    }
+    std::vector<TransactionRef> versions;
+    for (int64_t i = 0; i < 200; ++i) {
+        auto wt = db->start_write();
+        wt->get_table("table")->get_object(key).set(col, i);
+        wt->commit();
+        versions.push_back(db->start_read());
+    }
+    for (int64_t i = 0; i < 200; ++i)
+        CHECK_EQUAL(versions[size_t(i)]->get_table("table")->get_object(key).get<int64_t>(col), i);
+}
+
 TEST(Shared_ReadOverRead2)
 {
     SHARED_GROUP_TEST_PATH(path);

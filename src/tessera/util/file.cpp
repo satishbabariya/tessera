@@ -1833,9 +1833,10 @@ void File::MapBase::unmap() noexcept
 bool File::MapBase::try_reserve(const File& file, AccessMode a, size_t size, SizeType offset,
                                 util::WriteObserver* observer)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
     static_cast<void>(observer);
-    // unsupported for now
+    // unsupported for now. Emscripten has no MAP_FIXED, so there a reservation
+    // could be made but never used.
     return false;
 #else
     void* addr = ::mmap(0, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

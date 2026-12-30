@@ -34,6 +34,10 @@ namespace tessera {
 /// Any other error from the refresher is treated as transient: sync keeps the
 /// current token and retries with its usual backoff.
 ///
+/// A web page is not told why a connection failed, so there a refused token
+/// looks like a lost connection. The refresher is called in both cases, and a
+/// user with no refresher stays logged in while sync keeps trying.
+///
 /// The application can also replace the token at any time with
 /// set_access_token(), for example when its own session is renewed.
 ///
@@ -104,6 +108,7 @@ public:
     std::string access_token() const override REQUIRES(!m_mutex);
     State state() const override REQUIRES(!m_mutex);
     bool access_token_refresh_required() const override REQUIRES(!m_mutex);
+    bool can_refresh_access_token() const override;
     SyncManager* sync_manager() override;
     void request_log_out() override REQUIRES(!m_mutex);
     void request_access_token(CompletionHandler&&) override REQUIRES(!m_mutex);

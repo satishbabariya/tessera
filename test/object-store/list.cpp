@@ -2041,6 +2041,7 @@ TEST_CASE("list of embedded objects", "[list]") {
 #if TESSERA_ENABLE_SYNC
 
 TEST_CASE("list with unresolved links", "[list]") {
+    skip_without_threads();
     TestSyncManager init_sync_manager({}, {false});
     auto& server = init_sync_manager.sync_server();
 

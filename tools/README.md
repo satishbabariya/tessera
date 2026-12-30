@@ -80,6 +80,7 @@ compiling three API changes ago.
 | `coverage.sh` | builds with coverage instrumentation |
 | `cross_compile.sh`, `build-android.sh` | Android cross-compilation |
 | `build-cocoa.sh`, `build-apple-device.sh` | Apple platform packaging |
+| `run-in-browser.mjs` | runs a test executable for the web in a headless Chrome. `verify/web-tests.sh` runs all of them |
 | `run-in-simulator.sh` | runs a test binary in an iOS simulator |
 | `run-tests-on-exfat.sh` | runs the suite on an exFAT volume, which has its own path semantics |
 | `generate-version-numbers-for-soong.sh` | version numbers for AOSP's Soong build system. Tessera has no Soong integration; the script still works and currently feeds nothing |

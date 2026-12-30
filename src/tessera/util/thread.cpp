@@ -112,6 +112,11 @@ void Mutex::init_as_process_shared(bool robust_if_available)
     TESSERA_ASSERT(r2 == 0);
     if (TESSERA_UNLIKELY(r != 0))
         init_failed(r);
+#elif defined(__EMSCRIPTEN__)
+    // Nothing but this program can see its memory, so there is no process to
+    // share the mutex with, and none that can die while it holds it.
+    static_cast<void>(robust_if_available);
+    init_as_regular();
 #else // !TESSERA_HAVE_PTHREAD_PROCESS_SHARED
     static_cast<void>(robust_if_available);
     throw util::runtime_error("No support for process-shared mutexes");
@@ -244,6 +249,11 @@ CondVar::CondVar(process_shared_tag)
     r = pthread_cond_init(&m_impl, &attr);
     int r2 = pthread_condattr_destroy(&attr);
     TESSERA_ASSERT(r2 == 0);
+    if (TESSERA_UNLIKELY(r != 0))
+        init_failed(r);
+#elif defined(__EMSCRIPTEN__)
+    // See Mutex::init_as_process_shared()
+    int r = pthread_cond_init(&m_impl, nullptr);
     if (TESSERA_UNLIKELY(r != 0))
         init_failed(r);
 #else

@@ -179,8 +179,6 @@ endif()
 if(EMSCRIPTEN AND NOT TESSERA_CORE_SUBMODULE_BUILD)
     add_compile_options(-fwasm-exceptions)
     add_link_options(-fwasm-exceptions -sALLOW_MEMORY_GROWTH=1)
-    set(CMAKE_EXECUTABLE_SUFFIX ".html")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --emrun")
 endif()
 
 set(CMAKE_DEBUG_POSTFIX "-dbg")

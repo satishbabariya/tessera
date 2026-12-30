@@ -531,7 +531,12 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
                 break;
             case sync::ProtocolErrorInfo::Action::RefreshUser:
                 if (auto u = user()) {
-                    u->request_access_token(handle_refresh(shared_from_this()));
+                    auto handler = handle_refresh(shared_from_this());
+                    // A browser reports a refused token and a lost connection alike, as ConnectionClosed
+                    if (error.status == ErrorCodes::ConnectionClosed && !u->can_refresh_access_token())
+                        handler(error.status);
+                    else
+                        u->request_access_token(std::move(handler));
                 }
                 return;
             case sync::ProtocolErrorInfo::Action::LogOutUser:

@@ -227,6 +227,7 @@ private:
 } // namespace
 
 TEST_CASE("Transaction log parsing: schema change validation") {
+    skip_without_files();
     TestFile config;
     config.in_memory = true;
     config.encryption_key = std::vector<char>();

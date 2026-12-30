@@ -63,33 +63,47 @@ jobs:
           export TMPDIR="$(mktemp -d)/"
           tools/verify/run-or-explain.sh 45 "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
 
-  # Tier-1 platforms that cannot run their own tests here. Compiling is a real
-  # signal: three of this project's build failures were platform-specific
-  # missing includes that only a different standard library revealed.
-  compile-only:
-    name: compile ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: wasm,    os: ubuntu-latest }
-          - { target: ios,     os: macos-latest }
+  # The web, in the browser that the runner has. A web build has no threads and
+  # keeps no files, so the tests that need them are left out there, and the sync
+  # tests, which run a server in a thread, are replaced by two clients in a page
+  # that sync through the server from a native build.
+  web:
+    name: test web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 10
+        with: { submodules: recursive }
+      - uses: mymindstorm/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
+        with: { version: 7.0.5 }
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev zlib1g-dev
+      - name: Build the server
+        timeout-minutes: 30
+        run: |
+          cmake -B build-server -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-server --target TesseraSyncServer TesseraToken
+      - name: Build the tests for the web
+        timeout-minutes: 45
+        run: |
+          emcmake cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTESSERA_ENABLE_ASSERTIONS=ON
+          cmake --build build --target CoreTests ObjectStoreTests
+      - name: Run them in a browser
+        timeout-minutes: 15
+        run: tools/verify/web-tests.sh build build-server
+
+  # Compiling is a real signal: three of this project's build failures were
+  # platform-specific missing includes that only a different standard library
+  # revealed.
+  ios:
+    name: compile ios
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { submodules: recursive }
-      - if: matrix.target == 'wasm'
-        uses: mymindstorm/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
       - name: Build the storage engine
         run: |
-          case "${{ matrix.target }}" in
-            wasm)
-              emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
-              ;;
-            ios)
-              cmake -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
-              ;;
-          esac
+          cmake -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
           cmake --build build --target Storage --parallel
 
   # Android, with sync and encryption. Both need OpenSSL and the NDK ships

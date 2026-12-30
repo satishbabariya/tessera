@@ -19,6 +19,9 @@
 #include <tessera/object-store/util/scheduler.hpp>
 #include <emscripten/eventloop.h>
 
+#include <deque>
+#include <optional>
+
 #if defined(__EMSCRIPTEN_PTHREADS__) || defined(__EMSCRIPTEN_WASM_WORKERS__)
 #error "This scheduler implementation is not compatible with multi-threaded WebAssembly."
 #endif
@@ -50,21 +53,35 @@ public:
 
     void invoke(UniqueFunction<void()>&& fn) override
     {
-        m_queue.push(std::move(fn));
+        m_queue.push_back(std::move(fn));
         if (!m_timeout) {
             m_timeout = emscripten_set_timeout(timeout_callback, 0, this);
         }
     }
 
+    // Call what was given to invoke() up to now, without returning to the browser first.
+    // Returns false if there was nothing. Also works from within one of the functions,
+    // where it calls the ones that come after it.
+    bool invoke_pending()
+    {
+        size_t num_pending = m_queue.size();
+        for (size_t i = 0; i < num_pending && !m_queue.empty(); ++i) {
+            auto fn = std::move(m_queue.front());
+            m_queue.pop_front();
+            fn();
+        }
+        return num_pending > 0;
+    }
+
 private:
-    InvocationQueue m_queue;
+    std::deque<UniqueFunction<void()>> m_queue;
     std::optional<int> m_timeout;
 
     static void timeout_callback(void* user_data)
     {
         auto scheduler = reinterpret_cast<EmscriptenScheduler*>(user_data);
         scheduler->m_timeout.reset();
-        scheduler->m_queue.invoke_all();
+        scheduler->invoke_pending();
     }
 };
 } // namespace tessera::util

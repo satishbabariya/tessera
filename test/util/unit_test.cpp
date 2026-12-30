@@ -435,6 +435,7 @@ public:
     long long num_checks = 0;
     long long num_failed_checks = 0;
     int num_ended_threads = 0;
+    long num_unsupported_tests = 0;
     int last_thread_to_end = -1;
 
     SharedContextImpl(const TestList& tests, int repetitions, int threads,
@@ -652,7 +653,8 @@ bool TestList::run(Config config)
     results_summary.num_disabled_tests = long(num_disabled);
     results_summary.num_excluded_tests = long(num_enabled - included_tests.size());
     results_summary.num_included_tests = long(included_tests.size());
-    results_summary.num_executed_tests = long(num_executed_tests);
+    results_summary.num_unsupported_tests = shared_context.num_unsupported_tests;
+    results_summary.num_executed_tests = long(num_executed_tests) - shared_context.num_unsupported_tests;
     results_summary.num_failed_tests = shared_context.num_failed_tests;
     results_summary.num_executed_checks = shared_context.num_checks;
     results_summary.num_failed_checks = shared_context.num_failed_checks;
@@ -730,6 +732,18 @@ void TestList::ThreadContextImpl::nonconcur_run()
 }
 
 
+#ifdef __EMSCRIPTEN__
+static bool is_missing_on_the_web(const std::exception& ex)
+{
+    if (auto e = dynamic_cast<const Exception*>(&ex))
+        return e->code() == ErrorCodes::NotSupported;
+    if (auto e = dynamic_cast<const std::system_error*>(&ex))
+        return e->code() == std::errc::not_supported;
+    return false;
+}
+#endif
+
+
 void TestList::ThreadContextImpl::run(SharedContextImpl::Entry entry, UniqueLock& lock)
 {
     const Test& test = *entry.test;
@@ -744,6 +758,18 @@ void TestList::ThreadContextImpl::run(SharedContextImpl::Entry entry, UniqueLock
         (*test.run_func)(test_context);
     }
     catch (std::exception& ex) {
+#ifdef __EMSCRIPTEN__
+        // A web page has no database files and, in our builds, no threads. Hundreds
+        // of tests begin by asking for one of them, so they are recognized here
+        // instead of being marked one by one. They are counted and reported, and a
+        // test in which a check failed before it got here has failed all the same.
+        if (!errors_seen && is_missing_on_the_web(ex)) {
+            lock.lock();
+            ++shared_context.num_unsupported_tests;
+            shared_context.reporter.end(test_context, timer.get_elapsed_time());
+            return;
+        }
+#endif
         std::string message = "Unhandled exception " + get_type_name(ex) + ": " + ex.what();
         test_context.test_failed(
             util::format("Unhandled exception after line %1 %2: %3", last_line_seen, get_type_name(ex), ex.what()));
@@ -1078,6 +1104,10 @@ void SimpleReporter::summary(const SharedContext& context, const Summary& result
                           ? "Note: One test was disabled by its TEST_IF condition!"
                           : "Note: %1 tests were disabled by their TEST_IF conditions!";
         logger.info(format, results_summary.num_disabled_tests);
+    }
+    if (results_summary.num_unsupported_tests >= 1) {
+        logger.info("Note: %1 tests need a database file or a thread, which this platform does not have!",
+                    results_summary.num_unsupported_tests);
     }
     if (results_summary.num_excluded_tests >= 1) {
         auto format = results_summary.num_excluded_tests == 1 ? "Note: One test was excluded!"

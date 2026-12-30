@@ -16,6 +16,8 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
+#include "util/event_loop.hpp"
+
 #include <util/crypt_key.hpp>
 #include <util/test_path.hpp>
 
@@ -164,6 +166,9 @@ int run_object_store_tests(int argc, const char** argv)
         TESSERA_ASSERT_RELEASE(std::this_thread::get_id() == s_main_thread_id);
         return std::make_shared<tessera::util::UvMainLoopScheduler>();
     });
+#elif TESSERA_ANDROID
+    // A scheduler only works on a thread that has a looper
+    tessera::util::EventLoop::main();
 #endif
 
     set_default_level_thresholds();

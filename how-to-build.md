@@ -161,16 +161,30 @@ OpenSSL target (`android-arm`, `android-x86`, `android-x86_64`). To build
 without OpenSSL, pass `-DTESSERA_ENABLE_SYNC=OFF -DTESSERA_ENABLE_ENCRYPTION=OFF`
 and build only `Storage`.
 
-### iOS and WASM
+### iOS
 
     cmake -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DTESSERA_NO_TESTS=ON
     cmake --build build-ios --target Storage --parallel
 
-    emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
-    cmake --build build-wasm --target Storage --parallel
-
-`tools/cross_compile.sh` wraps these for packaging; run it with no arguments
+`tools/cross_compile.sh` wraps this for packaging; run it with no arguments
 for its options.
+
+### Web (WASM)
+
+With [Emscripten](https://emscripten.org) 7.0.5 or later on the path:
+
+    emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DTESSERA_ENABLE_ASSERTIONS=ON
+    cmake --build build-wasm --parallel --target CoreTests ObjectStoreTests
+    tools/verify/web-tests.sh build-wasm [build]
+
+The last command runs the tests in Chrome or Chromium. `build` is a native build. With
+it, the script also starts its server, and syncs two clients in the page through it. To
+run some of the tests:
+
+    UNITTEST_FILTER="Table_*" tools/run-in-browser.mjs build-wasm/test/tessera-tests.js
+
+A web build has no threads and no asynchronous writes, and a database is only in
+memory. See [the finding](docs/findings/9-a-web-build-that-had-never-run.md).
 
 ## Install
 

@@ -175,6 +175,11 @@ bool TokenUser::access_token_refresh_required() const
     return expiry && *expiry - refresh_margin <= std::chrono::system_clock::now();
 }
 
+bool TokenUser::can_refresh_access_token() const
+{
+    return bool(m_refresher);
+}
+
 SyncManager* TokenUser::sync_manager()
 {
     return m_sync_manager.get();
