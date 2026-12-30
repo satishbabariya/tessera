@@ -68,5 +68,3 @@ tessera/object-store/sync/sync_user.hpp
 tessera/object-store/sync/token_user.hpp
 tessera/object-store/sync/sync_client_config.hpp
 tessera/object-store/sync/async_open_task.hpp
-tessera/object-store/sync/jwt.hpp
-tessera/object-store/sync/generic_network_transport.hpp

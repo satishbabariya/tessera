@@ -383,7 +383,7 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         // error reason starts with "Host not found", which is what NXDOMAIN
         // produces. SERVFAIL does not reliably produce it. So the test was
         // asserting a DNS outcome it had not arranged to get.
-        tsm.sync_manager()->set_sync_route("ws://host.invalid:9090", true);
+        tsm.sync_manager()->set_server_url("ws://host.invalid:9090");
 
         auto user = tsm.fake_user();
         auto session = sync_session(user, "/test", store_sync_error);
@@ -397,6 +397,44 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         CHECK(error->status.code() == ErrorCodes::SyncConnectFailed);
         // May end with either (authoritative) or (non-authoritative)
         CHECK_THAT(error->status.reason(), Catch::Matchers::StartsWith("Failed to connect to sync: Host not found"));
+    }
+
+    SECTION("reports a server that has moved, and does not try again") {
+        auto provider = std::make_shared<HookedSocketProvider>(util::Logger::get_default_logger(), "test");
+        std::atomic<int> attempts{0};
+        provider->websocket_connect_func = [&]() -> std::optional<SocketProviderError> {
+            ++attempts;
+            return SocketProviderError(sync::HTTPStatus::MovedPermanently);
+        };
+        SyncClientConfig client_config;
+        client_config.socket_provider = provider;
+        auto manager = SyncManager::create(client_config);
+        manager->set_server_url(tsm.sync_server().base_url() + "/tessera-sync");
+        {
+            auto user = std::make_shared<TestUser>("test", manager);
+            auto session = sync_session(user, "/test", store_sync_error);
+            timed_wait_for([&] {
+                std::lock_guard lock(mutex);
+                return error.has_value();
+            });
+            REQUIRE(error);
+            CHECK(error->is_fatal);
+            CHECK(error->status.code() == ErrorCodes::SyncConnectFailed);
+            CHECK_THAT(error->status.reason(), Catch::Matchers::StartsWith("The server has moved permanently"));
+            CHECK(attempts == 1);
+        }
+        manager->tear_down_for_testing();
+    }
+
+    SECTION("needs a server URL") {
+        auto manager = SyncManager::create(SyncClientConfig{});
+        REQUIRE_THROWS(manager->set_server_url(""));
+        {
+            SyncTestFile config(std::make_shared<TestUser>("test", manager), "/test");
+            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalOperation,
+                              "SyncManager::set_server_url() has not been called");
+        }
+        manager->tear_down_for_testing();
     }
 
     // requires test resource files and a server implementation

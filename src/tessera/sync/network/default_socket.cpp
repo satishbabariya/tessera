@@ -42,11 +42,6 @@ public:
                                        });
     }
 
-    std::string_view get_appservices_request_id() const noexcept override
-    {
-        return m_app_services_coid;
-    }
-
     void force_handshake_response_for_testing(int status_code, std::string body = "") override
     {
         m_websocket.force_handshake_response_for_testing(status_code, body);
@@ -72,9 +67,6 @@ private:
     void websocket_handshake_completion_handler(const HTTPHeaders& headers) override
     {
         const std::string empty;
-        if (auto it = headers.find("X-Appservices-Request-Id"); it != headers.end()) {
-            m_app_services_coid = it->second;
-        }
         auto it = headers.find("Sec-WebSocket-Protocol");
         m_observer->websocket_connected_handler(it == headers.end() ? empty : it->second);
     }
@@ -196,7 +188,6 @@ private:
     std::mt19937_64& m_random;
     network::Service& m_service;
     const std::string m_user_agent;
-    std::string m_app_services_coid;
 
     std::unique_ptr<WebSocketObserver> m_observer;
 

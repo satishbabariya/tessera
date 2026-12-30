@@ -30,26 +30,9 @@
 #include <tessera/sync/noinst/client_history_impl.hpp>
 #include <tessera/sync/noinst/client_reset.hpp>
 
-#include <tessera/util/base64.hpp>
-#include <tessera/util/hex_dump.hpp>
-#include <tessera/util/sha_crypto.hpp>
-
 #include <chrono>
 
 namespace tessera {
-
-std::ostream& operator<<(std::ostream& os, util::Optional<app::AppError> error)
-{
-    if (!error) {
-        os << "(none)";
-    }
-    else {
-        os << "AppError(error_code=" << error->code() << ", server_error=" << error->server_error
-           << ", http_status_code=" << error->additional_status_code.value_or(0) << ", message=\"" << error->reason()
-           << "\", link_to_server_logs=\"" << error->link_to_server_logs << "\")";
-    }
-    return os;
-}
 
 bool ReturnsTrueWithinTimeLimit::match(util::FunctionRef<bool()> condition) const
 {
@@ -94,80 +77,6 @@ void timed_sleeping_wait_for(util::FunctionRef<bool()> condition, std::chrono::m
         }
         std::this_thread::sleep_for(sleep_ms);
     }
-}
-
-auto do_hash = [](const std::string& name) -> std::string {
-    std::array<unsigned char, 32> hash;
-    util::sha256(name.data(), name.size(), hash.data());
-    return util::hex_dump(hash.data(), hash.size(), "");
-};
-
-ExpectedRealmPaths::ExpectedRealmPaths(const std::string& base_path, const std::string& app_id,
-                                       const std::string& identity, const std::vector<std::string>& legacy_identities,
-                                       const std::string& partition)
-{
-    // This is copied from SyncManager.cpp string_from_partition() in order to prevent
-    // us changing that function and therefore breaking user's existing paths unknowingly.
-    std::string cleaned_partition;
-    bson::Bson partition_value = bson::parse(partition);
-    switch (partition_value.type()) {
-        case bson::Bson::Type::Int32:
-            cleaned_partition = util::format("i_%1", static_cast<int32_t>(partition_value));
-            break;
-        case bson::Bson::Type::Int64:
-            cleaned_partition = util::format("l_%1", static_cast<int64_t>(partition_value));
-            break;
-        case bson::Bson::Type::String:
-            cleaned_partition = util::format("s_%1", static_cast<std::string>(partition_value));
-            break;
-        case bson::Bson::Type::ObjectId:
-            cleaned_partition = util::format("o_%1", static_cast<ObjectId>(partition_value).to_string());
-            break;
-        case bson::Bson::Type::Uuid:
-            cleaned_partition = util::format("u_%1", static_cast<UUID>(partition_value).to_string());
-            break;
-        case bson::Bson::Type::Null:
-            cleaned_partition = "null";
-            break;
-        default:
-            TESSERA_ASSERT(false);
-    }
-
-    std::string clean_name = cleaned_partition;
-    std::string cleaned_app_id = util::make_percent_encoded_string(app_id);
-    const auto manager_path = fs::path{base_path}.make_preferred() / "mongodb-realm" / cleaned_app_id;
-    const auto preferred_name = manager_path / identity / clean_name;
-    current_preferred_path = preferred_name.string() + ".tess";
-    fallback_hashed_path = (manager_path / do_hash(preferred_name.string())).string() + ".tess";
-
-    if (legacy_identities.size() < 1)
-        return;
-    auto& local_identity = legacy_identities[0];
-    legacy_sync_directories_to_make.push_back((manager_path / local_identity).string());
-    std::string encoded_partition = util::make_percent_encoded_string(partition);
-    legacy_local_id_path = (manager_path / local_identity / encoded_partition).concat(".tess").string();
-    auto dir_builder = manager_path / "realm-object-server";
-    legacy_sync_directories_to_make.push_back(dir_builder.string());
-    dir_builder /= local_identity;
-    legacy_sync_directories_to_make.push_back(dir_builder.string());
-    legacy_sync_path = (dir_builder / cleaned_partition).string();
-}
-
-std::string unquote_string(std::string_view possibly_quoted_string)
-{
-    if (possibly_quoted_string.size() > 0) {
-        auto check_char = possibly_quoted_string.front();
-        if (check_char == '"' || check_char == '\'') {
-            possibly_quoted_string.remove_prefix(1);
-        }
-    }
-    if (possibly_quoted_string.size() > 0) {
-        auto check_char = possibly_quoted_string.back();
-        if (check_char == '"' || check_char == '\'') {
-            possibly_quoted_string.remove_suffix(1);
-        }
-    }
-    return std::string{possibly_quoted_string};
 }
 
 #if TESSERA_ENABLE_SYNC

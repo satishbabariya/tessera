@@ -25,7 +25,6 @@
 
 #include <unordered_map>
 
-class TestAppSession;
 class TestSyncManager;
 
 namespace tessera {
@@ -54,15 +53,13 @@ public:
 
     // Sets the log level for the Sync Client.
     // The log level can only be set up until the point the Sync Client is
-    // created (when the first Session is created) or an App operation is
-    // performed (e.g. log in).
+    // created (when the first Session is created).
     void set_log_level(util::Logger::Level) noexcept REQUIRES(!m_mutex);
     void set_logger_factory(SyncClientConfig::LoggerFactory) REQUIRES(!m_mutex);
 
     // Sets the application level user agent string.
-    // This should have the format specified here:
-    // https://github.com/realm/realm-sync/blob/develop/src/realm/sync/client.hpp#L126 The user agent can only be set
-    // up  until the  point the Sync Client is created. This happens when the first Session is created.
+    // See sync::Client::Config::user_agent_application_info for its format. The user agent can only be set up until
+    // the point the Sync Client is created. This happens when the first Session is created.
     void set_user_agent(std::string user_agent) REQUIRES(!m_mutex);
 
     // Sets client timeout settings.
@@ -71,7 +68,7 @@ public:
     void set_timeouts(SyncClientTimeouts timeouts) REQUIRES(!m_mutex);
 
     /// Ask all valid sync sessions to perform whatever tasks might be necessary to
-    /// re-establish connectivity with the Realm Object Server. It is presumed that
+    /// re-establish connectivity with the server. It is presumed that
     /// the caller knows that network connectivity has been restored.
     ///
     /// Refer to `SyncSession::handle_reconnect()` to see what sort of work is done
@@ -118,19 +115,12 @@ public:
                              std::string_view new_access_token) REQUIRES(!m_mutex, !m_session_mutex);
 
 
-    // The URL of the sync server, including the path it serves sync on, such
-    // as "wss://sync.example.com/tessera-sync". Sessions started after this
-    // call use it. `verified` records whether the application knows the route
-    // is right; pass true for a route it configured itself. (Upstream's App
-    // Services set this from a location lookup, and set verified once the
-    // lookup succeeded.)
-    void set_sync_route(std::string sync_route, bool verified) REQUIRES(!m_mutex);
-
-    std::pair<const std::string&, bool> sync_route() REQUIRES(!m_mutex)
-    {
-        util::CheckedLockGuard lock(m_mutex);
-        return {m_sync_route, m_sync_route_verified};
-    }
+    // The URL of the sync server, including the path it serves sync on, such as
+    // "wss://sync.example.com/tessera-sync". Must be set before the first
+    // session is started. Sessions started after this call use it, and so do
+    // running ones after restart_all_sessions().
+    void set_server_url(std::string server_url) REQUIRES(!m_mutex);
+    std::string server_url() const REQUIRES(!m_mutex);
 
     SyncClientConfig config() const REQUIRES(!m_mutex)
     {
@@ -154,17 +144,13 @@ private:
     friend class SyncSession;
     friend class SyncUser;
     friend class ::TestSyncManager;
-    friend class ::TestAppSession;
 
     util::CheckedMutex m_mutex;
     mutable std::unique_ptr<_impl::SyncClient> m_sync_client GUARDED_BY(m_mutex);
     SyncClientConfig m_config GUARDED_BY(m_mutex);
     std::shared_ptr<util::Logger> m_logger_ptr GUARDED_BY(m_mutex);
-    // The sync route URL for the sync connection to the server.
-    std::string m_sync_route GUARDED_BY(m_mutex);
-    // If true, then the sync route has been verified by querying the location info or successfully
-    // connecting to the server.
-    bool m_sync_route_verified GUARDED_BY(m_mutex) = false;
+    // The URL of the sync server.
+    std::string m_server_url GUARDED_BY(m_mutex);
 
     // Map of sessions by path name.
     // Sessions remove themselves from this map by calling `unregister_session` once they're
@@ -181,8 +167,6 @@ private:
     std::unique_ptr<_impl::SyncClient> create_sync_client() const REQUIRES(m_mutex);
 
     std::shared_ptr<SyncSession> get_existing_session_locked(const std::string& path) const REQUIRES(m_session_mutex);
-
-    void init_metadata(SyncClientConfig config, const std::string& app_id);
 
     // internally create a new logger - used by configure() and set_logger_factory()
     void do_make_logger() REQUIRES(m_mutex);

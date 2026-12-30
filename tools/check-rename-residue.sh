@@ -101,10 +101,7 @@ IDENTITY_PATTERNS=(
 #                            public configuration change, and the obvious
 #                            spelling (tesseras://) is poor; it is settled with
 #                            the rest of the protocol in Phase 1.
-#   mongodb-realm/          An App Services directory layout Tessera reads but
-#   realm-object-server      does not create. These name a foreign thing, so
-#                            they are correct as they stand.
-ALLOWED='"realm://"|"realms://"|"realm:"|"realms:"|mongodb-realm/|realm-object-server'
+ALLOWED='"realm://"|"realms://"|"realm:"|"realms:"'
 
 for pat in "${IDENTITY_PATTERNS[@]}"; do
     HITS=$(scan "$pat" | grep -Ev "$ALLOWED" || true)

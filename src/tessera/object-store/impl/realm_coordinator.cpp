@@ -187,10 +187,10 @@ void RealmCoordinator::set_config(const Realm::Config& config)
                     ErrorCodes::MismatchedConfig,
                     util::format("database at path '%1' already opened with different sync user.", config.path));
             }
-            if (m_config.sync_config->partition_value != config.sync_config->partition_value) {
+            if (m_config.sync_config->server_path != config.sync_config->server_path) {
                 throw LogicError(
                     ErrorCodes::MismatchedConfig,
-                    util::format("database at path '%1' already opened with different partition value.", config.path));
+                    util::format("database at path '%1' already opened with different server path.", config.path));
             }
         }
 #endif
@@ -498,9 +498,8 @@ void RealmCoordinator::init_external_helpers()
     // We may have reused an existing sync session that outlived its original
     // RealmCoordinator. If not, we need to create a new one now.
     if (m_config.sync_config && !m_sync_session) {
-        if (!m_config.sync_config->user || m_config.sync_config->user->state() == SyncUser::State::Removed) {
-            throw app::AppError(
-                ErrorCodes::ClientUserNotFound,
+        if (m_config.sync_config->user->state() == SyncUser::State::Removed) {
+            throw InvalidArgument(
                 util::format("Cannot start a sync session for user '%1' because this user has been removed.",
                              m_config.sync_config->user->user_id()));
         }

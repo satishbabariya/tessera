@@ -119,8 +119,6 @@ tessera/object-store/sectioned_results.hpp
 tessera/object-store/set.hpp
 tessera/object-store/shared_db.hpp
 tessera/object-store/sync/async_open_task.hpp
-tessera/object-store/sync/generic_network_transport.hpp
-tessera/object-store/sync/jwt.hpp
 tessera/object-store/sync/sync_client_config.hpp
 tessera/object-store/sync/sync_manager.hpp
 tessera/object-store/sync/sync_session.hpp
@@ -177,12 +175,6 @@ tessera/util/assert.hpp
 tessera/util/backtrace.hpp
 tessera/util/basic_system_errors.hpp
 tessera/util/bind_ptr.hpp
-tessera/util/bson/bson.hpp
-tessera/util/bson/indexed_map.hpp
-tessera/util/bson/max_key.hpp
-tessera/util/bson/min_key.hpp
-tessera/util/bson/mongo_timestamp.hpp
-tessera/util/bson/regular_expression.hpp
 tessera/util/buffer.hpp
 tessera/util/buffer_stream.hpp
 tessera/util/checked_mutex.hpp

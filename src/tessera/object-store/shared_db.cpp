@@ -40,7 +40,6 @@
 #include <tessera/util/scope_exit.hpp>
 
 #if TESSERA_ENABLE_SYNC
-#include <tessera/object-store/sync/impl/sync_file.hpp>
 #include <tessera/object-store/sync/sync_manager.hpp>
 #include <tessera/object-store/sync/sync_user.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>

@@ -19,18 +19,14 @@
 #ifndef TESSERA_OS_SYNC_USER_HPP
 #define TESSERA_OS_SYNC_USER_HPP
 
-#include <tessera/object-store/sync/jwt.hpp>
-#include <tessera/util/bson/bson.hpp>
+#include <tessera/status.hpp>
 #include <tessera/util/functional.hpp>
 
-#include <memory>
+#include <optional>
 #include <string>
-#include <vector>
+#include <string_view>
 
 namespace tessera {
-namespace app {
-struct AppError;
-} // namespace app
 class SyncManager;
 class SyncSession;
 
@@ -56,13 +52,8 @@ public:
         Removed = 2,
     };
 
-    /// Server-supplied unique id for this user.
+    /// Unique id for this user.
     virtual std::string user_id() const noexcept = 0;
-    /// Legacy uuids attached to this user. Only applicable to app::User.
-    virtual std::vector<std::string> legacy_identities() const
-    {
-        return {};
-    }
 
     virtual std::string access_token() const = 0;
     virtual State state() const = 0;
@@ -73,18 +64,16 @@ public:
 
     virtual SyncManager* sync_manager() = 0;
 
-    using CompletionHandler = util::UniqueFunction<void(std::optional<app::AppError>)>;
+    /// Called with the outcome of request_access_token(). ErrorCodes::AuthError means that this user cannot be
+    /// authenticated any more: the user is logged out, and each session's error handler gets the error. Any other
+    /// error is taken to be temporary, and the session tries again later.
+    using CompletionHandler = util::UniqueFunction<void(Status)>;
     // The sync server has told the client to log out the user
     // No completion handler as the user is already logged out server-side
     virtual void request_log_out() = 0;
-    // The sync server has told the client to refresh the user's location
-    virtual void request_refresh_location(CompletionHandler&&) = 0;
     // The sync server has told the client to refresh the user's access token
     virtual void request_access_token(CompletionHandler&&) = 0;
 
-    // Called whenever a Realm is opened with this user to enable deleting them
-    // when the user is removed
-    virtual void track_realm(std::string_view path) = 0;
     // if the action is BackUpThenDeleteRealm, the path where it was backed up is returned
     virtual std::string create_file_action(SyncFileAction action, std::string_view original_path,
                                            std::optional<std::string> requested_recovery_dir) = 0;

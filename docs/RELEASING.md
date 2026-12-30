@@ -33,7 +33,7 @@ cmake --install build.release --prefix "$PREFIX" > /dev/null
 
 for c in tools/check-*.sh tools/test-*.sh; do
   case "$c" in
-    *copyright*) "$c" 560 ;;
+    *copyright*) "$c" 545 ;;
     *)           "$c" "$PREFIX" ;;
   esac
 done

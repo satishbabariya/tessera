@@ -134,7 +134,7 @@ int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
         sync::Session::Config session_config;
         session_config.server_address = opt.server_address;
         session_config.server_port = opt.server_port;
-        session_config.realm_identifier = opt.path;
+        session_config.server_path = opt.path;
         session_config.service_identifier = "/tessera-sync";
         session_config.signed_user_token = opt.token;
         if (opt.tls) {

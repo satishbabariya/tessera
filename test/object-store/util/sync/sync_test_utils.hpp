@@ -22,8 +22,6 @@
 #include "util/test_file.hpp"
 #include "util/test_utils.hpp"
 
-#include <tessera/object-store/sync/generic_network_transport.hpp>
-#include <tessera/object-store/sync/impl/sync_file.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
 #include <tessera/object-store/thread_safe_reference.hpp>
 #include <tessera/sync/network/http.hpp>
@@ -118,93 +116,12 @@ util::Future<T> wait_for_future(util::Future<T>&& input, std::chrono::millisecon
     return std::move(pf.future);
 }
 
-struct ExpectedRealmPaths {
-    ExpectedRealmPaths(const std::string& base_path, const std::string& app_id, const std::string& user_identity,
-                       const std::vector<std::string>& legacy_identities, const std::string& partition);
-    std::string current_preferred_path;
-    std::string fallback_hashed_path;
-    std::string legacy_local_id_path;
-    std::string legacy_sync_path;
-    std::vector<std::string> legacy_sync_directories_to_make;
-};
-
-// Takes a string_view of a possibly quoted string (i.e. the string begins with '"' and ends with '"')
-// and returns an owned string without the quotes.
-std::string unquote_string(std::string_view possibly_quoted_string);
-
 #if TESSERA_ENABLE_SYNC
-
-template <typename Transport>
-const std::shared_ptr<app::GenericNetworkTransport> instance_of = std::make_shared<Transport>();
-
-std::ostream& operator<<(std::ostream& os, util::Optional<app::AppError> error);
-
 
 void wait_for_advance(Realm& realm);
 
 StatusWith<std::shared_ptr<Realm>> async_open_realm(const Realm::Config& config);
 std::shared_ptr<Realm> successfully_async_open_realm(const Realm::Config& config);
-
-app::Response do_http_request(const app::Request& request);
-
-class SynchronousTestTransport : public app::GenericNetworkTransport {
-public:
-    void send_request_to_server(const app::Request& request,
-                                util::UniqueFunction<void(const app::Response&)>&& completion) override
-    {
-        {
-            std::lock_guard barrier(m_mutex);
-        }
-        completion(do_http_request(request));
-    }
-
-    // A deliberate barrier: block() takes the lock and holds it across calls, so
-    // send_request_to_server above stalls on it until unblock() releases it.
-    // Clang's thread-safety analysis cannot follow an acquire and a release that
-    // live in different functions, and reported two warnings here in every
-    // translation unit including this header -- 22 of the 23
-    // -Wthread-safety-analysis warnings in a full build, which is what kept the
-    // one real warning, in db.cpp, from being visible.
-    void block() NO_THREAD_SAFETY_ANALYSIS
-    {
-        m_mutex.lock();
-    }
-    void unblock() NO_THREAD_SAFETY_ANALYSIS
-    {
-        m_mutex.unlock();
-    }
-
-private:
-    std::mutex m_mutex;
-};
-
-template <typename BaseTransport = SynchronousTestTransport>
-class HookedTransport : public BaseTransport {
-    static_assert(std::is_base_of_v<app::GenericNetworkTransport, BaseTransport>);
-
-public:
-    void send_request_to_server(const app::Request& request,
-                                util::UniqueFunction<void(const app::Response&)>&& completion) override
-    {
-        if (request_hook) {
-            if (auto simulated_response = request_hook(request)) {
-                return completion(*simulated_response);
-            }
-        }
-        BaseTransport::send_request_to_server(request, [&](app::Response response) mutable {
-            if (response_hook) {
-                response_hook(request, response);
-            }
-            completion(response);
-        });
-    }
-
-    // Optional handler for the request and response before it is returned to completion
-    util::UniqueFunction<void(const app::Request&, app::Response&)> response_hook;
-    // Optional handler for the request before it is sent to the server
-    util::UniqueFunction<std::optional<app::Response>(const app::Request&)> request_hook;
-};
-
 
 struct SocketProviderError {
     SocketProviderError(sync::HTTPStatus code, std::string message = "")

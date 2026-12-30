@@ -166,24 +166,10 @@ public:
         /// ProtocolEnvelope for information on default ports.
         port_type server_port = 0;
 
-        /// realm_identifier is  the virtual path by which the server identifies the
-        /// Realm.
-        /// When connecting to the mock C++ server, this path must always be an
-        /// absolute path, and must therefore always contain a leading slash (`/`).
-        /// Furthermore, each segment of the virtual path must consist of one or
-        /// more characters that are either alpha-numeric or in (`_`, `-`, `.`),
-        /// and each segment is not allowed to equal `.` or `..`, and must not end
-        /// with `.tess`, `.tess.lock`, or `.tess.management`. These rules are
-        /// necessary because the C++ server currently reserves the right to use the
-        /// specified path as part of the file system path of a Realm file.
-        /// On the MongoDB Realm-based Sync server, virtual paths are not coupled
-        /// to file system paths, and thus, these restrictions do not apply.
-        std::string realm_identifier = "";
-
-        // If the client has successfully contacted the server, then this will be
-        // set to true, otherwise it is false and the sync sessions will attempt
-        // to update the location info if the connection fails.
-        bool server_verified = false;
+        /// server_path is the path by which the server identifies the database.
+        /// It must start with a slash. See docs/server_path.md for what it can
+        /// contain.
+        std::string server_path = "";
 
         /// The user id of the logged in user for this sync session. This will be used
         /// along with the server_address/server_port/protocol_envelope to determine
@@ -194,42 +180,22 @@ public:
         /// ProtocolEnvelope.
         ProtocolEnvelope protocol_envelope = ProtocolEnvelope::realm;
 
-        /// service_identifier is a prefix that is prepended to the realm_identifier
+        /// service_identifier is a prefix that is prepended to the server_path
         /// in the HTTP GET request that initiates a sync connection. The value
         /// specified here must match with the server's expectation. Changing
         /// the value of service_identifier should be matched with a corresponding
         /// change in the C++ mock server.
         std::string service_identifier = "";
 
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
-        /// authorization_header_name is the name of the HTTP header containing
-        /// the Realm access token. The value of the HTTP header is "Bearer <token>".
-        /// authorization_header_name does not participate in session
-        /// multiplexing partitioning.
-        std::string authorization_header_name = "Authorization";
-
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
         /// custom_http_headers is a map of custom HTTP headers. The keys of the map
         /// are HTTP header names, and the values are the corresponding HTTP
         /// header values.
-        /// If "Authorization" is used as a custom header name,
-        /// authorization_header_name must be set to anther value.
         std::map<std::string, std::string> custom_http_headers;
 
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
         /// Controls whether the server certificate is verified for SSL
         /// connections. It should generally be true in production.
         bool verify_servers_ssl_certificate = true;
 
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
         /// ssl_trust_certificate_path is the path of a trust/anchor
         /// certificate used by the client to verify the server certificate.
         /// ssl_trust_certificate_path is only used if the protocol is ssl and
@@ -247,9 +213,6 @@ public:
         /// store is used otherwise.
         std::optional<std::string> ssl_trust_certificate_path;
 
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
         /// If Client::Config::ssl_verify_callback is set, that function is called
         /// to verify the certificate, unless verify_servers_ssl_certificate is
         /// false.
@@ -312,9 +275,6 @@ public:
         using ClientReset = sync::ClientReset;
         std::optional<ClientReset> client_reset_config;
 
-        ///
-        /// DEPRECATED - Will be removed in a future release
-        ///
         std::optional<SyncConfig::ProxyConfig> proxy_config;
 
         /// Set to true to cause the integration of the first received changeset
@@ -608,11 +568,11 @@ public:
     /// thread, and by multiple threads concurrently.
     void cancel_reconnect_delay();
 
-    /// Returns the app services connection id if the session is connected, otherwise
+    /// Returns the id that the server gave the connection if the session is connected, otherwise
     /// returns an empty string. This function blocks until the value is set from
     /// the event loop thread. If an error occurs, this will throw an ExceptionForStatus
     /// with the error.
-    std::string get_appservices_connection_id();
+    std::string get_connection_id();
 
 private:
     // This is a bare pointer rather than bind_ptr to avoid requiring the

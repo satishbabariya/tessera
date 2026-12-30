@@ -19,13 +19,9 @@
 #include <tessera/object-store/sync/sync_manager.hpp>
 
 #include <tessera/object-store/sync/impl/sync_client.hpp>
-#include <tessera/object-store/sync/impl/sync_file.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
 #include <tessera/object-store/sync/sync_user.hpp>
 #include <tessera/object-store/util/uuid.hpp>
-
-#include <tessera/util/sha_crypto.hpp>
-#include <tessera/util/hex_dump.hpp>
 
 #include <tessera/exceptions.hpp>
 
@@ -395,14 +391,18 @@ void SyncManager::close_all_sessions()
     get_sync_client().wait_for_session_terminations();
 }
 
-void SyncManager::set_sync_route(std::string sync_route, bool verified)
+void SyncManager::set_server_url(std::string server_url)
 {
-    TESSERA_ASSERT(!sync_route.empty()); // Cannot be set to empty string
-    {
-        util::CheckedLockGuard lock(m_mutex);
-        m_sync_route = sync_route;
-        m_sync_route_verified = verified;
-    }
+    if (server_url.empty())
+        throw InvalidArgument("The server URL cannot be empty");
+    util::CheckedLockGuard lock(m_mutex);
+    m_server_url = std::move(server_url);
+}
+
+std::string SyncManager::server_url() const
+{
+    util::CheckedLockGuard lock(m_mutex);
+    return m_server_url;
 }
 
 void SyncManager::restart_all_sessions()

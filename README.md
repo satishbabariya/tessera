@@ -298,7 +298,7 @@ server and open a synchronized Realm with that user:
 #include <tessera/object-store/sync/token_user.hpp>
 
 auto manager = tessera::SyncManager::create(tessera::SyncClientConfig{});
-manager->set_sync_route("wss://sync.example.com/tessera-sync", true);
+manager->set_server_url("wss://sync.example.com/tessera-sync");
 
 auto user = tessera::TokenUser::create(manager, "alice", token, [](auto done) {
     // Ask your own login service for a new token, then:
@@ -307,9 +307,12 @@ auto user = tessera::TokenUser::create(manager, "alice", token, [](auto done) {
 
 tessera::Realm::Config config;
 config.path = "alice.tess";
-config.sync_config = std::make_shared<tessera::SyncConfig>(user, "partition");
+config.sync_config = std::make_shared<tessera::SyncConfig>(user, "/teams/42");
 auto realm = tessera::Realm::get_shared_realm(config);
 ```
+
+`/teams/42` names the database on the server. Every client that uses the same
+[server path](docs/server_path.md) gets the same data.
 
 When the server refuses the token, at the handshake or because it expired
 while connected, sync calls the refresher and reconnects with what it returns.
@@ -383,7 +386,7 @@ headers used under [Self-hosting](#self-hosting) are not reachable from either
 tier, and never were.
 
 The full list of headers you are meant to include is
-[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 36 of them, grouped
+[`tools/api-entry-points.txt`](tools/api-entry-points.txt): 34 of them, grouped
 by target, with the extension points marked as such. It is not documentation
 that can drift, because `tools/check-surface-is-reachable.sh` compiles every
 entry in it against the installed package on every build and fails if any
@@ -398,8 +401,8 @@ about the headers that installed without any entry point reaching them at all.
 Forty-two of those have since been withdrawn -- the package went from 243
 installed headers to 201 -- and the rest turned out to be genuine API that no
 document had ever named, which is what writing the list down settled. One more
-went with flexible sync, which Tessera's server never spoke, and one arrived with
-`TokenUser`: 201 install now.
+went with flexible sync, which Tessera's server never spoke, one arrived with
+`TokenUser`, and eight went with what was left of App Services: 193 install now.
 
 ## Documentation
 

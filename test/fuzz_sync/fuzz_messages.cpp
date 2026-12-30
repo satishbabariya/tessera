@@ -66,7 +66,7 @@ struct MessageSink {
     {                                                                                                                \
         (read(args), ...);                                                                                           \
     }
-    SINK(receive_appservices_request_id)
+    SINK(receive_connection_id)
     SINK(receive_bind_message)
     SINK(receive_download_message)
     SINK(receive_error_message)

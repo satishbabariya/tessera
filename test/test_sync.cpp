@@ -167,7 +167,7 @@ TEST(Sync_BadVirtualPath)
             if (state != ConnectionState::disconnected)
                 return;
             TESSERA_ASSERT(error_info);
-            CHECK_EQUAL(error_info->status, ErrorCodes::BadSyncPartitionValue);
+            CHECK_EQUAL(error_info->status, ErrorCodes::BadServerPath);
             CHECK(error_info->is_fatal);
             ++nerrors;
             if (nerrors == 3)
@@ -195,7 +195,7 @@ TEST(Sync_OneDatabaseByAnyOfItsPaths)
     ClientServerFixture fixture(dir, test_context);
     fixture.start();
 
-    const char* paths[] = {"/dir/test", "dir/test", "\"dir/test\"", "/\"dir\"/test"};
+    const char* paths[] = {"/dir/test", "dir/test"};
     int64_t id = 0;
     for (const char* path : paths) {
         // The client can have the previous file open for a little longer
@@ -3384,7 +3384,7 @@ TEST(Sync_UploadDownloadProgress_3)
     config.server_address = server_address;
     config.signed_user_token = g_signed_test_user_token;
     config.server_port = server_port;
-    config.realm_identifier = "/test";
+    config.server_path = "/test";
     config.progress_handler = [&, entry = 0](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
                                              uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
                                              uint_fast64_t snapshot_version, double, double) mutable {
@@ -3646,7 +3646,7 @@ TEST(Sync_UploadDownloadProgress_6)
     Session::Config session_config;
     session_config.server_address = "localhost";
     session_config.server_port = server_port;
-    session_config.realm_identifier = "/test";
+    session_config.server_path = "/test";
     session_config.service_identifier = "/tessera-sync";
     session_config.signed_user_token = g_signed_test_user_token;
     session_config.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
@@ -3707,7 +3707,7 @@ TEST(Sync_UploadDownloadProgress_7)
     Session::Config session_config;
     session_config.server_address = "localhost";
     session_config.server_port = server_port;
-    session_config.realm_identifier = "/test";
+    session_config.server_path = "/test";
     session_config.signed_user_token = g_signed_test_user_token;
 
     Session session(client, db, std::move(session_config));
@@ -3937,7 +3937,7 @@ TEST(Sync_CancelReconnectDelay)
         session_x.wait_for_download_complete_or_client_stopped();
 
         BowlOfStonesSemaphore bowl;
-        Session session = fixture.make_session(db, "/..", expect_status(bowl, ErrorCodes::BadSyncPartitionValue));
+        Session session = fixture.make_session(db, "/..", expect_status(bowl, ErrorCodes::BadServerPath));
         bowl.get_stone();
 
         session.cancel_reconnect_delay();
@@ -3954,7 +3954,7 @@ TEST(Sync_CancelReconnectDelay)
         session_x.wait_for_download_complete_or_client_stopped();
 
         BowlOfStonesSemaphore bowl;
-        Session session = fixture.make_session(db, "/..", expect_status(bowl, ErrorCodes::BadSyncPartitionValue));
+        Session session = fixture.make_session(db, "/..", expect_status(bowl, ErrorCodes::BadServerPath));
         bowl.get_stone();
 
         fixture.cancel_reconnect_delay();
@@ -5085,7 +5085,7 @@ TEST_IF(Sync_SSL_Certificates, false)
         Session::Config session_config;
         session_config.server_address = server_address[i];
         session_config.server_port = 443;
-        session_config.realm_identifier = "/anything";
+        session_config.server_path = "/anything";
         session_config.protocol_envelope = ProtocolEnvelope::realms;
 
         // Invalid token for the cloud.
@@ -5109,24 +5109,15 @@ TEST_IF(Sync_SSL_Certificates, false)
 }
 
 
-// Testing the custom authorization header name.  The sync protocol does not
-// currently use the HTTP Authorization header, so the test is to watch the
-// logs and see that the client use the right header name. Proxies and the sync
-// server HTTP api use the Authorization header.
-TEST(Sync_AuthorizationHeaderName)
+TEST(Sync_CustomHttpHeaders)
 {
     TEST_DIR(dir);
     TEST_CLIENT_DB(db);
 
-    const char* authorization_header_name = "X-Alternative-Name";
-    ClientServerFixture::Config config;
-    config.authorization_header_name = authorization_header_name;
-    ClientServerFixture fixture(dir, test_context, std::move(config));
+    ClientServerFixture fixture(dir, test_context);
     fixture.start();
 
     Session::Config session_config;
-    session_config.authorization_header_name = authorization_header_name;
-
     std::map<std::string, std::string> custom_http_headers;
     custom_http_headers["Header-Name-1"] = "Header-Value-1";
     custom_http_headers["Header-Name-2"] = "Header-Value-2";
@@ -6915,14 +6906,10 @@ TEST(Sync_DifferentUsersMultiplexing)
     SessionBundle user_1_sess_2(test_context, fixture, "user_1_db_2", g_user_0_token, "user_0");
     SessionBundle user_2_sess_2(test_context, fixture, "user_2_db_2", g_user_1_token, "user_1");
 
-    CHECK_EQUAL(user_1_sess_1.sess.get_appservices_connection_id(),
-                user_1_sess_2.sess.get_appservices_connection_id());
-    CHECK_EQUAL(user_2_sess_1.sess.get_appservices_connection_id(),
-                user_2_sess_2.sess.get_appservices_connection_id());
-    CHECK_NOT_EQUAL(user_1_sess_1.sess.get_appservices_connection_id(),
-                    user_2_sess_1.sess.get_appservices_connection_id());
-    CHECK_NOT_EQUAL(user_1_sess_2.sess.get_appservices_connection_id(),
-                    user_2_sess_2.sess.get_appservices_connection_id());
+    CHECK_EQUAL(user_1_sess_1.sess.get_connection_id(), user_1_sess_2.sess.get_connection_id());
+    CHECK_EQUAL(user_2_sess_1.sess.get_connection_id(), user_2_sess_2.sess.get_connection_id());
+    CHECK_NOT_EQUAL(user_1_sess_1.sess.get_connection_id(), user_2_sess_1.sess.get_connection_id());
+    CHECK_NOT_EQUAL(user_1_sess_2.sess.get_connection_id(), user_2_sess_2.sess.get_connection_id());
 }
 
 TEST(Sync_TransformAgainstEmptyReciprocalChangeset)

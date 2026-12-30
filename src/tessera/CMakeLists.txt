@@ -102,8 +102,6 @@ set(UTIL_SOURCES
     util/random.cpp
     util/resource_limits.cpp
     util/uri.cpp
-    util/bson/bson.cpp
-    util/bson/regular_expression.cpp
 )
 
 set(TESSERA_INSTALL_HEADERS
@@ -215,12 +213,6 @@ set(TESSERA_INSTALL_HEADERS
     util/backtrace.hpp
     util/basic_system_errors.hpp
     util/bind_ptr.hpp
-    util/bson/bson.hpp
-    util/bson/indexed_map.hpp
-    util/bson/max_key.hpp
-    util/bson/min_key.hpp
-    util/bson/mongo_timestamp.hpp
-    util/bson/regular_expression.hpp
     util/buffer.hpp
     util/buffer_stream.hpp
     util/checked_mutex.hpp

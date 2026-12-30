@@ -23,9 +23,9 @@ namespace tessera {
 /// TokenUser. The sync server verifies the token at the WebSocket handshake.
 ///
 ///     auto manager = SyncManager::create(SyncClientConfig{});
-///     manager->set_sync_route("wss://sync.example.com/tessera-sync", true);
+///     manager->set_server_url("wss://sync.example.com/tessera-sync");
 ///     auto user = TokenUser::create(manager, "alice", token);
-///     config.sync_config = std::make_shared<SyncConfig>(user, "partition");
+///     config.sync_config = std::make_shared<SyncConfig>(user, "/teams/42");
 ///
 /// When the server refuses the token (it has expired, or was never valid),
 /// sync calls the refresher, if one was given, for a new token. A user with no
@@ -106,9 +106,7 @@ public:
     bool access_token_refresh_required() const override REQUIRES(!m_mutex);
     SyncManager* sync_manager() override;
     void request_log_out() override REQUIRES(!m_mutex);
-    void request_refresh_location(CompletionHandler&&) override;
     void request_access_token(CompletionHandler&&) override REQUIRES(!m_mutex);
-    void track_realm(std::string_view path) override;
     std::string create_file_action(SyncFileAction action, std::string_view original_path,
                                    std::optional<std::string> requested_recovery_dir) override REQUIRES(!m_mutex);
 
