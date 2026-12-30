@@ -275,7 +275,7 @@ tessera_value_t to_c(const Mixed& mixed, TableKey target)
 
 TESSERA_C_API void tessera_release(void* handle)
 {
-    delete static_cast<Handle*>(handle);
+    delete static_cast<HandleBase*>(handle);
 }
 
 TESSERA_C_API void tessera_free(void* memory)

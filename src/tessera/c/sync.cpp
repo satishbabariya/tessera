@@ -28,19 +28,19 @@
 using namespace tessera;
 using namespace tessera::c;
 
-struct tessera_sync_client : Handle {
+struct tessera_sync_client : HandleBase {
     std::shared_ptr<SyncManager> manager;
 };
 
-struct tessera_user : Handle {
-    std::shared_ptr<TokenUser> user;
+struct tessera_user : HandleBase {
+    std::shared_ptr<tessera::TokenUser> user;
 };
 
-struct tessera_sync_config : Handle {
+struct tessera_sync_config : HandleBase {
     std::shared_ptr<SyncConfig> config;
 };
 
-struct tessera_sync_session : Handle {
+struct tessera_sync_session : HandleBase {
     explicit tessera_sync_session(std::shared_ptr<SyncSession> session)
         : session(std::move(session))
     {
@@ -48,11 +48,11 @@ struct tessera_sync_session : Handle {
     const std::shared_ptr<SyncSession> session;
 };
 
-struct tessera_open_task : Handle {
+struct tessera_open_task : HandleBase {
     std::shared_ptr<AsyncOpenTask> task;
 };
 
-struct tessera_token_request : Handle {
+struct tessera_token_request : HandleBase {
     using Done = util::UniqueFunction<void(StatusWith<std::string>)>;
 
     explicit tessera_token_request(Done done)
@@ -201,15 +201,15 @@ TESSERA_C_API tessera_errno_e tessera_user_new(tessera_sync_client_t* client, co
         TESSERA_C_STRING(user_id);
         TESSERA_C_STRING(access_token);
         auto& out = TESSERA_C_DEREF(out_user);
-        TokenUser::Refresher refresher;
+        tessera::TokenUser::Refresher refresher;
         if (token_callback) {
             refresher = [token_callback, data](tessera_token_request::Done done) {
                 token_callback(data.get(), new tessera_token_request(std::move(done)));
             };
         }
         auto handle = std::make_unique<tessera_user>();
-        handle->user = TokenUser::create(manager, user_id, access_token, std::move(refresher),
-                                         file_actions_path ? file_actions_path : "");
+        handle->user = tessera::TokenUser::create(manager, user_id, access_token, std::move(refresher),
+                                                  file_actions_path ? file_actions_path : "");
         out = handle.release();
     });
 }

@@ -37,13 +37,14 @@
 #include <vector>
 
 namespace tessera::c {
-
-/// Every handle derives from this, and from this first: tessera_release() has only a void*, which must be a Handle*.
-struct Handle {
-    Handle() = default;
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-    virtual ~Handle() = default;
+/// Not named Handle, and TokenUser is not written without its namespace, as macOS and Windows have those names too.
+/// Every handle derives from this, and from this first: tessera_release() has only a void*, which must be a
+/// HandleBase*.
+struct HandleBase {
+    HandleBase() = default;
+    HandleBase(const HandleBase&) = delete;
+    HandleBase& operator=(const HandleBase&) = delete;
+    virtual ~HandleBase() = default;
 };
 
 /// Remember the exception that is being handled for tessera_last_error_message().
@@ -172,11 +173,11 @@ void check_collection(const Collection& collection, Access access = Access::Read
 
 } // namespace tessera::c
 
-struct tessera_config : tessera::c::Handle {
+struct tessera_config : tessera::c::HandleBase {
     tessera::DatabaseConfig config;
 };
 
-struct tessera_database : tessera::c::Handle {
+struct tessera_database : tessera::c::HandleBase {
     explicit tessera_database(tessera::SharedDatabase database)
         : database(std::move(database))
     {
@@ -184,18 +185,18 @@ struct tessera_database : tessera::c::Handle {
     const tessera::SharedDatabase database;
 };
 
-struct tessera_schema : tessera::c::Handle {
+struct tessera_schema : tessera::c::HandleBase {
     std::vector<tessera::ObjectSchema> classes;
 };
 
-struct tessera_scheduler : tessera::c::Handle {
+struct tessera_scheduler : tessera::c::HandleBase {
     std::shared_ptr<tessera::c::Scheduler> scheduler;
 };
 
 // Destroying one of the accessors below also stops the notifications that were registered on it. A subscription
 // shares it with the handle, so that the one can be released before the other.
 
-struct tessera_object : tessera::c::Handle {
+struct tessera_object : tessera::c::HandleBase {
     explicit tessera_object(tessera::Object object)
         : shared(std::make_shared<tessera::Object>(std::move(object)))
         , object(*shared)
@@ -205,7 +206,7 @@ struct tessera_object : tessera::c::Handle {
     tessera::Object& object;
 };
 
-struct tessera_list : tessera::c::Handle {
+struct tessera_list : tessera::c::HandleBase {
     explicit tessera_list(tessera::List list)
         : shared(std::make_shared<tessera::List>(std::move(list)))
         , collection(*shared)
@@ -215,7 +216,7 @@ struct tessera_list : tessera::c::Handle {
     tessera::List& collection;
 };
 
-struct tessera_set : tessera::c::Handle {
+struct tessera_set : tessera::c::HandleBase {
     explicit tessera_set(tessera::object_store::Set set)
         : shared(std::make_shared<tessera::object_store::Set>(std::move(set)))
         , collection(*shared)
@@ -225,7 +226,7 @@ struct tessera_set : tessera::c::Handle {
     tessera::object_store::Set& collection;
 };
 
-struct tessera_dictionary : tessera::c::Handle {
+struct tessera_dictionary : tessera::c::HandleBase {
     explicit tessera_dictionary(tessera::object_store::Dictionary dictionary)
         : shared(std::make_shared<tessera::object_store::Dictionary>(std::move(dictionary)))
         , collection(*shared)
@@ -235,7 +236,7 @@ struct tessera_dictionary : tessera::c::Handle {
     tessera::object_store::Dictionary& collection;
 };
 
-struct tessera_results : tessera::c::Handle {
+struct tessera_results : tessera::c::HandleBase {
     explicit tessera_results(tessera::Results results)
         : shared(std::make_shared<tessera::Results>(std::move(results)))
         , results(*shared)
@@ -245,7 +246,7 @@ struct tessera_results : tessera::c::Handle {
     tessera::Results& results;
 };
 
-struct tessera_reference : tessera::c::Handle {
+struct tessera_reference : tessera::c::HandleBase {
     tessera_reference(tessera::ThreadSafeReference reference, std::string path)
         : reference(std::move(reference))
         , path(std::move(path))
@@ -256,7 +257,7 @@ struct tessera_reference : tessera::c::Handle {
     const std::string path;
 };
 
-struct tessera_subscription : tessera::c::Handle {
+struct tessera_subscription : tessera::c::HandleBase {
     /// `source` is what the token is for. It is kept until after the token has stopped the notifications.
     tessera_subscription(std::shared_ptr<const void> source, tessera::NotificationToken token)
         : m_stop([source = std::move(source), token = std::move(token)]() mutable {

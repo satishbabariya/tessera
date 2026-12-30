@@ -298,7 +298,7 @@ std::unique_ptr<tessera_reference> make_collection_reference(const Handle& handl
                                                collection.get_database()->config().path);
 }
 
-std::unique_ptr<tessera_reference> make_reference(const Handle& handle)
+std::unique_ptr<tessera_reference> make_reference(const HandleBase& handle)
 {
     if (auto object = dynamic_cast<const tessera_object*>(&handle)) {
         auto& database = *object->object.get_database();
@@ -364,7 +364,7 @@ TESSERA_C_API tessera_errno_e tessera_reference_new(const void* handle, tessera_
         if (!handle)
             throw_null_argument("handle");
         auto& out = TESSERA_C_DEREF(out_reference);
-        out = make_reference(*static_cast<const Handle*>(handle)).release();
+        out = make_reference(*static_cast<const HandleBase*>(handle)).release();
     });
 }
 
