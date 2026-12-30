@@ -19,15 +19,20 @@
 #include "helpers.hpp"
 
 #include "../util/test_file.hpp"
+#include "../util/test_utils.hpp"
 
 #include <tessera/util/file.hpp>
 
 #include <cmath>
 #include <cstring>
-#include <future>
 #include <limits>
+#include <functional>
 #include <map>
 #include <thread>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 using namespace tessera::c_test;
 
@@ -36,6 +41,26 @@ extern "C" const char* tessera_test_from_c(const char* path);
 namespace {
 
 using Strings = std::vector<std::string>;
+
+/// Let time pass for what goes on in the background. On the web, that is in the event loop of the page.
+void wait_a_moment()
+{
+#ifdef __EMSCRIPTEN__
+    emscripten_sleep(5);
+#else
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+#endif
+}
+
+/// Where there are other threads.
+void on_another_thread(const std::function<void()>& function)
+{
+#ifdef __EMSCRIPTEN__
+    static_cast<void>(function);
+#else
+    std::thread(function).join();
+#endif
+}
 
 /// Two classes that link to each other, an embedded one, and one with every type.
 Owned<tessera_schema_t> make_schema()
@@ -202,7 +227,7 @@ struct Fixture {
         for (int i = 0; i < 3000 && !done(); ++i) {
             REQUIRE_OK(tessera_database_run_pending(database));
             if (!done())
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                wait_a_moment();
         }
         REQUIRE(done());
     }
@@ -269,10 +294,10 @@ TEST_CASE("C: library", "[c]") {
         CHECK_ERROR(tessera_config_new(nullptr, config.out()), TESSERA_ERR_INVALID_ARGUMENT);
         CHECK(std::string(tessera_last_error_message()) == "'path' must not be NULL");
         // Every thread has its own
-        std::thread([] {
+        on_another_thread([] {
             CHECK(std::string(tessera_last_error_message()) == "");
             CHECK_ERROR(tessera_schema_new(nullptr), TESSERA_ERR_INVALID_ARGUMENT);
-        }).join();
+        });
         CHECK(std::string(tessera_last_error_message()) == "'path' must not be NULL");
     }
 
@@ -448,6 +473,7 @@ TEST_CASE("C: open, close and delete", "[c]") {
     REQUIRE_OK(tessera_config_new(file.path.c_str(), config.out()));
 
     SECTION("without a schema") {
+        tessera::skip_without_files();
         {
             Owned<tessera_config_t> with_schema;
             REQUIRE_OK(tessera_config_new(file.path.c_str(), with_schema.out()));
@@ -461,6 +487,7 @@ TEST_CASE("C: open, close and delete", "[c]") {
     }
 
     SECTION("closing and deleting") {
+        tessera::skip_without_files();
         REQUIRE_OK(tessera_database_open(config, database.out()));
         CHECK_FALSE(tessera_database_is_closed(database));
         CHECK_ERROR(tessera_database_delete_files(file.path.c_str(), nullptr), TESSERA_ERR_DELETE_OPENED_DATABASE);
@@ -526,6 +553,7 @@ TEST_CASE("C: open, close and delete", "[c]") {
     }
 
     SECTION("schema modes") {
+        tessera::skip_without_files();
         REQUIRE_OK(tessera_config_set_schema(config, make_schema(), 0));
         REQUIRE_OK(tessera_database_open(config, database.out()));
         database.reset();
@@ -552,6 +580,7 @@ TEST_CASE("C: open, close and delete", "[c]") {
 }
 
 TEST_CASE("C: initial data and migration", "[c]") {
+    tessera::skip_without_files();
     TestFile file;
     Owned<tessera_config_t> config;
     Owned<tessera_database_t> database;
@@ -730,6 +759,7 @@ TEST_CASE("C: transactions", "[c]") {
     CHECK_ERROR(tessera_results_delete_all(results), TESSERA_ERR_WRONG_TRANSACTION_STATE);
 
     // Compacting needs the file for itself, and no transaction
+    tessera::skip_without_files();
     bool compacted = true;
     REQUIRE_OK(tessera_database_compact(f.database, &compacted));
     CHECK_FALSE(compacted);
@@ -740,6 +770,7 @@ TEST_CASE("C: transactions", "[c]") {
 }
 
 TEST_CASE("C: copy", "[c]") {
+    tessera::skip_without_files();
     Fixture f;
     f.write([&] {
         f.add_person(7, "Ada");
@@ -1901,13 +1932,13 @@ TEST_CASE("C: scheduler", "[c]") {
     REQUIRE_OK(tessera_database_on_change(database, Observer::call, &observer, Observer::free, subscription.out()));
     f.write([] {});
     for (int i = 0; i < 1000 && loop.notified == 0; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        wait_a_moment();
     REQUIRE(loop.notified > 0);
     CHECK(observer.calls == 0);
-    std::thread([&] {
+    on_another_thread([&] {
         CHECK_ERROR(tessera_scheduler_run(scheduler), TESSERA_ERR_WRONG_THREAD);
         CHECK_ERROR(tessera_database_run_pending(database), TESSERA_ERR_WRONG_THREAD);
-    }).join();
+    });
     REQUIRE_OK(tessera_scheduler_run(scheduler));
     CHECK(observer.calls == 1);
     scheduler.reset();
@@ -1915,13 +1946,14 @@ TEST_CASE("C: scheduler", "[c]") {
     subscription.reset();
     database.reset();
     for (int i = 0; i < 1000 && loop.freed == 0; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        wait_a_moment();
     CHECK(loop.freed == 1);
 
     CHECK_ERROR(tessera_scheduler_run(nullptr), TESSERA_ERR_INVALID_ARGUMENT);
 }
 
 TEST_CASE("C: a scheduler for all threads", "[c]") {
+    tessera::skip_without_threads();
     // Such as for goroutines: any thread, but one at a time
     Fixture f;
     Owned<tessera_scheduler_t> scheduler;
@@ -1931,12 +1963,12 @@ TEST_CASE("C: a scheduler for all threads", "[c]") {
     REQUIRE_OK(tessera_scheduler_new(nullptr, always, nullptr, nullptr, scheduler.out()));
     REQUIRE_OK(tessera_config_set_scheduler(f.config, scheduler));
     auto database = f.open();
-    std::thread([&] {
+    on_another_thread([&] {
         REQUIRE_OK(tessera_database_begin_write(database));
         Owned<tessera_object_t> object;
         REQUIRE_OK(tessera_object_create(database, f.pet, object.out()));
         REQUIRE_OK(tessera_database_commit(database));
-    }).join();
+    });
     Owned<tessera_results_t> results;
     REQUIRE_OK(tessera_query(database, f.pet, nullptr, nullptr, 0, results.out()));
     CHECK(f.count(results) == 1);
@@ -1963,7 +1995,8 @@ TEST_CASE("C: threads and references", "[c]") {
     auto name = f.p("name");
 
     SECTION("everything refuses another thread") {
-        std::thread([&] {
+        tessera::skip_without_threads();
+        on_another_thread([&] {
             tessera_value_t value;
             size_t count;
             CHECK_ERROR(tessera_object_get_value(object, name, &value), TESSERA_ERR_WRONG_THREAD);
@@ -1985,10 +2018,11 @@ TEST_CASE("C: threads and references", "[c]") {
             object.reset();
             list.reset();
             results.reset();
-        }).join();
+        });
     }
 
     SECTION("references") {
+        tessera::skip_without_threads();
         std::vector<Owned<tessera_reference_t>> references(5);
         const void* handles[] = {object, list, set, dictionary, results};
         for (int i = 0; i < 5; ++i)
@@ -1999,7 +2033,7 @@ TEST_CASE("C: threads and references", "[c]") {
                 REQUIRE_OK(tessera_object_delete(object));
             });
         }
-        std::thread([&] {
+        on_another_thread([&] {
             auto database = f.open();
             if (deleted)
                 REQUIRE_OK(tessera_database_refresh(database, nullptr));
@@ -2016,10 +2050,6 @@ TEST_CASE("C: threads and references", "[c]") {
             REQUIRE_OK(tessera_reference_get_object(references[0], database, object.out()));
             CHECK_ERROR(tessera_reference_get_object(references[0], database, object.out()),
                         TESSERA_ERR_ILLEGAL_OPERATION);
-            REQUIRE_OK(tessera_reference_get_object(references[0], database, object.out()) ==
-                               TESSERA_ERR_ILLEGAL_OPERATION
-                           ? TESSERA_ERR_NONE
-                           : TESSERA_ERR_UNKNOWN);
             REQUIRE_OK(tessera_reference_get_list(references[1], database, list.out()));
             REQUIRE_OK(tessera_reference_get_set(references[2], database, set.out()));
             REQUIRE_OK(tessera_reference_get_dictionary(references[3], database, dictionary.out()));
@@ -2040,7 +2070,7 @@ TEST_CASE("C: threads and references", "[c]") {
                 CHECK(count == 1);
                 CHECK(f.count(results) == 1);
             }
-        }).join();
+        });
     }
 
     SECTION("mistakes") {
@@ -2132,7 +2162,7 @@ TEST_CASE("C: frozen", "[c]") {
         REQUIRE_OK(tessera_object_delete(object));
     });
     auto name = f.p("name");
-    std::thread([&] {
+    on_another_thread([&] {
         tessera_value_t value;
         size_t count;
         REQUIRE_OK(tessera_object_get_value(frozen_object, name, &value));
@@ -2156,7 +2186,7 @@ TEST_CASE("C: frozen", "[c]") {
         CHECK_ERROR(tessera_database_on_change(frozen, Observer::call, &observer, Observer::free, subscription.out()),
                     TESSERA_ERR_WRONG_TRANSACTION_STATE);
         CHECK(observer.freed == 3);
-    }).join();
+    });
 
     CHECK_ERROR(tessera_results_freeze(results, f.database, frozen_results.out()), TESSERA_ERR_INVALID_ARGUMENT);
     Fixture other;

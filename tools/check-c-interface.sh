@@ -52,7 +52,9 @@ report "the header differs from tools/c-interface-symbols.txt" "$(cat "$LIST")" 
 if [ "$(uname -s)" = "Darwin" ]; then
     exported=$(nm -gU "$LIBRARY" | awk '{print $NF}' | sed 's/^_//' | sort)
 else
-    exported=$(nm -D --defined-only "$LIBRARY" | awk '$2 != "A" {print $NF}' | sed 's/@.*//' | sort)
+    # A small letter is a local symbol, except for u, v and w. On ARM, thread-local
+    # variables are in this list as such. "A" is the name of a version.
+    exported=$(nm -D --defined-only "$LIBRARY" | awk '$2 ~ /^[B-Zuvw]$/ {print $NF}' | sed 's/@.*//' | sort)
 fi
 report "the library does not export exactly the functions of its header" "$declared" "$exported" || FAIL=1
 

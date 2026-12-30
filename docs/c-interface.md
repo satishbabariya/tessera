@@ -91,6 +91,8 @@ on a thread of its own, and then has to get back to yours. There are two ways:
 * **You do not.** Call `tessera_database_run_pending()` from time to time, or
   `tessera_database_refresh()` when you want the newest data.
 
+On the web, both only work after your code has returned to the event loop of the page.
+
 A transaction that you begin yourself delivers what is waiting, too.
 
 ## Sync
