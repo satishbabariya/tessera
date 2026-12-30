@@ -39,9 +39,9 @@ from your system package manager.
 
 Every pull request builds and runs all three test suites on **macOS (Apple
 clang, arm64)** and **Linux x86-64 (gcc-13 and clang-18)**, in Debug and
-Release, and on **Linux ARM64 (gcc-13)** in Debug. A nightly run builds and
-tests on **Windows (MSVC)**, runs the suites under three sanitizers, and
-compiles for iOS, Android and WASM. Linux ARM64 and Windows do not gate merges.
+Release, and on **Linux ARM64 (gcc-13)** and **Windows (MSVC)** in Debug. A
+nightly run runs the suites under three sanitizers, and compiles for iOS, Android
+and WASM.
 
 The caveat worth stating rather than implying: iOS, Android and WASM are
 compiled, not tested. The Android build includes sync, the server and

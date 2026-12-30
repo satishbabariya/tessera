@@ -34,7 +34,7 @@ Xcode's command-line tools provide Apple clang. With Homebrew:
 ### Windows
 
 Visual Studio with the C++ workload, and vcpkg for the two dependencies. This
-is what the nightly Windows job does:
+is what the Windows job of every pull request does:
 
     vcpkg install zlib:x64-windows openssl:x64-windows
     cmake -B build -DCMAKE_TOOLCHAIN_FILE="%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake" ^

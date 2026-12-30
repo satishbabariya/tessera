@@ -85,19 +85,20 @@ argument.
 
 ## What has to pass before a pull request can merge
 
-Six checks are required on `main`, and GitHub will not let a pull request merge
-until all six are green:
+Eight checks are required on `main`, and GitHub will not let a pull request merge
+until all eight are green:
 
 ```
 ubuntu-latest gcc Debug      ubuntu-latest gcc Release
 ubuntu-latest clang Debug    macos-latest clang Debug
-macos-latest clang Release   changelog
+macos-latest clang Release   ubuntu-24.04-arm gcc Debug
+windows-latest msvc Debug    changelog
 ```
 
 That is a branch protection rule rather than anything in this repository, so it
 is written down here: an invisible setting is one nobody can plan around.
 
-Three details of how it is configured, each deliberate:
+Four details of how it is configured, each deliberate:
 
 - **Branches do not have to be up to date with `main` before merging.** Requiring
   that would force a rebase and a fresh CI run for every merge whenever anything
@@ -106,6 +107,8 @@ Three details of how it is configured, each deliberate:
 - **Administrators are not bound by it.** The rule exists to stop a red build
   merging by accident, not to leave the maintainer unable to land a fix when
   something is broken.
+- **The nightly jobs are not required.** They are slow, and the ones that need a
+  macOS machine can wait for hours when GitHub is short of them.
 - **`CodeRabbit` is not required.** It is a review bot; if it stopped running,
   requiring it would block every merge.
 
