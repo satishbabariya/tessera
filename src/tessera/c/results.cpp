@@ -180,7 +180,8 @@ TESSERA_C_API tessera_errno_e tessera_results_count(tessera_results_t* results, 
 {
     return guard([&] {
         auto& source = check_results(results, "results");
-        TESSERA_C_DEREF(out_count) = source.size();
+        auto& out = TESSERA_C_DEREF(out_count);
+        out = source.size();
     });
 }
 
@@ -189,7 +190,8 @@ TESSERA_C_API tessera_errno_e tessera_results_get_value(tessera_results_t* resul
 {
     return guard([&] {
         auto& source = check_results(results, "results");
-        TESSERA_C_DEREF(out_value) = to_c(source.get_any(index));
+        auto& out = TESSERA_C_DEREF(out_value);
+        out = to_c(source.get_any(index));
     });
 }
 

@@ -382,7 +382,8 @@ TESSERA_C_API tessera_errno_e tessera_object_get(tessera_database_t* database, t
 {
     return guard([&] {
         auto& source = TESSERA_C_DEREF(database).database;
-        TESSERA_C_DEREF(out_object) = new_object(source, ObjLink(TableKey(link.class_key), ObjKey(link.object_key)));
+        auto& out = TESSERA_C_DEREF(out_object);
+        out = new_object(source, ObjLink(TableKey(link.class_key), ObjKey(link.object_key)));
     });
 }
 
@@ -765,7 +766,8 @@ TESSERA_C_API tessera_errno_e tessera_list_freeze(const tessera_list_t* list, co
 {
     return guard([&] {
         auto& source = TESSERA_C_DEREF(list).collection;
-        TESSERA_C_DEREF(out_list) = freeze<tessera_list>(source, frozen);
+        auto& out = TESSERA_C_DEREF(out_list);
+        out = freeze<tessera_list>(source, frozen);
     });
 }
 
@@ -861,7 +863,8 @@ TESSERA_C_API tessera_errno_e tessera_set_freeze(const tessera_set_t* set, const
 {
     return guard([&] {
         auto& source = TESSERA_C_DEREF(set).collection;
-        TESSERA_C_DEREF(out_set) = freeze<tessera_set>(source, frozen);
+        auto& out = TESSERA_C_DEREF(out_set);
+        out = freeze<tessera_set>(source, frozen);
     });
 }
 
@@ -1025,6 +1028,7 @@ TESSERA_C_API tessera_errno_e tessera_dictionary_freeze(const tessera_dictionary
 {
     return guard([&] {
         auto& source = TESSERA_C_DEREF(dictionary).collection;
-        TESSERA_C_DEREF(out_dictionary) = freeze<tessera_dictionary>(source, frozen);
+        auto& out = TESSERA_C_DEREF(out_dictionary);
+        out = freeze<tessera_dictionary>(source, frozen);
     });
 }

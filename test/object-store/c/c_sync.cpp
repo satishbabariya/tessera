@@ -395,8 +395,8 @@ TEST_CASE("C: access tokens", "[sync][c]") {
     };
 
     SECTION("no way to get another") {
-        Device device(url_of(server));
         SyncErrors errors;
+        Device device(url_of(server));
         REQUIRE_OK(tessera_sync_config_set_error_callback(device.sync_config, SyncErrors::call, &errors, nullptr));
         CHECK(tessera_user_is_logged_in(device.user));
         auto database = device.open();
@@ -414,8 +414,8 @@ TEST_CASE("C: access tokens", "[sync][c]") {
     }
 
     SECTION("the login service refuses") {
-        Device device(url_of(server), "alice", callback, &requests);
         SyncErrors errors;
+        Device device(url_of(server), "alice", callback, &requests);
         REQUIRE_OK(tessera_sync_config_set_error_callback(device.sync_config, SyncErrors::call, &errors, nullptr));
         auto database = device.open();
         eventually([&] {
@@ -455,6 +455,16 @@ TEST_CASE("C: access tokens", "[sync][c]") {
 }
 
 TEST_CASE("C: client reset", "[sync][c]") {
+    // These come first, as the callbacks use them until the device is gone
+    SyncErrors errors;
+    struct Reset {
+        std::atomic<int> calls{0};
+        std::atomic<bool> recovered{false};
+        std::atomic<bool> before_is_frozen{false};
+        std::atomic<size_t> before{0};
+        std::atomic<size_t> after{0};
+        std::atomic<int> freed{0};
+    } reset;
     Device device("ws://127.0.0.1:1", "alice");
     std::string actions_path = device.file.path + ".actions";
     {
@@ -477,17 +487,8 @@ TEST_CASE("C: client reset", "[sync][c]") {
     write_item(other_database, 3);
     upload(other_database);
     device.connect(url_of(server), "alice", nullptr, nullptr, actions_path.c_str());
-    SyncErrors errors;
     REQUIRE_OK(tessera_sync_config_set_error_callback(device.sync_config, SyncErrors::call, &errors, nullptr));
 
-    struct Reset {
-        std::atomic<int> calls{0};
-        std::atomic<bool> recovered{false};
-        std::atomic<bool> before_is_frozen{false};
-        std::atomic<size_t> before{0};
-        std::atomic<size_t> after{0};
-        std::atomic<int> freed{0};
-    } reset;
     auto callback = [](void* userdata, tessera_database_t* before, tessera_database_t* after, bool recovered) {
         auto& reset = *static_cast<Reset*>(userdata);
         reset.before_is_frozen = tessera_database_is_frozen(before);

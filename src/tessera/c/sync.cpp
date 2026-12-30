@@ -432,7 +432,8 @@ TESSERA_C_API tessera_errno_e tessera_sync_session_get_state(const tessera_sync_
 {
     return guard([&] {
         auto& source = deref_session(session);
-        TESSERA_C_DEREF(out_state) = tessera_session_state_e(source.state());
+        auto& out = TESSERA_C_DEREF(out_state);
+        out = tessera_session_state_e(source.state());
     });
 }
 
@@ -441,7 +442,8 @@ TESSERA_C_API tessera_errno_e tessera_sync_session_get_connection_state(const te
 {
     return guard([&] {
         auto& source = deref_session(session);
-        TESSERA_C_DEREF(out_state) = tessera_connection_state_e(source.connection_state());
+        auto& out = TESSERA_C_DEREF(out_state);
+        out = tessera_connection_state_e(source.connection_state());
     });
 }
 

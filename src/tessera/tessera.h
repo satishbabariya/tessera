@@ -112,7 +112,7 @@ TESSERA_C_API const char* tessera_error_name(tessera_errno_e error);
 /** The kinds of error it is: tessera_error_category_e values, combined with |. */
 TESSERA_C_API unsigned tessera_error_categories(tessera_errno_e error);
 
-typedef enum tessera_log_level {
+typedef enum tessera_log_level TESSERA_ENUM_INT {
     TESSERA_LOG_ALL = 0,
     TESSERA_LOG_TRACE = 1,
     TESSERA_LOG_DEBUG = 2,
@@ -142,7 +142,7 @@ typedef int64_t tessera_property_key_t;
 /** Identifies an object of a class, in this file. It can differ in another file that has the same data. */
 typedef int64_t tessera_object_key_t;
 
-typedef enum tessera_value_type {
+typedef enum tessera_value_type TESSERA_ENUM_INT {
     TESSERA_VALUE_NULL = 0,
     TESSERA_VALUE_INT = 1,
     TESSERA_VALUE_BOOL = 2,
@@ -223,7 +223,7 @@ TESSERA_C_API tessera_errno_e tessera_decimal128_to_string(tessera_decimal128_t 
 
 /* ---- Schema ------------------------------------------------------------- */
 
-typedef enum tessera_class_type {
+typedef enum tessera_class_type TESSERA_ENUM_INT {
     TESSERA_CLASS_TOP_LEVEL = 0,
     /** Objects that belong to one other object, and are deleted with it. */
     TESSERA_CLASS_EMBEDDED = 1,
@@ -231,7 +231,7 @@ typedef enum tessera_class_type {
     TESSERA_CLASS_ASYMMETRIC = 2
 } tessera_class_type_e;
 
-typedef enum tessera_property_type {
+typedef enum tessera_property_type TESSERA_ENUM_INT {
     TESSERA_PROPERTY_INT = 0,
     TESSERA_PROPERTY_BOOL = 1,
     TESSERA_PROPERTY_STRING = 2,
@@ -250,7 +250,7 @@ typedef enum tessera_property_type {
     TESSERA_PROPERTY_UUID = 12
 } tessera_property_type_e;
 
-typedef enum tessera_collection_type {
+typedef enum tessera_collection_type TESSERA_ENUM_INT {
     TESSERA_COLLECTION_NONE = 0,
     TESSERA_COLLECTION_LIST = 1,
     TESSERA_COLLECTION_SET = 2,
@@ -259,7 +259,7 @@ typedef enum tessera_collection_type {
 } tessera_collection_type_e;
 
 /** Combine with |. */
-typedef enum tessera_property_flags {
+typedef enum tessera_property_flags TESSERA_ENUM_INT {
     TESSERA_PROPERTY_DEFAULT = 0,
     TESSERA_PROPERTY_NULLABLE = 1,
     /** At most one property of a class. No two objects of the class have the same value, and it never changes. */
@@ -348,7 +348,7 @@ TESSERA_C_API tessera_errno_e tessera_scheduler_run(tessera_scheduler_t* schedul
 
 /* ---- Configuration ------------------------------------------------------ */
 
-typedef enum tessera_schema_mode {
+typedef enum tessera_schema_mode TESSERA_ENUM_INT {
     /** Change the file to match the schema. If more than adding classes is needed, the schema version must be higher
      *  than the one in the file, and the migration function is called. */
     TESSERA_SCHEMA_AUTOMATIC = 0,
@@ -695,7 +695,7 @@ TESSERA_C_API tessera_errno_e tessera_results_snapshot(const tessera_results_t* 
 /** Delete all objects in the results. For results of objects. */
 TESSERA_C_API tessera_errno_e tessera_results_delete_all(tessera_results_t* results);
 
-typedef enum tessera_aggregate {
+typedef enum tessera_aggregate TESSERA_ENUM_INT {
     TESSERA_AGGREGATE_MIN = 0,
     TESSERA_AGGREGATE_MAX = 1,
     TESSERA_AGGREGATE_SUM = 2,
@@ -765,7 +765,7 @@ TESSERA_C_API tessera_errno_e tessera_results_on_change(tessera_results_t* resul
                                                         void* userdata, tessera_free_userdata_func_t free_userdata,
                                                         tessera_subscription_t** out_subscription);
 
-typedef enum tessera_change_kind {
+typedef enum tessera_change_kind TESSERA_ENUM_INT {
     /** Positions before the change. */
     TESSERA_CHANGE_DELETED = 0,
     /** Positions after the change. */
@@ -904,7 +904,7 @@ TESSERA_C_API bool tessera_user_is_logged_in(const tessera_user_t* user);
  *  can be NULL, is how many are left because they are still open. */
 TESSERA_C_API tessera_errno_e tessera_user_run_file_actions(tessera_user_t* user, size_t* out_remaining);
 
-typedef enum tessera_stop_policy {
+typedef enum tessera_stop_policy TESSERA_ENUM_INT {
     TESSERA_STOP_IMMEDIATELY = 0,
     TESSERA_STOP_NEVER = 1,
     /** The default. */
@@ -912,7 +912,7 @@ typedef enum tessera_stop_policy {
 } tessera_stop_policy_e;
 
 /** What to do if this client cannot go on, for instance because the server was restored from a backup. */
-typedef enum tessera_client_reset_mode {
+typedef enum tessera_client_reset_mode TESSERA_ENUM_INT {
     /** Report an error, and leave the file as it is. */
     TESSERA_CLIENT_RESET_MANUAL = 0,
     /** Download the data again. Changes that were not uploaded are lost. */
@@ -996,7 +996,7 @@ TESSERA_C_API tessera_errno_e tessera_database_open_synced(const tessera_config_
 /** The callback may be called with TESSERA_ERR_OPERATION_ABORTED, or not at all. */
 TESSERA_C_API tessera_errno_e tessera_open_task_cancel(tessera_open_task_t* task);
 
-typedef enum tessera_session_state {
+typedef enum tessera_session_state TESSERA_ENUM_INT {
     TESSERA_SESSION_ACTIVE = 0,
     /** The database is closed, and the last changes are being uploaded. */
     TESSERA_SESSION_DYING = 1,
@@ -1005,7 +1005,7 @@ typedef enum tessera_session_state {
     TESSERA_SESSION_PAUSED = 4
 } tessera_session_state_e;
 
-typedef enum tessera_connection_state {
+typedef enum tessera_connection_state TESSERA_ENUM_INT {
     TESSERA_CONNECTION_DISCONNECTED = 0,
     TESSERA_CONNECTION_CONNECTING = 1,
     TESSERA_CONNECTION_CONNECTED = 2
@@ -1031,7 +1031,10 @@ TESSERA_C_API tessera_errno_e tessera_sync_session_on_downloaded(tessera_sync_se
                                                                  tessera_done_func_t callback, void* userdata,
                                                                  tessera_free_userdata_func_t free_userdata);
 
-typedef enum tessera_sync_direction { TESSERA_SYNC_UPLOAD = 0, TESSERA_SYNC_DOWNLOAD = 1 } tessera_sync_direction_e;
+typedef enum tessera_sync_direction TESSERA_ENUM_INT {
+    TESSERA_SYNC_UPLOAD = 0,
+    TESSERA_SYNC_DOWNLOAD = 1
+} tessera_sync_direction_e;
 
 /** `estimate` is from 0 to 1. */
 typedef void (*tessera_progress_func_t)(void* userdata, uint64_t transferred_bytes, uint64_t transferable_bytes,

@@ -253,7 +253,8 @@ const std::shared_ptr<Database>& check_frozen(const Database& source, const tess
 TESSERA_C_API tessera_errno_e tessera_schema_new(tessera_schema_t** out_schema)
 {
     return guard([&] {
-        TESSERA_C_DEREF(out_schema) = new tessera_schema;
+        auto& out = TESSERA_C_DEREF(out_schema);
+        out = new tessera_schema;
     });
 }
 
