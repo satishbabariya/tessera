@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <condition_variable>
 #include <mutex>
@@ -113,7 +114,8 @@ private:
 
 int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
                    const std::shared_ptr<util::Logger>& logger, Latch& everyone_uploaded,
-                   std::vector<std::size_t>& seen, std::vector<std::int64_t>& checksum)
+                   std::vector<std::size_t>& seen, std::vector<std::int64_t>& checksum,
+                   std::vector<std::map<std::int64_t, std::int64_t>>& values)
 {
     try {
         std::string path = opt.root + "/client" + std::to_string(index) + ".tess";
@@ -208,11 +210,27 @@ int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
             if (table) {
                 ColKey payload = table->get_column_key("payload");
                 if (payload) {
-                    for (auto& obj : *table)
+                    for (auto& obj : *table) {
                         sum += obj.get<std::int64_t>(payload);
+                        values[std::size_t(index)][obj.get_primary_key().get_int()] = obj.get<std::int64_t>(payload);
+                    }
                 }
             }
             checksum[std::size_t(index)] = sum;
+
+            // DIAGNOSTIC, not to be merged: does the difference go away by itself?
+            if (getenv("LT_DIAG")) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                session.wait_for_download_complete_or_client_stopped();
+                auto rt2 = db->start_read();
+                std::int64_t sum2 = 0;
+                ConstTableRef t2 = rt2->get_table("class_load");
+                for (auto& obj : *t2)
+                    sum2 += obj.get<std::int64_t>(t2->get_column_key("payload"));
+                if (sum2 != sum)
+                    std::fprintf(stderr, "client %d: LATE CHANGE, sum %lld became %lld\n", index, (long long)sum,
+                                 (long long)sum2);
+            }
 
             // Only a lower bound is asserted here. An equality check against
             // clients * transactions holds solely on an empty server, and every
@@ -303,9 +321,11 @@ int main(int argc, char** argv)
     Latch everyone_uploaded{opt.clients};
     std::vector<std::size_t> seen(std::size_t(opt.clients), 0);
     std::vector<std::int64_t> checksum(std::size_t(opt.clients), 0);
+    std::vector<std::map<std::int64_t, std::int64_t>> values(std::size_t(opt.clients), std::map<std::int64_t, std::int64_t>{});
     for (int i = 0; i < opt.clients; ++i)
         threads.emplace_back([&, i] {
-            committed += run_one_client(opt, i, failures, logger, everyone_uploaded, seen, checksum);
+            committed += run_one_client(opt, i, failures, logger, everyone_uploaded, seen, checksum,
+                                        values);
         });
     for (auto& t : threads)
         t.join();
@@ -328,6 +348,19 @@ int main(int argc, char** argv)
                 std::fprintf(stderr,
                              "clients disagree on values: client 0 sums %lld, client %zu sums %lld\n",
                              (long long)first_sum, i, (long long)checksum[i]);
+                // Which ones, as the sums do not say whether a client misses
+                // changes or has decided a conflict in another way.
+                for (auto& [key, value] : values[0]) {
+                    std::fprintf(stderr, "  key %lld:", (long long)key);
+                    for (auto& client_values : values) {
+                        auto it = client_values.find(key);
+                        if (it == client_values.end())
+                            std::fprintf(stderr, " -");
+                        else
+                            std::fprintf(stderr, " %lld", (long long)it->second);
+                    }
+                    std::fprintf(stderr, "\n");
+                }
                 ++failures;
                 break;
             }

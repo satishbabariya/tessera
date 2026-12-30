@@ -1700,6 +1700,25 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdent)
 }
 
 
+TEST(Sync_ServerPortInUse)
+{
+    TEST_DIR(server_dir_1);
+    TEST_DIR(server_dir_2);
+
+    Server::Config config;
+    config.logger = std::make_shared<util::PrefixLogger>("Server: ", test_context.logger);
+    config.listen_address = "localhost";
+    config.listen_port = "";
+    Server server_1(server_dir_1, util::none, config);
+    server_1.start();
+
+    config.listen_port = util::to_string(server_1.listen_endpoint().port());
+    Server server_2(server_dir_2, util::none, config);
+    CHECK_THROW_EX(server_2.start(), std::runtime_error,
+                   std::string(e.what()).find("is in use") != std::string::npos);
+}
+
+
 TEST(Sync_HTTP404NotFound)
 {
     TEST_DIR(server_dir);

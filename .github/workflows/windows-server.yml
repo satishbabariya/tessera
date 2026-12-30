@@ -74,6 +74,28 @@ jobs:
           7z x -bso0 -ounpacked out/*.zip
           echo "TESSERA_SERVER_DIR=$(cygpath -m "$PWD")/$(echo unpacked/*)" >> "$GITHUB_ENV"
 
+      # DIAGNOSTIC, not to be merged
+      - name: Look for clients that disagree
+        timeout-minutes: 12
+        run: |
+          export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' LT_DIAG=1
+          LT=$(tools/verify/server-binary.sh build tessera-load-test)
+          W=$(cygpath -m "$(mktemp -d)"); mkdir "$W/s"
+          "$TESSERA_SERVER_DIR/tessera-sync-server.exe" --root "$W/s" --authenticate-nobody --port 7900 --log-level debug > "$W/log" 2>&1 &
+          sleep 2
+          shown=0
+          for i in $(seq 1 120); do
+            D=$(cygpath -m "$(mktemp -d)"); v=; [ $((i % 2)) = 0 ] || v=--verbose
+            "$LT" --root "$D" --port 7900 --clients 4 --transactions 20 --token x --path /p$i --contend --converge $v > "$D/out" 2>&1 && continue
+            echo "== run $i failed $v"
+            grep -E 'disagree|LATE|  key|every' "$D/out" || tail -5 "$D/out"
+            if [ -n "$v" ] && [ $shown -lt 1 ]; then shown=1; cp "$D/out" diag-client.log; grep -n "/p$i'" "$W/log" | tail -4 || true; tail -c 400000 "$W/log" > diag-server.log; fi
+          done
+          kill %1 || true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with: { name: diag, path: diag-*.log, if-no-files-found: warn }
+
       # Both scripts skip themselves if a program is missing, which is no success here
       - name: Clients can use it
         timeout-minutes: 10

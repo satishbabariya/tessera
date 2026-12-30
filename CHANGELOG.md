@@ -94,6 +94,9 @@ client's file, and are uploaded after the upgrade.
 * On Windows, a second server cannot listen on a port that another one is using. Both
   seemed to work, and clients reached either of them. `Server::Config::reuse_address` has
   no effect there any more.
+* A server that cannot listen on the first of several addresses, such as the IPv6 one of
+  "localhost", tries the next one. If the port is in use, it says so and stops. In both
+  cases, it tried the first address again for ever.
 * A client whose server answers with 301 or 308 (moved permanently) reports a fatal
   `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
   tries again, with a growing delay.

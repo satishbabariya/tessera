@@ -4161,17 +4161,15 @@ void ServerImpl::listen()
             }
             m_acceptor.close();
         }
-        if (i + 1 == end) {
-            for (auto i2 = endpoints.begin(); i2 != i; ++i2) {
-                // FIXME: We don't have the error code for previous attempts, so
-                // can't print a nice message.
-                logger.error("Failed to bind to %1:%2", i2->address(),
-                             i2->port()); // Throws
-            }
-            logger.error("Failed to bind to %1:%2: %3", i->address(), i->port(),
-                         ec.message()); // Throws
+        logger.error("Failed to bind to %1:%2: %3", i->address(), i->port(), ec.message()); // Throws
+        // "localhost" is an IPv6 and an IPv4 address. If another server has the port on
+        // one of them, taking it on the other would leave it to chance which of the two
+        // servers a client reaches.
+        if (ec.value() == EADDRINUSE)
+            throw std::runtime_error(
+                util::format("Could not create a listening socket: port %1 is in use", i->port()));
+        if (++i == end)
             throw std::runtime_error("Could not create a listening socket: All endpoints failed");
-        }
     }
 
     m_acceptor.listen(m_config.listen_backlog);

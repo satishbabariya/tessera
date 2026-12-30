@@ -22,6 +22,9 @@ mkdir data
 .\tessera-sync-server.exe --root data --public-key public.pem
 ```
 
+Only you and administrators can read `private.pem`. If you copy it somewhere else, check
+who can read the copy.
+
 It is running when it says "Listening on localhost:7800". Ctrl+C stops it. The databases
 are in `data`.
 
@@ -75,7 +78,6 @@ mkdir data, log -Force
 icacls . /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX'
 icacls data /grant '*S-1-5-19:(OI)(CI)M'
 icacls log /grant '*S-1-5-19:(OI)(CI)M'
-icacls private.pem /inheritance:r /grant '*S-1-5-32-544:F'
 
 $server = 'C:\Tessera\tessera-sync-server.exe --root C:\Tessera\data --public-key C:\Tessera\public.pem'
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c $server 2>> C:\Tessera\log\server.log"
@@ -87,7 +89,14 @@ Register-ScheduledTask -TaskName 'Tessera sync server' -Action $action -Settings
 Start-ScheduledTask -TaskName 'Tessera sync server'
 ```
 
-Add the options for TLS to `$server` if you use them. What the server says is in
+If other machines connect, `$server` needs all of the options for that, with full paths:
+
+```powershell
+$server = 'C:\Tessera\tessera-sync-server.exe --root C:\Tessera\data --public-key C:\Tessera\public.pem' +
+    ' --listen 0.0.0.0 --tls-cert C:\Tessera\certificate-chain.pem --tls-key C:\Tessera\certificate-key.pem'
+```
+
+What the server says is in
 `C:\Tessera\log\server.log`. `Stop-ScheduledTask` stops it, without letting it finish
 what it is doing. That loses nothing that a client was told is stored.
 

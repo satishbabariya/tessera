@@ -92,6 +92,10 @@ def main():
     check("it does not overwrite a key pair",
           again.returncode == 1 and before == [k.read_bytes() for k in keys], again.stderr)
 
+    half = run("tessera-token.exe", "--generate-keys", work / "half.pem", work / "missing" / "public.pem")
+    check("it does not leave half a key pair", half.returncode == 1 and not (work / "half.pem").exists(),
+          half.stderr)
+
     other_keys = [work / "private.pem", work / "public.pem"]
     made = run("tessera-token.exe", "--generate-keys", *other_keys)
     check("paths can have any character", made.returncode == 0 and other_keys[1].exists(), made.stderr)
@@ -131,9 +135,10 @@ def main():
                        "(Get-CimInstance Win32_Process -Filter \"Name='tessera-sync-server.exe'\" | "
                        "Invoke-CimMethod -MethodName GetOwnerSid).Sid")
     check("the task runs it as Local Service", owner.stdout.strip() == "S-1-5-19", owner.stdout + owner.stderr)
+    # Also after the guide's commands have given the server access to the directory
     access = subprocess.run(["icacls", keys[0]], capture_output=True, text=True, timeout=60).stdout
-    check("only administrators can read the private key",
-          access.count(":(") == 1 and "Administrators:(F)" in access, access)
+    check("only its owner and administrators can read the private key",
+          access.count(":(") == 2 and "OWNER RIGHTS:(F)" in access and "Administrators:(F)" in access, access)
 
     stopped = powershell("-Command", "Stop-ScheduledTask 'Tessera sync server'")
 
