@@ -772,6 +772,29 @@ TEST(TableView_Imperative_Clear)
     CHECK_EQUAL(1, t.size());
 }
 
+TEST(TableView_ClearViewOfListWithDuplicates)
+{
+    Group group;
+    auto target = group.add_table("target");
+    auto col_int = target->add_column(type_Int, "value");
+    auto origin = group.add_table("origin");
+    auto col_list = origin->add_column_list(*target, "list");
+    auto list = origin->create_object().get_linklist(col_list);
+    ObjKeys keys({1, 2, 3});
+    for (auto key : keys)
+        target->create_object(key).set(col_int, key.value);
+    for (size_t i : {0, 1, 0, 2, 1, 0})
+        list.add(keys[i]);
+
+    TableView view = target->where(list).less(col_int, 3).find_all();
+    CHECK_EQUAL(5, view.size());
+    view.clear();
+    CHECK_EQUAL(0, view.size());
+    CHECK_EQUAL(1, target->size());
+    CHECK(target->is_valid(keys[2]));
+    CHECK_EQUAL(1, list.size());
+}
+
 TEST(TableView_ClearNone)
 {
     Table table;

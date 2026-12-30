@@ -19,6 +19,14 @@
 #ifndef TESSERA_ERROR_CODES_H
 #define TESSERA_ERROR_CODES_H
 
+/* In C, an enum can have any value of its integer type. In C++, a value that it could not have is undefined behavior,
+ * even just to look at it, unless it says which type that is. So a function could not check what it gets. */
+#ifdef __cplusplus
+#define TESSERA_ENUM_INT : int
+#else
+#define TESSERA_ENUM_INT
+#endif
+
 typedef enum tessera_error_category {
     TESSERA_ERR_CAT_LOGIC = 0x0002,
     TESSERA_ERR_CAT_RUNTIME = 0x0004,
@@ -29,7 +37,7 @@ typedef enum tessera_error_category {
     TESSERA_ERR_CAT_SYNC_ERROR = 0x2000,
 } tessera_error_category_e;
 
-typedef enum tessera_errno {
+typedef enum tessera_errno TESSERA_ENUM_INT {
     TESSERA_ERR_NONE = 0,
     TESSERA_ERR_RUNTIME = 1000,
     TESSERA_ERR_RANGE_ERROR = 1001,

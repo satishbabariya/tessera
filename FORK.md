@@ -108,7 +108,8 @@ name, with no relationship to MongoDB and no support from them.
 **Can I open my `.realm` files?** No. See the file format section above.
 
 **Can I use the Realm SDKs with this?** No. The C API and binding generator those
-SDKs depended on were removed; a stable C ABI is planned for a later phase.
+SDKs depended on were removed. Tessera has a C interface of its own, which is not
+compatible with Realm's: see [docs/c-interface.md](docs/c-interface.md).
 
 **Why not contribute upstream instead?** There is no upstream to contribute to.
 The last commits were build fixes, the release notes template is empty, and the

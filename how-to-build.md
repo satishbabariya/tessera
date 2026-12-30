@@ -214,8 +214,10 @@ memory. See [the finding](docs/findings/9-a-web-build-that-had-never-run.md).
 
 This installs the headers under `include/tessera/` (and `include/tessera.hpp`),
 the static libraries (`libtessera`, `libtessera-sync`, `libtessera-server`,
-`libtessera-object-store`, `libtessera-parser`, `libtessera-merge`), the
-command-line tools, and a CMake package. `tessera-sync-server` and
+`libtessera-object-store`, `libtessera-parser`, `libtessera-merge`), the shared
+library for C and other languages (`libtessera-c`, see
+[docs/c-interface.md](docs/c-interface.md)), the command-line tools, and a CMake
+package. `tessera-sync-server` and
 `tessera-token` are among the tools except in a
 `TESSERA_BUILD_LIB_ONLY` build; `tessera-token` also needs OpenSSL or Apple's
 crypto. A consumer writes
@@ -223,7 +225,8 @@ crypto. A consumer writes
     find_package(Tessera REQUIRED)
     target_link_libraries(app PRIVATE Tessera::ObjectStore)
 
-Debug builds append `-dbg` to library and program names.
+Debug builds append `-dbg` to library and program names, except for
+`libtessera-c`.
 `tools/verify/consumer-smoke-test.sh` builds a program against the installed
 package on every pull request. Which headers make up the public API is listed
 in `tools/api-entry-points.txt`; see the README for what that does and does not

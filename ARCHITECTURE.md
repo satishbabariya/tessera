@@ -146,10 +146,14 @@ Two supported surfaces, both stable from v1.0:
 #include <tessera/engine.hpp>   // tier 2: DB, Transaction, Table, Query, Obj
 ```
 
+Other languages use `<tessera/tessera.h>`, the C interface to tier 1, sync included. It is a
+layer on top of everything else, in `src/tessera/c/`, and a shared library of its own,
+`tessera-c`. See [docs/c-interface.md](docs/c-interface.md).
+
 Tier 1 is what most applications want. Tier 2 is direct engine access for binding
 authors and unusual requirements. They compose; use both in one program.
 
-Anything not reachable from these two headers carries no stability promise.
+Anything not reachable from these headers carries no stability promise.
 `tools/check-header-tiers.sh` enforces the boundary. Six `impl/` headers are
 reachable today because core engine headers require them -- documented in
 `docs/findings/0b-header-tiers.md`, capped so the exposure cannot grow.
@@ -166,6 +170,7 @@ to confirm it can actually fail:
 | `tools/check-layering.sh` | no upward includes between layers |
 | `tools/check-merge-deps.sh` | `tessera-merge` depends only on storage |
 | `tools/check-header-tiers.sh` | the public API does not leak private headers |
+| `tools/check-c-interface.sh` | the C library exports the functions of its header, which are the recorded ones, and nothing else |
 | `tools/check-repo-hygiene.sh` | no runtime artefacts, stray keys or dead references in the tree |
 | `tools/check-rename-residue.sh` | no pre-rename identifiers, and nothing still names the project `realm` to the outside |
 | `tools/check-test-sources-listed.sh` | every test source is named by a `CMakeLists`, so no test file is invisible to the build entirely |

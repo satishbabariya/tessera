@@ -1,4 +1,5 @@
 set(HEADERS
+    c/helpers.hpp
     util/event_loop.hpp
     util/index_helpers.hpp
     util/test_file.hpp
@@ -29,6 +30,9 @@ set(SOURCES
     uuid.cpp
     nested_collections.cpp
 
+    c/c_interface.cpp
+    c/from_c.c
+
     util/event_loop.cpp
     util/test_file.cpp
     util/test_utils.cpp
@@ -55,6 +59,7 @@ if(TESSERA_ENABLE_SYNC)
         sync/sync_manager.cpp
         sync/token_user.cpp
         sync/asymmetric.cpp
+        c/c_sync.cpp
         util/sync/sync_test_utils.cpp
     )
 
@@ -73,7 +78,7 @@ if(MSVC)
     target_compile_options(ObjectStoreTestLib PRIVATE /bigobj)
 endif()
 
-target_link_libraries(ObjectStoreTestLib Catch2::Catch2 ObjectStore TestUtil)
+target_link_libraries(ObjectStoreTestLib Catch2::Catch2 ObjectStore TestUtil CStatic)
 enable_stdfilesystem(ObjectStoreTestLib)
 
 if(TESSERA_CURL_CACERTS)
