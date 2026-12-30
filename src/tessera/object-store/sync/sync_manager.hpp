@@ -58,7 +58,7 @@ public:
     void set_logger_factory(SyncClientConfig::LoggerFactory) REQUIRES(!m_mutex);
 
     // Sets the application level user agent string.
-    // See sync::Client::Config::user_agent_application_info for its format. The user agent can only be set up until
+    // It is put at the end of the User-Agent header. The user agent can only be set up until
     // the point the Sync Client is created. This happens when the first Session is created.
     void set_user_agent(std::string user_agent) REQUIRES(!m_mutex);
 

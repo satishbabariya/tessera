@@ -441,6 +441,14 @@ void DefaultWebSocketImpl::initiate_websocket_handshake()
     auto headers = HTTPHeaders(m_endpoint.headers.begin(), m_endpoint.headers.end());
     headers["User-Agent"] = m_user_agent;
 
+    // The application may need the header for itself, such as for a proxy in
+    // front of the server that wants a password.
+    std::string path = m_endpoint.path;
+    if (headers.count("Authorization"))
+        path = m_endpoint.path_with_access_token();
+    else if (!m_endpoint.access_token.empty())
+        headers["Authorization"] = "Bearer " + m_endpoint.access_token;
+
     // Compute the value of the "Host" header.
     const std::uint_fast16_t default_port = (m_endpoint.is_ssl ? 443 : 80);
     auto host = m_endpoint.port == default_port ? m_endpoint.address
@@ -455,7 +463,7 @@ void DefaultWebSocketImpl::initiate_websocket_handshake()
                   std::ostream_iterator<std::string>(protocol_list, ", "));
     protocol_list << m_endpoint.protocols.back();
 
-    m_websocket.initiate_client_handshake(m_endpoint.path, std::move(host), protocol_list.str(),
+    m_websocket.initiate_client_handshake(path, std::move(host), protocol_list.str(),
                                           std::move(headers)); // Throws
 }
 } // namespace

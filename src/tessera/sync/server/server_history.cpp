@@ -403,25 +403,8 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
                     goto error;
                 const IntegratableChangesetList& list = integratable_changesets.find(client_file_ident)->second;
                 std::vector<RemoteChangeset> changesets;
-                current_error_potential = ExtendedIntegrationError::bad_origin_file_ident;
                 for (const IntegratableChangeset& ic : list.changesets) {
                     TESSERA_ASSERT(ic.client_file_ident == client_file_ident);
-                    // Verify that the origin file identifier either is the
-                    // client's file identifier, or a file identifier of a
-                    // subordinate client for which the sending client acts as a
-                    // proxy.
-                    file_ident_type origin_file_ident = ic.origin_file_ident;
-                    if (origin_file_ident != 0) {
-                        static_assert(g_root_node_file_ident == 1, "");
-                        if (TESSERA_UNLIKELY(origin_file_ident <= g_root_node_file_ident))
-                            goto error;
-                        if (TESSERA_UNLIKELY(std::uint_fast64_t(origin_file_ident) >= m_num_client_files))
-                            goto error;
-                        std::size_t index = std::size_t(origin_file_ident);
-                        file_ident_type proxy_file_ident = file_ident_type(m_acc->cf_proxy_files.get(index));
-                        if (TESSERA_UNLIKELY(proxy_file_ident != ic.client_file_ident))
-                            goto error;
-                    }
                     RemoteChangeset changeset{ic};
                     // Merging with history that was rewritten after the client
                     // read it would leave the two different.
@@ -495,9 +478,8 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
                                                       ic.changeset.size()); // Throws
                 logger.error("Failed transaction (part %1/%2): Changeset "
                              "(client_file_ident=%3, origin_timestamp=%4, "
-                             "origin_file_ident=%5, client_version=%6, "
-                             "last_integrated_server_version=%7): %8",
-                             (i + 1), num_parts, ic.client_file_ident, ic.origin_timestamp, ic.origin_file_ident,
+                             "client_version=%5, last_integrated_server_version=%6): %7",
+                             (i + 1), num_parts, ic.client_file_ident, ic.origin_timestamp,
                              ic.upload_cursor.client_version, ic.upload_cursor.last_integrated_server_version,
                              hex_dump); // Throws
                 ++changeset_ndx;

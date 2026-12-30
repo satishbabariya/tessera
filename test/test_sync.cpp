@@ -834,8 +834,13 @@ struct ExpectChangesetError {
         CHECK_EQUAL(error_info->status, ErrorCodes::BadChangeset);
         CHECK(error_info->is_fatal);
         CHECK(error_info->server_requests_action == sync::ProtocolErrorInfo::Action::ClientReset);
-        CHECK_EQUAL(error_info->status.reason(),
-                    "Failed to transform received changeset: Schema mismatch: " + expected_error);
+        // Either side can be the first to find the mismatch: this client in what
+        // it downloads, or the server in what this client uploads. The server
+        // does not say what the mismatch is.
+        if (error_info->status.reason() != get_protocol_error_message(int(sync::ProtocolError::bad_changeset))) {
+            CHECK_EQUAL(error_info->status.reason(),
+                        "Failed to transform received changeset: Schema mismatch: " + expected_error);
+        }
         fixture.stop();
     }
 };
@@ -5450,13 +5455,12 @@ TEST_IF(Sync_Issue2104, false)
 
     file_ident_type client_file_ident = 51;
     timestamp_type origin_timestamp = 103573722140;
-    file_ident_type origin_file_ident = 0;
     version_type client_version = 2;
     version_type last_integrated_server_version = 0;
     UploadCursor upload_cursor{client_version, last_integrated_server_version};
 
-    _impl::ServerHistory::IntegratableChangeset integratable_changeset{
-        client_file_ident, origin_timestamp, origin_file_ident, upload_cursor, changeset_bin};
+    _impl::ServerHistory::IntegratableChangeset integratable_changeset{client_file_ident, origin_timestamp,
+                                                                       upload_cursor, changeset_bin};
 
     _impl::ServerHistory::IntegratableChangesets integratable_changesets;
     integratable_changesets[client_file_ident].changesets.push_back(integratable_changeset);

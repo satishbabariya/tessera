@@ -76,19 +76,18 @@ private:
 template <typename ErrorType, typename RandomEngine>
 struct ErrorBackoffState {
     ErrorBackoffState() = default;
-    explicit ErrorBackoffState(ResumptionDelayInfo default_delay_info, RandomEngine& random_engine)
-        : default_delay_info(std::move(default_delay_info))
+    explicit ErrorBackoffState(ResumptionDelayInfo delay_info, RandomEngine& random_engine)
+        : delay_info(std::move(delay_info))
         , m_random_engine(random_engine)
     {
     }
 
-    void update(ErrorType new_error, std::optional<ResumptionDelayInfo> new_delay_info)
+    void update(ErrorType new_error)
     {
         if (triggering_error && *triggering_error == new_error) {
             return;
         }
 
-        delay_info = new_delay_info.value_or(default_delay_info);
         cur_delay_interval = util::none;
         triggering_error = new_error;
     }
@@ -97,7 +96,6 @@ struct ErrorBackoffState {
     {
         triggering_error = util::none;
         cur_delay_interval = util::none;
-        delay_info = default_delay_info;
     }
 
     std::chrono::milliseconds delay_interval()
@@ -121,7 +119,6 @@ struct ErrorBackoffState {
         return jitter_value(*cur_delay_interval);
     }
 
-    ResumptionDelayInfo default_delay_info;
     ResumptionDelayInfo delay_info;
     util::Optional<std::chrono::milliseconds> cur_delay_interval;
     util::Optional<ErrorType> triggering_error;
@@ -162,7 +159,7 @@ public:
         }
 
         void reset() noexcept;
-        void update(ConnectionTerminationReason reason, std::optional<ResumptionDelayInfo> new_delay_info);
+        void update(ConnectionTerminationReason reason);
         std::chrono::milliseconds delay_interval();
 
         const std::optional<ConnectionTerminationReason> reason() const noexcept
@@ -355,7 +352,7 @@ constexpr int ClientImpl::get_oldest_supported_protocol_version() noexcept
 {
     // See get_current_protocol_version() for information about the
     // individual protocol versions.
-    return 1;
+    return 2;
 }
 
 static_assert(ClientImpl::get_oldest_supported_protocol_version() >= 1, "");
@@ -521,7 +518,6 @@ private:
     /// associated client object.
     void on_idle();
 
-    std::string get_http_request_path() const;
 
     void initiate_reconnect_wait();
     void handle_reconnect_wait(Status status);
@@ -894,8 +890,6 @@ private:
     bool client_reset_if_needed();
     void handle_pending_client_reset_acknowledgement();
 
-    void gather_pending_compensating_writes(util::Span<Changeset> changesets, std::vector<ProtocolErrorInfo>* out);
-
     void begin_resumption_delay(const ProtocolErrorInfo& error_info);
     void clear_resumption_delay_state();
 
@@ -947,8 +941,6 @@ private:
     bool m_error_message_received;       // Session specific ERROR message received
     bool m_unbound_message_received;     // UNBOUND message received
     bool m_error_to_send;
-
-    std::deque<ProtocolErrorInfo> m_pending_compensating_write_errors;
 
     util::Optional<IntegrationException> m_client_error;
 
@@ -1076,7 +1068,7 @@ private:
     void send_mark_message();
     void send_alloc_message();
     void send_unbind_message();
-    void send_json_error_message();
+    void send_error_message();
     Status receive_ident_message(SaltedFileIdent);
     Status receive_download_message(const DownloadMessage& message);
     Status receive_mark_message(request_ident_type);
@@ -1176,7 +1168,7 @@ inline void ClientImpl::Connection::voluntary_disconnect()
     if (m_state == ConnectionState::disconnected) {
         return;
     }
-    m_reconnect_info.update(ConnectionTerminationReason::closed_voluntarily, std::nullopt);
+    m_reconnect_info.update(ConnectionTerminationReason::closed_voluntarily);
     SessionErrorInfo error_info{Status{ErrorCodes::ConnectionClosed, "Connection closed"}, IsFatal{false}};
     error_info.server_requests_action = ProtocolErrorInfo::Action::Transient;
 
@@ -1187,7 +1179,7 @@ inline void ClientImpl::Connection::involuntary_disconnect(const SessionErrorInf
                                                            ConnectionTerminationReason reason)
 {
     TESSERA_ASSERT(!was_voluntary(reason));
-    m_reconnect_info.update(reason, info.resumption_delay_interval);
+    m_reconnect_info.update(reason);
     disconnect(info); // Throws
 }
 
@@ -1460,7 +1452,6 @@ inline void ClientImpl::Session::reset_protocol_state() noexcept
     m_error_message_received = false;
     m_unbound_message_received = false;
     m_client_error = util::none;
-    m_pending_compensating_write_errors.clear();
 
     m_upload_progress = m_progress.upload;
     m_last_download_mark_sent = m_last_download_mark_received;

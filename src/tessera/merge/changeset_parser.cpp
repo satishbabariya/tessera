@@ -7,7 +7,6 @@
 #include <tessera/merge/instructions.hpp>
 #include <tessera/merge/integer_codec.hpp>
 #include <tessera/table.hpp>
-#include <tessera/util/base64.hpp>
 
 #include <unordered_set>
 
@@ -88,23 +87,6 @@ struct State {
     {
         parser_error("Bad input");
     } // Throws
-};
-
-struct UnreachableInstructionHandler : public InstructionHandler {
-    void set_intern_string(uint32_t, StringBufferRange) override
-    {
-        TESSERA_UNREACHABLE();
-    }
-
-    StringBufferRange add_string_range(StringData) override
-    {
-        TESSERA_UNREACHABLE();
-    }
-
-    void operator()(const Instruction&) override
-    {
-        TESSERA_UNREACHABLE();
-    }
 };
 
 struct InstructionBuilder : InstructionHandler {
@@ -707,39 +689,6 @@ void parse_changeset(util::InputStream& input, Changeset& out_log)
 
     while (state.has_next())
         state.parse_one();
-}
-
-OwnedMixed parse_base64_encoded_primary_key(std::string_view str)
-{
-    auto bin_encoded = util::base64_decode_to_vector(str);
-    if (!bin_encoded) {
-        throw BadChangesetError("invalid base64 in base64-encoded primary key");
-    }
-    util::SimpleInputStream stream(*bin_encoded);
-    UnreachableInstructionHandler fake_encoder;
-    State state{stream, fake_encoder};
-    using Type = Instruction::Payload::Type;
-    Type type = state.read_payload_type();
-    switch (type) {
-        case Type::Null:
-            return OwnedMixed{};
-        case Type::Int:
-            return OwnedMixed{state.read_int()};
-        case Type::String: {
-            auto str = state.read_string();
-            return OwnedMixed{std::string{str.data(), str.size()}};
-        }
-        case Type::GlobalKey:
-            // GlobalKey's are not actually used as primary keys in sync. We currently have wire protocol support
-            // for them, but we've never sent them to the sync server.
-            throw BadChangesetError("invalid primary key type GlobalKey");
-        case Type::ObjectId:
-            return OwnedMixed{state.read_object_id()};
-        case Type::UUID:
-            return OwnedMixed{state.read_uuid()};
-        default:
-            throw BadChangesetError(util::format("invalid primary key type %1", static_cast<int>(type)));
-    }
 }
 
 } // namespace tessera::sync

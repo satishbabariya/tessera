@@ -100,7 +100,7 @@ inline std::string conn_id_for_realm(const SharedRealm& realm)
 
 inline void require_no_error(std::shared_ptr<SyncSession>, SyncError error)
 {
-    FAIL(util::format("Unexpected sync error: %1", error.simple_message));
+    FAIL(util::format("Unexpected sync error: %1", error.status));
 }
 
 // Convenience function for creating and configuring sync sessions for test use.

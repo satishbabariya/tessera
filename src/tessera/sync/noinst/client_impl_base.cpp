@@ -49,10 +49,9 @@ void ClientImpl::ReconnectInfo::reset() noexcept
 }
 
 
-void ClientImpl::ReconnectInfo::update(ConnectionTerminationReason new_reason,
-                                       std::optional<ResumptionDelayInfo> new_delay_info)
+void ClientImpl::ReconnectInfo::update(ConnectionTerminationReason new_reason)
 {
-    m_backoff_state.update(new_reason, new_delay_info);
+    m_backoff_state.update(new_reason);
 }
 
 
@@ -456,7 +455,7 @@ void Connection::force_close()
 void Connection::websocket_connected_handler(const std::string& protocol)
 {
     if (!protocol.empty()) {
-        std::string_view expected_prefix = get_pbs_websocket_protocol_prefix();
+        std::string_view expected_prefix = get_websocket_protocol_prefix();
         // FIXME: Use std::string_view::begins_with() in C++20.
         auto prefix_matches = [&](std::string_view other) {
             return protocol.size() >= other.size() && (protocol.substr(0, other.size()) == other);
@@ -749,7 +748,7 @@ void Connection::initiate_reconnect()
 
     std::vector<std::string> sec_websocket_protocol;
     {
-        auto protocol_prefix = get_pbs_websocket_protocol_prefix();
+        auto protocol_prefix = get_websocket_protocol_prefix();
         int min = get_oldest_supported_protocol_version();
         int max = get_current_protocol_version();
         TESSERA_ASSERT_3(min, <=, max);
@@ -769,10 +768,10 @@ void Connection::initiate_reconnect()
                                             WebSocketEndpoint{
                                                 m_server_endpoint.address,
                                                 m_server_endpoint.port,
-                                                get_http_request_path(),
+                                                m_http_request_path_prefix,
                                                 std::move(sec_websocket_protocol),
                                                 is_ssl(m_server_endpoint.envelope),
-                                                /// DEPRECATED - The following will be removed in a future release
+                                                m_signed_access_token,
                                                 {m_custom_http_headers.begin(), m_custom_http_headers.end()},
                                                 m_verify_servers_ssl_certificate,
                                                 m_ssl_trust_certificate_path,
@@ -1320,23 +1319,16 @@ void Connection::receive_error_message(const ProtocolErrorInfo& info, session_id
                 info.message, info.raw_error_code, info.is_fatal, session_ident,
                 info.server_requests_action); // Throws
 
-    bool known_error_code = bool(get_protocol_error_message(info.raw_error_code));
-    if (TESSERA_LIKELY(known_error_code)) {
-        ProtocolError error_code = ProtocolError(info.raw_error_code);
-        if (TESSERA_LIKELY(!is_session_level_error(error_code))) {
-            close_due_to_server_side_error(error_code, info); // Throws
-            return;
-        }
-        close_due_to_protocol_error(
-            {ErrorCodes::SyncProtocolInvariantFailed,
-             util::format("Received ERROR message with a non-connection-level error code %1 without a session ident",
-                          info.raw_error_code)});
+    // The code may be one that only newer clients know
+    ProtocolError error_code = ProtocolError(info.raw_error_code);
+    if (TESSERA_LIKELY(!is_session_level_error(error_code))) {
+        close_due_to_server_side_error(error_code, info); // Throws
+        return;
     }
-    else {
-        close_due_to_protocol_error(
-            {ErrorCodes::SyncProtocolInvariantFailed,
-             util::format("Received ERROR message with unknown error code %1", info.raw_error_code)});
-    }
+    close_due_to_protocol_error(
+        {ErrorCodes::SyncProtocolInvariantFailed,
+         util::format("Received ERROR message with a non-connection-level error code %1 without a session ident",
+                      info.raw_error_code)});
 }
 
 
@@ -1480,34 +1472,6 @@ void Session::cancel_resumption_delay()
 }
 
 
-void Session::gather_pending_compensating_writes(util::Span<Changeset> changesets,
-                                                 std::vector<ProtocolErrorInfo>* out)
-{
-    if (m_pending_compensating_write_errors.empty() || changesets.empty()) {
-        return;
-    }
-
-#ifdef TESSERA_DEBUG
-    TESSERA_ASSERT_DEBUG(
-        std::is_sorted(m_pending_compensating_write_errors.begin(), m_pending_compensating_write_errors.end(),
-                       [](const ProtocolErrorInfo& lhs, const ProtocolErrorInfo& rhs) {
-                           TESSERA_ASSERT_DEBUG(lhs.compensating_write_server_version.has_value());
-                           TESSERA_ASSERT_DEBUG(rhs.compensating_write_server_version.has_value());
-                           return *lhs.compensating_write_server_version < *rhs.compensating_write_server_version;
-                       }));
-#endif
-
-    while (!m_pending_compensating_write_errors.empty() &&
-           *m_pending_compensating_write_errors.front().compensating_write_server_version <=
-               changesets.back().version) {
-        auto& cur_error = m_pending_compensating_write_errors.front();
-        TESSERA_ASSERT_3(*cur_error.compensating_write_server_version, >=, changesets.front().version);
-        out->push_back(std::move(cur_error));
-        m_pending_compensating_write_errors.pop_front();
-    }
-}
-
-
 void Session::integrate_changesets(const SyncProgress& progress, std::uint_fast64_t downloadable_bytes,
                                    const ReceivedChangesets& received_changesets, VersionInfo& version_info)
 {
@@ -1517,13 +1481,9 @@ void Session::integrate_changesets(const SyncProgress& progress, std::uint_fast6
         return;
     }
 
-    std::vector<ProtocolErrorInfo> pending_compensating_write_errors;
     auto transact = get_db()->start_read();
     history.integrate_server_changesets(progress, downloadable_bytes, received_changesets, version_info, logger,
-                                        transact, [&](const Transaction&, util::Span<Changeset> changesets) {
-                                            gather_pending_compensating_writes(changesets,
-                                                                               &pending_compensating_write_errors);
-                                        }); // Throws
+                                        transact); // Throws
     if (received_changesets.size() == 1) {
         logger.debug("1 remote changeset integrated, producing client version %1",
                      version_info.sync_version.version); // Throws
@@ -1531,22 +1491,6 @@ void Session::integrate_changesets(const SyncProgress& progress, std::uint_fast6
     else {
         logger.debug("%2 remote changesets integrated, producing client version %1",
                      version_info.sync_version.version, received_changesets.size()); // Throws
-    }
-
-    for (const auto& pending_error : pending_compensating_write_errors) {
-        logger.info("Reporting compensating write for client version %1 in server version %2: %3",
-                    pending_error.compensating_write_rejected_client_version,
-                    *pending_error.compensating_write_server_version, pending_error.message);
-        try {
-            on_connection_state_changed(
-                m_conn.get_state(),
-                SessionErrorInfo{pending_error,
-                                 protocol_error_to_status(static_cast<ProtocolError>(pending_error.raw_error_code),
-                                                          pending_error.message)});
-        }
-        catch (...) {
-            logger.error("Exception thrown while reporting compensating write: %1", exception_to_status());
-        }
     }
 }
 
@@ -1800,7 +1744,7 @@ void Session::send_message()
     }
 
     if (m_error_to_send)
-        return send_json_error_message(); // Throws
+        return send_error_message(); // Throws
 
     if (m_impending_client_reset) {
         if (!m_impending_client_reset->upload_was_refused && !m_delay_uploads &&
@@ -1833,27 +1777,15 @@ void Session::send_bind_message()
     // has been opened (or using Async open) and a client reset occurs when first connecting
     // to the server.
     bool need_client_file_ident = !have_client_file_ident() && !get_client_reset_config();
-    const bool is_subserver = false;
 
     ClientProtocol& protocol = m_conn.get_client_protocol();
-    int protocol_version = m_conn.get_negotiated_protocol_version();
     OutputBuffer& out = m_conn.get_output_buffer();
-    // BIND carries no token. Upstream emptied this field deliberately in
-    // realm-core #5151 (af504f10d, January 2022, "Discard token from bind and
-    // refresh messages"), moving authentication to the transport: the client
-    // sends its credential as ?access_token= on the WebSocket handshake URL, which
-    // get_http_request_path() builds.
-    //
-    // #23 briefly sent the connection's token here as well, on the belief that
-    // nothing sent one anywhere. That was wrong -- see
-    // docs/findings/0b-auth-belongs-at-the-handshake.md -- and it put a second
-    // copy of the credential on the wire once per session.
-    const std::string empty_access_token;
+    // The server knows the user already, from the access token of the WebSocket
+    // handshake. See docs/findings/0b-auth-belongs-at-the-handshake.md.
     std::string server_path = get_virt_path();
-    logger.debug("Sending: BIND(session_ident=%1, need_client_file_ident=%2, is_subserver=%3, server_path=%4)",
-                 session_ident, need_client_file_ident, is_subserver, server_path);
-    protocol.make_pbs_bind_message(protocol_version, out, session_ident, server_path, empty_access_token,
-                                   need_client_file_ident, is_subserver); // Throws
+    logger.debug("Sending: BIND(session_ident=%1, need_client_file_ident=%2, server_path=%3)", session_ident,
+                 need_client_file_ident, server_path);
+    protocol.make_bind_message(out, session_ident, server_path, need_client_file_ident); // Throws
     m_conn.initiate_write_message(out, this); // Throws
 
     m_bind_message_sent = true;
@@ -1884,7 +1816,7 @@ void Session::send_ident_message()
                  m_client_file_ident.ident, m_client_file_ident.salt, m_progress.download.server_version,
                  m_progress.download.last_integrated_client_version, m_progress.latest_server_version.version,
                  m_progress.latest_server_version.salt);                                  // Throws
-    protocol.make_pbs_ident_message(out, session_ident, m_client_file_ident, m_progress); // Throws
+    protocol.make_ident_message(out, session_ident, m_client_file_ident, m_progress);     // Throws
     m_conn.initiate_write_message(out, this); // Throws
 
     m_ident_message_sent = true;
@@ -1948,9 +1880,9 @@ void Session::send_upload_message()
     for (const UploadChangeset& uc : uploadable_changesets) {
         logger.debug(util::LogCategory::changeset,
                      "Fetching changeset for upload (client_version=%1, server_version=%2, "
-                     "changeset_size=%3, origin_timestamp=%4, origin_file_ident=%5)",
+                     "changeset_size=%3, origin_timestamp=%4)",
                      uc.progress.client_version, uc.progress.last_integrated_server_version, uc.changeset.size(),
-                     uc.origin_timestamp, uc.origin_file_ident); // Throws
+                     uc.origin_timestamp); // Throws
         if (logger.would_log(util::Logger::Level::trace)) {
             BinaryData changeset_data = uc.changeset.get_first_chunk();
             if (changeset_data.size() < 1024) {
@@ -1980,7 +1912,6 @@ void Session::send_upload_message()
         {
             upload_message_builder.add_changeset(uc.progress.client_version,
                                                  uc.progress.last_integrated_server_version, uc.origin_timestamp,
-                                                 uc.origin_file_ident,
                                                  uc.changeset); // Throws
         }
     }
@@ -2041,7 +1972,7 @@ void Session::send_unbind_message()
 }
 
 
-void Session::send_json_error_message()
+void Session::send_error_message()
 {
     TESSERA_ASSERT_EX(m_state == Active, m_state);
     TESSERA_ASSERT(m_ident_message_sent);
@@ -2055,13 +1986,12 @@ void Session::send_json_error_message()
     auto protocol_error = m_client_error->error_for_server;
 
     auto message = util::format("%1", m_client_error->to_status());
-    logger.info("Sending: ERROR \"%1\" (error_code=%2, session_ident=%3)", message, static_cast<int>(protocol_error),
-                session_ident); // Throws
+    // After a bad changeset, the client resets its file
+    bool try_again = (protocol_error != ProtocolError::bad_changeset);
+    logger.info("Sending: ERROR \"%1\" (error_code=%2, try_again=%3, session_ident=%4)", message,
+                static_cast<int>(protocol_error), try_again, session_ident); // Throws
 
-    nlohmann::json error_body_json;
-    error_body_json["message"] = std::move(message);
-    protocol.make_json_error_message(out, session_ident, static_cast<int>(protocol_error),
-                                     error_body_json.dump()); // Throws
+    protocol.make_error_message(out, session_ident, protocol_error, try_again, message); // Throws
     m_conn.initiate_write_message(out, this);                 // Throws
 
     m_error_to_send = false;
@@ -2400,24 +2330,9 @@ Status Session::receive_error_message(const ProtocolErrorInfo& info)
         }
     }
 
-    // For compensating write errors, we need to defer raising them to the SDK until after the server version
-    // containing the compensating write has appeared in a download message.
-    if (status == ErrorCodes::SyncCompensatingWrite) {
-        // If the client is not active, the compensating writes will not be processed now, but will be
-        // sent again the next time the client connects
-        if (m_state == Active) {
-            TESSERA_ASSERT(info.compensating_write_server_version.has_value());
-            m_pending_compensating_write_errors.push_back(info);
-        }
-        return Status::OK();
-    }
-
     m_error_message_received = true;
     SessionErrorInfo session_error{info, std::move(status)};
-    // JSON_ERROR tells the client what to do. ERROR, which is what Tessera's
-    // server sends, carries only the code, so what to do follows from that.
-    if (session_error.status == ErrorCodes::SyncClientResetRequired &&
-        session_error.server_requests_action == ProtocolErrorInfo::Action::NoAction) {
+    if (session_error.status == ErrorCodes::SyncClientResetRequired) {
         session_error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
     }
     if (session_error.status == ErrorCodes::BadChangeset && m_state == Active && !m_suspended) {
@@ -2477,15 +2392,8 @@ void Session::begin_resumption_delay(const ProtocolErrorInfo& error_info)
 {
     TESSERA_ASSERT(!m_try_again_activation_timer);
 
-    m_try_again_delay_info.update(static_cast<sync::ProtocolError>(error_info.raw_error_code),
-                                  error_info.resumption_delay_interval);
+    m_try_again_delay_info.update(static_cast<sync::ProtocolError>(error_info.raw_error_code));
     auto try_again_interval = m_try_again_delay_info.delay_interval();
-    if (ProtocolError(error_info.raw_error_code) == ProtocolError::session_closed) {
-        // FIXME With compensating writes the server sends this error after completing a write. Doing the
-        // normal backoff behavior would result in waiting up to 5 minutes before resuming, which is
-        // not acceptable latency. So for this error code alone, we hard-code a 1 second retry interval.
-        try_again_interval = std::chrono::milliseconds{1000};
-    }
     logger.debug("Will attempt to resume session after %1 milliseconds", try_again_interval.count());
     m_try_again_activation_timer = get_client().create_timer(try_again_interval, [this](Status status) {
         if (status == ErrorCodes::OperationAborted)

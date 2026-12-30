@@ -182,14 +182,13 @@ UploadMessage UploadMessage::parse(HeaderLineParser& msg, Logger& logger)
         cur_changeset.version = body.read_next<sync::version_type>();
         cur_changeset.last_integrated_remote_version = body.read_next<sync::version_type>();
         cur_changeset.origin_timestamp = body.read_next<sync::timestamp_type>();
-        cur_changeset.origin_file_ident = body.read_next<sync::file_ident_type>();
         auto changeset_size = body.read_next<size_t>();
 
         auto changeset_buffer = body.read_sized_data<BinaryData>(changeset_size);
 
-        logger.trace(util::LogCategory::changeset, "found upload changeset: %1 %2 %3 %4 %5",
+        logger.trace(util::LogCategory::changeset, "found upload changeset: %1 %2 %3 %4",
                      cur_changeset.last_integrated_remote_version, cur_changeset.version,
-                     cur_changeset.origin_timestamp, cur_changeset.origin_file_ident, changeset_size);
+                     cur_changeset.origin_timestamp, changeset_size);
         tessera::util::SimpleInputStream changeset_stream(changeset_buffer);
         try {
             tessera::sync::parse_changeset(changeset_stream, cur_changeset);

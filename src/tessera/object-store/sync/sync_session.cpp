@@ -572,8 +572,7 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
     }
 
     util::CheckedUniqueLock lock(m_state_mutex);
-    SyncError sync_error{error.status, error.is_fatal, error.log_url, std::move(error.compensating_writes)};
-    // `action` is used over `shouldClientReset` and `isRecoveryModeDisabled`.
+    SyncError sync_error{error.status, error.is_fatal};
     sync_error.server_requests_action = error.server_requests_action;
     sync_error.is_unrecognized_by_client = unrecognized_by_client;
     sync_error.unrecovered_changes_info = std::move(error.unrecovered_changes);
@@ -721,8 +720,6 @@ void SyncSession::create_sync_session()
     }
 
     m_server_url = m_sync_manager->server_url();
-    if (m_server_url.empty())
-        throw LogicError(ErrorCodes::IllegalOperation, "SyncManager::set_server_url() has not been called");
     if (!m_client.decompose_server_url(m_server_url, session_config.protocol_envelope, session_config.server_address,
                                        session_config.server_port, session_config.service_identifier))
         throw sync::BadServerUrl(m_server_url);
@@ -885,18 +882,19 @@ void SyncSession::resume()
 
 void SyncSession::do_revive(util::CheckedUniqueLock&& lock)
 {
+    // Before anything that takes time, so that it is the caller who gets the exception
+    if (m_sync_manager->server_url().empty())
+        throw LogicError(ErrorCodes::IllegalOperation, "SyncManager::set_server_url() has not been called");
+
     auto u = user();
-    // If the sync manager has a valid route and the user and it's access token
-    // are valid, then revive the session.
+    // If the access token of the user is still valid, then revive the session.
     if (!u || !u->access_token_refresh_required()) {
         become_active();
         m_state_mutex.unlock(lock);
         return;
     }
 
-    // Otherwise, either the access token has expired or the location info hasn't
-    // been requested since the app was started - request a new access token to
-    // refresh both.
+    // Otherwise request a new one first.
     become_waiting_for_access_token();
     // Release the lock for SDKs with a single threaded
     // networking implementation such as our test suite

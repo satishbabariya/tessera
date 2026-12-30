@@ -42,19 +42,10 @@ enum class ProtocolError;
 } // namespace sync
 
 struct SyncError {
-    enum class ClientResetModeAllowed { DoNotClientReset, RecoveryPermitted, RecoveryNotPermitted };
-
     Status status;
 
     bool is_fatal;
 
-    // The following two string_view's are views into the reason string of the status member. Users of
-    // SyncError should take care not to modify the status if they are going to access these views into
-    // the reason string.
-    // Just the minimal error message, without any log URL.
-    std::string_view simple_message;
-    // The URL to the associated server log if any. If not supplied by the server, this will be `empty()`.
-    std::string_view logURL;
     /// A dictionary of extra user information associated with this error.
     /// If this is a client reset error, the keys for c_original_file_path_key and c_recovery_file_path_key will be
     /// populated with the relevant filesystem paths.
@@ -66,15 +57,11 @@ struct SyncError {
     // the server may explicitly send down an action the client should take as part of an error (i.e, client reset)
     // if this is set, it overrides the clients interpretation of the error
     sync::ProtocolErrorInfo::Action server_requests_action = sync::ProtocolErrorInfo::Action::NoAction;
-    // If this error resulted from a compensating write, this vector will contain information about each object
-    // that caused a compensating write and why the write was illegal.
-    std::vector<sync::CompensatingWriteErrorInfo> compensating_writes_info;
     // If the status is SyncChangesNotRecovered, these are the changes that a client reset has lost. They are all
     // changes that were not uploaded yet. notify_after_client_reset gets the Realm as it was before, which has them.
     std::vector<sync::UnrecoveredChangeInfo> unrecovered_changes_info;
 
-    SyncError(Status status, bool is_fatal, std::optional<std::string_view> server_log = std::nullopt,
-              std::vector<sync::CompensatingWriteErrorInfo> compensating_writes = {});
+    SyncError(Status status, bool is_fatal);
 
     static constexpr const char c_original_file_path_key[] = "ORIGINAL_FILE_PATH";
     static constexpr const char c_recovery_file_path_key[] = "RECOVERY_FILE_PATH";

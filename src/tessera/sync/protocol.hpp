@@ -16,40 +16,27 @@
 namespace tessera {
 namespace sync {
 
-// Protocol versions:
+// Protocol versions, specified in `/docs/protocol.md`:
 //
-//   1 Tessera's first protocol (Phase 1). Tessera restarted the numbering, as
-//     it restarted the file format, because no peer from before the fork can
-//     connect anyway: the WebSocket subprotocol identifier changed to
-//     "io.tessera.sync#". Version 1 is upstream realm-sync's version 14 with
-//     everything that only flexible sync used removed. In upstream's terms it
-//     includes:
-//       - erase-always-wins OT (upstream 2)
-//       - Mixed, TypeLinks, Set and Dictionary columns (upstream 3)
-//       - the JSON_ERROR message, whose JSON body carries the client-reset
-//         mode and the 'action' the client must take, and which the client
-//         also sends (upstream 4 and 7)
-//       - compensating write errors (upstream 5)
-//       - websocket HTTP errors reported as websocket close codes, and the
-//         "<prefix><version>" form of Sec-WebSocket-Protocol (upstream 8)
-//       - LOG_MESSAGE from the server (upstream 10; the session reason that
-//         version added to BIND went only in the FLX form of BIND)
-//       - collections in Mixed columns and collections of Mixed (upstream 13)
-//     It leaves out PBS->FLX migration (upstream 9), FLX schema migrations
-//     (11), FLX estimated download progress (12) and FLX server-initiated
-//     bootstraps (14). Upstream 6 (asymmetric tables) needed no wire change
-//     and upstream only allowed those tables with flexible sync; nothing in
-//     the sync code refers to them. The specification is `/docs/protocol.md`.
+//   2 No compatibility with version 1, which nobody used. BIND lost the user
+//     token, which was always empty, and the subserver flag, which was always
+//     off. The changesets of UPLOAD lost the origin file identifier, which was
+//     always zero. ERROR is the only error message, the same in both
+//     directions; JSON_ERROR is gone, and so are the error codes and
+//     instructions that no Tessera server sent. The access token goes in the
+//     Authorization header where possible. A peer refuses what it does not
+//     understand, and anything left over at the end of a message.
 //
-//  XX Changes:
-//     - TBD
+//   1 Tessera's first protocol: version 14 of realm-sync without everything
+//     that only flexible sync used. The numbering was restarted, because the
+//     WebSocket subprotocol identifier changed, too.
 //
 constexpr int get_current_protocol_version() noexcept
 {
-    return 1;
+    return 2;
 }
 
-constexpr std::string_view get_pbs_websocket_protocol_prefix() noexcept
+constexpr std::string_view get_websocket_protocol_prefix() noexcept
 {
     // Tessera: upstream used "com.mongodb.realm-sync#". This is a wire
     // identifier -- client and server must agree on it -- so changing it is a
@@ -212,12 +199,6 @@ struct SyncProgress {
     UploadCursor upload = {0, 0};
 };
 
-struct CompensatingWriteErrorInfo {
-    std::string object_name;
-    OwnedMixed primary_key;
-    std::string reason;
-};
-
 /// A change that was not uploaded yet, and that a client reset could not keep.
 struct UnrecoveredChangeInfo {
     /// Empty if the changes are unreadable, so that there is no telling what they were about.
@@ -270,23 +251,13 @@ struct ProtocolErrorInfo {
         : raw_error_code(error_code)
         , message(msg)
         , is_fatal(is_fatal)
-        , client_reset_recovery_is_disabled(false)
-        , should_client_reset(util::none)
-        , server_requests_action(Action::NoAction)
     {
     }
     int raw_error_code = 0;
     std::string message;
     IsFatal is_fatal = IsFatal{true};
-    bool client_reset_recovery_is_disabled = false;
-    std::optional<bool> should_client_reset;
-    std::optional<std::string> log_url;
-    std::optional<version_type> compensating_write_server_version;
-    version_type compensating_write_rejected_client_version = 0;
-    std::vector<CompensatingWriteErrorInfo> compensating_writes;
     std::vector<UnrecoveredChangeInfo> unrecovered_changes;
-    std::optional<ResumptionDelayInfo> resumption_delay_interval;
-    Action server_requests_action;
+    Action server_requests_action = Action::NoAction;
 };
 
 
@@ -296,61 +267,33 @@ struct ProtocolErrorInfo {
 /// These errors will be reported to the client-side application via the error
 /// handlers of the affected sessions.
 ///
-/// ATTENTION: Please remember to update is_session_level_error() when
-/// adding/removing error codes.
+/// The numbers that are missing were errors that no Tessera server sends. They are
+/// listed in `/docs/protocol.md`, and must not be used for something else.
 enum class ProtocolError {
     // clang-format off
 
-    // Connection level and protocol errors
-    connection_closed            = RLM_SYNC_ERR_CONNECTION_CONNECTION_CLOSED,       // Connection closed (no error)
-    other_error                  = RLM_SYNC_ERR_CONNECTION_OTHER_ERROR,             // Other connection level error
-    unknown_message              = RLM_SYNC_ERR_CONNECTION_UNKNOWN_MESSAGE,         // Unknown type of input message
-    bad_syntax                   = RLM_SYNC_ERR_CONNECTION_BAD_SYNTAX,              // Bad syntax in input message head
-    limits_exceeded              = RLM_SYNC_ERR_CONNECTION_LIMITS_EXCEEDED,         // Limits exceeded in input message
-    wrong_protocol_version       = RLM_SYNC_ERR_CONNECTION_WRONG_PROTOCOL_VERSION,  // Wrong protocol version (CLIENT) (obsolete)
-    bad_session_ident            = RLM_SYNC_ERR_CONNECTION_BAD_SESSION_IDENT,       // Bad session identifier in input message
-    reuse_of_session_ident       = RLM_SYNC_ERR_CONNECTION_REUSE_OF_SESSION_IDENT,  // Overlapping reuse of session identifier (BIND)
-    bound_in_other_session       = RLM_SYNC_ERR_CONNECTION_BOUND_IN_OTHER_SESSION,  // Client file bound in other session (IDENT)
-    bad_message_order            = RLM_SYNC_ERR_CONNECTION_BAD_MESSAGE_ORDER,       // Bad input message order
-    bad_decompression            = RLM_SYNC_ERR_CONNECTION_BAD_DECOMPRESSION,       // Error in decompression (UPLOAD)
-    bad_changeset_header_syntax  = RLM_SYNC_ERR_CONNECTION_BAD_CHANGESET_HEADER_SYNTAX, // Bad syntax in a changeset header (UPLOAD)
-    bad_changeset_size           = RLM_SYNC_ERR_CONNECTION_BAD_CHANGESET_SIZE,      // Bad size specified in changeset header (UPLOAD)
+    // Connection level errors, from 100 to 199
+    connection_closed      = RLM_SYNC_ERR_CONNECTION_CONNECTION_CLOSED,      // Connection closed (no error)
+    other_error            = RLM_SYNC_ERR_CONNECTION_OTHER_ERROR,            // Other connection level error
+    bad_syntax             = RLM_SYNC_ERR_CONNECTION_BAD_SYNTAX,             // Bad syntax in a message, or unknown message
+    limits_exceeded        = RLM_SYNC_ERR_CONNECTION_LIMITS_EXCEEDED,        // Limits exceeded in a message
+    bad_session_ident      = RLM_SYNC_ERR_CONNECTION_BAD_SESSION_IDENT,      // Bad session identifier in a message
+    reuse_of_session_ident = RLM_SYNC_ERR_CONNECTION_REUSE_OF_SESSION_IDENT, // Overlapping reuse of session identifier (BIND)
+    bound_in_other_session = RLM_SYNC_ERR_CONNECTION_BOUND_IN_OTHER_SESSION, // Client file bound in other session (IDENT)
+    bad_message_order      = RLM_SYNC_ERR_CONNECTION_BAD_MESSAGE_ORDER,      // Bad message order
 
-    // Session level errors
-    session_closed               = RLM_SYNC_ERR_SESSION_SESSION_CLOSED,             // Session closed (no error)
-    other_session_error          = RLM_SYNC_ERR_SESSION_OTHER_SESSION_ERROR,        // Other session level error
-    token_expired                = RLM_SYNC_ERR_SESSION_TOKEN_EXPIRED,              // Access token expired
-    bad_authentication           = RLM_SYNC_ERR_SESSION_BAD_AUTHENTICATION,         // Bad user authentication (BIND)
-    illegal_realm_path           = RLM_SYNC_ERR_SESSION_ILLEGAL_DB_PATH,         // Illegal Realm path (BIND)
-    no_such_realm                = RLM_SYNC_ERR_SESSION_NO_SUCH_REALM,              // No such Realm (BIND)
-    permission_denied            = RLM_SYNC_ERR_SESSION_PERMISSION_DENIED,          // Permission denied (BIND)
-    bad_server_file_ident        = RLM_SYNC_ERR_SESSION_BAD_SERVER_FILE_IDENT,      // Bad server file identifier (IDENT) (obsolete!)
-    bad_client_file_ident        = RLM_SYNC_ERR_SESSION_BAD_CLIENT_FILE_IDENT,      // Bad client file identifier (IDENT)
-    bad_server_version           = RLM_SYNC_ERR_SESSION_BAD_SERVER_VERSION,         // Bad server version (IDENT, UPLOAD, TRANSACT)
-    bad_client_version           = RLM_SYNC_ERR_SESSION_BAD_CLIENT_VERSION,         // Bad client version (IDENT, UPLOAD)
-    diverging_histories          = RLM_SYNC_ERR_SESSION_DIVERGING_HISTORIES,        // Diverging histories (IDENT)
-    bad_changeset                = RLM_SYNC_ERR_SESSION_BAD_CHANGESET,              // Bad changeset (UPLOAD, ERROR)
-    partial_sync_disabled        = RLM_SYNC_ERR_SESSION_PARTIAL_SYNC_DISABLED,      // Partial sync disabled (BIND)
-    unsupported_session_feature  = RLM_SYNC_ERR_SESSION_UNSUPPORTED_SESSION_FEATURE, // Unsupported session-level feature
-    bad_origin_file_ident        = RLM_SYNC_ERR_SESSION_BAD_ORIGIN_FILE_IDENT,      // Bad origin file identifier (UPLOAD)
-    bad_client_file              = RLM_SYNC_ERR_SESSION_BAD_CLIENT_FILE,            // Synchronization no longer possible for client-side file
-    server_file_deleted          = RLM_SYNC_ERR_SESSION_SERVER_FILE_DELETED,        // Server file was deleted while session was bound to it
-    client_file_blacklisted      = RLM_SYNC_ERR_SESSION_CLIENT_FILE_BLACKLISTED,    // Client file has been blacklisted (IDENT)
-    user_blacklisted             = RLM_SYNC_ERR_SESSION_USER_BLACKLISTED,           // User has been blacklisted (BIND)
-    transact_before_upload       = RLM_SYNC_ERR_SESSION_TRANSACT_BEFORE_UPLOAD,     // Serialized transaction before upload completion
-    client_file_expired          = RLM_SYNC_ERR_SESSION_CLIENT_FILE_EXPIRED,        // Client file has expired
-    user_mismatch                = RLM_SYNC_ERR_SESSION_USER_MISMATCH,              // User mismatch for client file identifier (IDENT)
-    too_many_sessions            = RLM_SYNC_ERR_SESSION_TOO_MANY_SESSIONS,          // Too many sessions in connection (BIND)
-    invalid_schema_change        = RLM_SYNC_ERR_SESSION_INVALID_SCHEMA_CHANGE,      // Invalid schema change (UPLOAD)
-    object_already_exists        = RLM_SYNC_ERR_SESSION_OBJECT_ALREADY_EXISTS,      // Client tried to create an object that already exists outside their view (UPLOAD)
-    server_permissions_changed   = RLM_SYNC_ERR_SESSION_SERVER_PERMISSIONS_CHANGED, // Server permissions for this file ident have changed since the last time it was used (IDENT)
-    initial_sync_not_completed   = RLM_SYNC_ERR_SESSION_INITIAL_SYNC_NOT_COMPLETED, // Client tried to open a session before initial sync is complete (BIND)
-    write_not_allowed            = RLM_SYNC_ERR_SESSION_WRITE_NOT_ALLOWED,          // Client attempted a write that is disallowed by permissions, or modifies an
-                                                                                    // object outside the current query - requires client reset (UPLOAD)
-    compensating_write           = RLM_SYNC_ERR_SESSION_COMPENSATING_WRITE,         // Client attempted a write that is disallowed by permissions, or modifies an
-                                                                                    // object outside the current query, and the server undid the modification
-                                                                                    // (UPLOAD)
-    bad_progress                 = RLM_SYNC_ERR_SESSION_BAD_PROGRESS,               // Bad progress information (ERROR)
+    // Session level errors, from 200 to 299
+    other_session_error    = RLM_SYNC_ERR_SESSION_OTHER_SESSION_ERROR,       // Other session level error
+    token_expired          = RLM_SYNC_ERR_SESSION_TOKEN_EXPIRED,             // Access token expired (BIND, UPLOAD)
+    illegal_server_path    = RLM_SYNC_ERR_SESSION_ILLEGAL_SERVER_PATH,       // Illegal server path (BIND)
+    permission_denied      = RLM_SYNC_ERR_SESSION_PERMISSION_DENIED,         // Permission denied (BIND, UPLOAD)
+    bad_client_file_ident  = RLM_SYNC_ERR_SESSION_BAD_CLIENT_FILE_IDENT,     // Bad client file identifier (IDENT)
+    bad_server_version     = RLM_SYNC_ERR_SESSION_BAD_SERVER_VERSION,        // Bad server version (IDENT, UPLOAD)
+    bad_client_version     = RLM_SYNC_ERR_SESSION_BAD_CLIENT_VERSION,        // Bad client version (IDENT, UPLOAD)
+    diverging_histories    = RLM_SYNC_ERR_SESSION_DIVERGING_HISTORIES,       // Diverging histories (IDENT)
+    bad_changeset          = RLM_SYNC_ERR_SESSION_BAD_CHANGESET,             // Bad changeset (UPLOAD, DOWNLOAD)
+    client_file_expired    = RLM_SYNC_ERR_SESSION_CLIENT_FILE_EXPIRED,       // Client file has expired (IDENT, UPLOAD)
+    bad_progress           = RLM_SYNC_ERR_SESSION_BAD_PROGRESS,              // Bad progress information (DOWNLOAD)
 
     // clang-format on
 };

@@ -155,9 +155,23 @@ struct WebSocketEndpoint {
 
     std::string address;                // Host address
     port_type port;                     // Host port number
-    std::string path;                   // Includes access token in query.
+    std::string path;                   // Without the access token
     std::vector<std::string> protocols; // Array of one or more websocket protocols
     bool is_ssl;                        // true if SSL should be used
+
+    /// The user's access token, or empty if there is none. It goes in the
+    /// `Authorization: Bearer <token>` header of the handshake. Browsers cannot
+    /// set that header; path_with_access_token() is for them. A URL ends up in
+    /// the logs of proxies more easily than a header does.
+    std::string access_token;
+
+    /// `path`, with the access token as its query parameter `access_token`.
+    std::string path_with_access_token() const
+    {
+        if (access_token.empty())
+            return path;
+        return path + (path.find('?') == std::string::npos ? "?" : "&") + "access_token=" + access_token;
+    }
 
     /// The default implementation supports these. Others can ignore those that
     /// their platform has no way to do.

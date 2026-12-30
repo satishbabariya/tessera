@@ -97,7 +97,6 @@ public:
 
     struct UploadChangeset {
         timestamp_type origin_timestamp;
-        file_ident_type origin_file_ident;
         UploadCursor progress;
         ChunkedBinaryData changeset;
         std::unique_ptr<char[]> buffer;
@@ -208,9 +207,6 @@ public:
     ///
     /// \param locked_server_version will be set to the value that should be
     /// used as `<locked server version>` in a DOWNLOAD message.
-    ///
-    /// For changesets of local origin, UploadChangeset::origin_file_ident will
-    /// be zero.
     void find_uploadable_changesets(UploadCursor& upload_progress, version_type end_version,
                                     std::vector<UploadChangeset>& uploadable_changesets,
                                     version_type& locked_server_version) const;
@@ -247,10 +243,9 @@ public:
     /// \param transact The transaction used to commit the server changesets
     /// after they were transformed. It must be in the reading state, and is left
     /// in the reading state when the function returns.
-    void integrate_server_changesets(
-        const SyncProgress& progress, uint64_t downloadable_bytes, util::Span<const RemoteChangeset> changesets,
-        VersionInfo& new_version, util::Logger&, const TransactionRef& transact,
-        util::UniqueFunction<void(const Transaction&, util::Span<Changeset>)> run_in_write_tr = nullptr);
+    void integrate_server_changesets(const SyncProgress& progress, uint64_t downloadable_bytes,
+                                     util::Span<const RemoteChangeset> changesets, VersionInfo& new_version,
+                                     util::Logger&, const TransactionRef& transact);
 
     static void get_upload_download_state(Transaction&, Allocator& alloc, std::uint_fast64_t&, uint64_t&,
                                           std::uint_fast64_t&, std::uint_fast64_t&, std::uint_fast64_t&,

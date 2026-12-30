@@ -173,18 +173,16 @@ public:
 
     using FileIdentAllocSlots = std::vector<FileIdentAllocSlot>;
 
-    enum class ExtendedIntegrationError { client_file_expired, bad_origin_file_ident, bad_changeset };
+    enum class ExtendedIntegrationError { client_file_expired, bad_changeset };
 
     struct IntegratableChangeset {
         file_ident_type client_file_ident; // Identifier of sending client's file
         timestamp_type origin_timestamp;
-        file_ident_type origin_file_ident; // Zero if otherwise equal to client_file_ident
         UploadCursor upload_cursor;
         std::string changeset;
 
         IntegratableChangeset(file_ident_type client_file_ident, timestamp_type origin_timestamp,
-                              file_ident_type origin_file_ident, UploadCursor upload_cursor,
-                              BinaryData changeset) noexcept;
+                              UploadCursor upload_cursor, BinaryData changeset) noexcept;
 
         operator RemoteChangeset() const noexcept
         {
@@ -193,7 +191,7 @@ public:
             rc.last_integrated_local_version = upload_cursor.last_integrated_server_version;
             rc.data = BinaryData{changeset.data(), changeset.size()};
             rc.origin_timestamp = origin_timestamp;
-            rc.origin_file_ident = (origin_file_ident != 0 ? origin_file_ident : client_file_ident);
+            rc.origin_file_ident = client_file_ident;
             return rc;
         }
     };
@@ -882,11 +880,9 @@ constexpr bool ServerHistory::is_direct_client(ClientType client_type) noexcept
 }
 
 inline ServerHistory::IntegratableChangeset::IntegratableChangeset(file_ident_type cfi, timestamp_type ot,
-                                                                   file_ident_type ofi, UploadCursor uc,
-                                                                   BinaryData c) noexcept
+                                                                   UploadCursor uc, BinaryData c) noexcept
     : client_file_ident{cfi}
     , origin_timestamp{ot}
-    , origin_file_ident{ofi}
     , upload_cursor(uc)
     , changeset(c.data(), c.size())
 {

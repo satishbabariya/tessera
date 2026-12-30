@@ -24,34 +24,15 @@
 #include <ostream>
 
 namespace tessera {
-namespace {
-
-constexpr static std::string_view s_middle_part(" Logs: ");
-std::string format_sync_error_message(const Status& status, std::optional<std::string_view> log_url)
-{
-    if (!log_url) {
-        return status.reason();
-    }
-
-    return util::format("%1%2%3", status.reason(), s_middle_part, *log_url);
-}
-
-} // namespace
 // sync defines its own copy of port_type to avoid depending on network.hpp, but they should be the same.
 static_assert(std::is_same_v<sync::port_type, sync::network::Endpoint::port_type>);
 
 using ProtocolError = tessera::sync::ProtocolError;
 
-SyncError::SyncError(Status orig_status, bool is_fatal, std::optional<std::string_view> server_log,
-                     std::vector<sync::CompensatingWriteErrorInfo> compensating_writes)
-    : status(orig_status.code(), format_sync_error_message(orig_status, server_log))
+SyncError::SyncError(Status status, bool is_fatal)
+    : status(std::move(status))
     , is_fatal(is_fatal)
-    , simple_message(std::string_view(status.reason()).substr(0, orig_status.reason().size()))
-    , compensating_writes_info(std::move(compensating_writes))
 {
-    if (server_log) {
-        logURL = std::string_view(status.reason()).substr(simple_message.size() + s_middle_part.size());
-    }
 }
 
 /// The error indicates a client reset situation.
