@@ -38,8 +38,8 @@ Loading an RSA key was "unreachable code" on everything from Apple except macOS,
 tests knew: they were compiled out. `SecKeyCreateWithData()` is on all of them, but takes
 only the innermost part of what is in a PEM file, so Tessera unwraps it.
 
-A server on iOS still cannot use TLS. Loading its certificate needs the same function, and
-the tests of it are off there.
+A server on iOS still cannot use TLS. It refuses a certificate with
+`ENOTSUP`, because that code is written for a macOS keychain. The tests of it are off.
 
 ## What was not a bug
 

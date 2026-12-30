@@ -158,6 +158,18 @@ static CFPtr<SecKeyRef> load_private_from_data(CFDataRef pem_data) {
 #endif
 }
 
+// An RSA private key has the public key in it, and PKey promises that it can verify
+static CFPtr<SecKeyRef> get_public_part(SecKeyRef private_key)
+{
+    if (@available(macOS 10.12, *)) {
+        auto key = adoptCF(SecKeyCopyPublicKey(private_key));
+        if (!key)
+            throw CryptoError(std::string("Could not get the public key from the private key."));
+        return key;
+    }
+    TESSERA_TERMINATE("Sync server requires macOS 10.12 or later");
+}
+
 static CFPtr<SecKeyRef> load_public_from_data(CFDataRef pem_data) {
 #if TESSERA_MOBILE
     return load_from_data(pem_data, false);
@@ -217,6 +229,7 @@ PKey PKey::load_private(const std::string &pemfile) {
 
   PKey pkey;
   pkey.m_impl->private_key = load_private_from_data((__bridge CFDataRef)pem_data);
+  pkey.m_impl->public_key = get_public_part(pkey.m_impl->private_key.get());
   return pkey;
 }
 
@@ -228,6 +241,7 @@ PKey PKey::load_private(BinaryData pem_buffer) {
   PKey pkey;
   pkey.m_impl->private_key =
       load_private_from_data(static_cast<CFDataRef>(pem_data.get()));
+  pkey.m_impl->public_key = get_public_part(pkey.m_impl->private_key.get());
   return pkey;
 }
 

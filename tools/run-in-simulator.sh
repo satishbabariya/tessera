@@ -15,7 +15,8 @@ set -euo pipefail
 APP="$1"; shift
 EXECUTABLE="$(cd "$APP" && pwd)/$(basename "$APP" .app)"
 
-booted() { xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -n 1; }
+# The list has a "-- iOS 26.2 --" heading before the devices of each kind
+booted() { xcrun simctl list devices booted | sed -n '/^-- iOS /,/^-- [^i]/p' | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -n 1; }
 
 DEVICE="$(booted || true)"
 if [ -z "$DEVICE" ]; then

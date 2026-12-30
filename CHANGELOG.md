@@ -111,6 +111,8 @@ client's file, and are uploaded after the upgrade.
 * Two threads that notify a database at the same moment no longer end an Android app.
 * A server embedded in an iOS app can check access tokens. Loading its key ended the
   process.
+* On Apple platforms, a key from `PKey::load_private()` can verify signatures too. `verify()`
+  threw.
 
 ### Internal
 

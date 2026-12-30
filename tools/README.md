@@ -68,8 +68,9 @@ noticed. See
 
 ## Run by hand
 
-Nothing runs these. They are here because they are occasionally useful, and none
-of them is verified by anything -- if one has rotted, you will find out when you
+Nothing runs these, except for the three `run-in-` and `run-on-` scripts for the web,
+iOS and Android, which the nightly job uses. The others are here because they are
+occasionally useful, and none of them is verified by anything -- if one has rotted, you will find out when you
 run it. `test/benchmark-util-network/main.cpp` was in this state and had stopped
 compiling three API changes ago.
 
