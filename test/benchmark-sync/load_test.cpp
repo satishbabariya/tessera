@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <condition_variable>
 #include <mutex>
@@ -336,7 +337,12 @@ int main(int argc, char** argv)
                              (long long)first_sum, i, (long long)checksum[i]);
                 // Which ones, as the sums do not say whether a client misses
                 // changes or has decided a conflict in another way.
-                for (auto& [key, value] : values[0]) {
+                std::set<std::int64_t> keys;
+                for (auto& client_values : values) {
+                    for (auto& [key, value] : client_values)
+                        keys.insert(key);
+                }
+                for (auto key : keys) {
                     std::fprintf(stderr, "  key %lld:", (long long)key);
                     for (auto& client_values : values) {
                         auto it = client_values.find(key);

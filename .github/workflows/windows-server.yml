@@ -21,14 +21,14 @@ jobs:
   package:
     name: package windows server
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 10
-        with: { submodules: recursive } # the load test is built with the test suites
+        with: { submodules: recursive } # for the tests
 
       - name: The release has the version that is in the source
         if: github.event_name == 'release'
@@ -64,7 +64,7 @@ jobs:
                 -DVCPKG_TARGET_TRIPLET=x64-windows-static
       - name: Build
         timeout-minutes: 45
-        run: cmake --build build --config Release --parallel --target TesseraSyncServer TesseraToken TesseraLoadTest
+        run: cmake --build build --config Release --parallel
 
       - name: Package
         timeout-minutes: 5
@@ -90,6 +90,34 @@ jobs:
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 10
         run: python tools/verify/windows-server-test.py "$TESSERA_SERVER_DIR"
+
+      # build.yml runs the tests without optimization on Windows. What people download is
+      # optimized, and that has gone wrong on its own: docs/findings/11.
+      - name: CoreTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 20
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-tests)"
+        env:
+          UNITTEST_THREADS: 2
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 20
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+      - name: SyncTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 25
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
+        env:
+          UNITTEST_THREADS: 2
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         timeout-minutes: 10

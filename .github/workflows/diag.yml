@@ -2,6 +2,7 @@ name: diag
 on: pull_request
 jobs:
   diag:
+    permissions: { contents: read }
     name: DIAGNOSTIC not to be merged
     runs-on: windows-latest
     timeout-minutes: 120
@@ -10,46 +11,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { submodules: recursive }
       - run: vcpkg install zlib:x64-windows-static openssl:x64-windows-static
-      - name: Small program
-        run: |
-          VS="$(vswhere -latest -property installationPath 2>/dev/null || '/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -property installationPath)"
-          for o in "/Od" "/O1" "/O2" "/O2 /Ob1" "/O2 /d2SSAOptimizer-" "/O2 /std:c++20 /MT /DNDEBUG"; do
-            printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@cl /nologo /EHsc %s diag\\repro.cpp /Fe:repro.exe >nul\r\n@repro.exe\r\n' "$VS" "$o" > r.bat
-            echo "== $o"; cmd //c r.bat || true
-          done
-      - name: Build all tests
+      - name: Build
         run: |
           cmake -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
           cmake --build build --config Release --parallel --target SyncTests | tail -3
-      - name: Which function
+      - name: Machine code
         run: |
-          set +e
-          TMP="$(cygpath -w "$(mktemp -d)")"; export TMP TEMP="$TMP"
-          s=src/tessera/merge/changeset_index.cpp; cp $s new.cpp
-          t() { cmake --build build --config Release --parallel --target SyncTests > b.log 2>&1 || { echo "BUILD FAILED"; tail -5 b.log; }; echo "=== $1: $(UNITTEST_FILTER='Transform*' "$(tools/verify/test-binary.sh build tessera-sync-tests)" 2>&1 | grep -aE 'tests (failed|passed)|Success|FAILURE')"; }
-          t "rewritten"
-          for f in scan_changeset merge_conflict_groups add_changeset object_conflict_group add_instruction_at; do
-            python - "$f" <<'PY'
-          import re,sys
-          s=open('diag/old.cpp').read().replace('\r',''); f=sys.argv[1]
-          m=re.search(r'^[^\n;]*ChangesetIndex::'+f+r'\([^;{]*\n\{\n.*?^\}\n',s,re.S|re.M)
-          s=s[:m.start()]+'#pragma optimize("", off)\n'+m[0]+'#pragma optimize("", on)\n'+s[m.end():]
-          open('src/tessera/merge/changeset_index.cpp','w').write(s)
-          PY
-            t "old, $f unoptimized"
-          done
-          (echo '#pragma optimize("", on)'; cat diag/old.cpp) > $s; t "old"
-          cp new.cpp $s
-          true
-      - name: All suites in Release
+          VS="$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -property installationPath)"
+          o=$(find build -name changeset_index.obj | grep Release | head -1)
+          printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@dumpbin /nologo /disasm:nobytes /reloc- "%s" > dis.txt\r\n' "$VS" "$(cygpath -w "$o")" | sed 's/ \/reloc-//' > r.bat
+          cmd //c r.bat
+          awk '/^\?/{p=/add_changeset@ChangesetIndex|\?add_instruction_at@ChangesetIndex|get_object_ids_in_instruction/} p' dis.txt | head -1500
+      - name: Variants
         if: ${{ !cancelled() }}
-        timeout-minutes: 90
         run: |
           set +e
           TMP="$(cygpath -w "$(mktemp -d)")"; export TMP TEMP="$TMP"
-          cmake --build build --config Release --parallel | tail -3
-          for b in tessera-tests tessera-sync-tests tessera-object-store-tests; do
-            x="$(tools/verify/test-binary.sh build $b)"; echo "=== $b $x"
-            (cd "$(dirname "$x")" && timeout 1500 "$x" > "$b.log" 2>&1; echo "exit $?"; grep -aE 'ERROR in|FAILURE|Success|failed|passed' "$b.log" | cut -c1-300 | tail -40; tail -5 "$b.log")
+          t() { cmake --build build --config Release --parallel --target SyncTests > b.log 2>&1 || { echo "BUILD FAILED"; grep error b.log | head -5; }; echo "=== $1: $(UNITTEST_FILTER='Transform*' "$(tools/verify/test-binary.sh build tessera-sync-tests)" 2> err.log | cat - err.log | grep -aE 'tests (failed|passed)|Success|FAILURE')"; }
+          for v in P T E L N G O V TEL; do python diag/variants.py $v; t "$v"; grep -a TRACE err.log | head -30; done
+          cp diag/old.cpp src/tessera/merge/changeset_index.cpp
+          for f in /O1 /Ob1 /d2SSAOptimizer- /GS-; do
+            echo "set_source_files_properties(src/tessera/merge/changeset_index.cpp TARGET_DIRECTORY Merge PROPERTIES COMPILE_OPTIONS $f)" > opt.cmake
+            git checkout -q CMakeLists.txt; echo "include(\${CMAKE_SOURCE_DIR}/opt.cmake)" >> CMakeLists.txt
+            cmake build > c.log 2>&1 || tail -5 c.log
+            t "flag $f"
           done
           true
