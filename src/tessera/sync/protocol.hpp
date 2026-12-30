@@ -253,27 +253,27 @@ enum class ProtocolError {
     // clang-format off
 
     // Connection level errors, from 100 to 199
-    connection_closed      = RLM_SYNC_ERR_CONNECTION_CONNECTION_CLOSED,      // Connection closed (no error)
-    other_error            = RLM_SYNC_ERR_CONNECTION_OTHER_ERROR,            // Other connection level error
-    bad_syntax             = RLM_SYNC_ERR_CONNECTION_BAD_SYNTAX,             // Bad syntax in a message, or unknown message
-    limits_exceeded        = RLM_SYNC_ERR_CONNECTION_LIMITS_EXCEEDED,        // Limits exceeded in a message
-    bad_session_ident      = RLM_SYNC_ERR_CONNECTION_BAD_SESSION_IDENT,      // Bad session identifier in a message
-    reuse_of_session_ident = RLM_SYNC_ERR_CONNECTION_REUSE_OF_SESSION_IDENT, // Overlapping reuse of session identifier (BIND)
-    bound_in_other_session = RLM_SYNC_ERR_CONNECTION_BOUND_IN_OTHER_SESSION, // Client file bound in other session (IDENT)
-    bad_message_order      = RLM_SYNC_ERR_CONNECTION_BAD_MESSAGE_ORDER,      // Bad message order
+    connection_closed      = TESSERA_SYNC_ERR_CONNECTION_CONNECTION_CLOSED,      // Connection closed (no error)
+    other_error            = TESSERA_SYNC_ERR_CONNECTION_OTHER_ERROR,            // Other connection level error
+    bad_syntax             = TESSERA_SYNC_ERR_CONNECTION_BAD_SYNTAX,             // Bad syntax in a message, or unknown message
+    limits_exceeded        = TESSERA_SYNC_ERR_CONNECTION_LIMITS_EXCEEDED,        // Limits exceeded in a message
+    bad_session_ident      = TESSERA_SYNC_ERR_CONNECTION_BAD_SESSION_IDENT,      // Bad session identifier in a message
+    reuse_of_session_ident = TESSERA_SYNC_ERR_CONNECTION_REUSE_OF_SESSION_IDENT, // Overlapping reuse of session identifier (BIND)
+    bound_in_other_session = TESSERA_SYNC_ERR_CONNECTION_BOUND_IN_OTHER_SESSION, // Client file bound in other session (IDENT)
+    bad_message_order      = TESSERA_SYNC_ERR_CONNECTION_BAD_MESSAGE_ORDER,      // Bad message order
 
     // Session level errors, from 200 to 299
-    other_session_error    = RLM_SYNC_ERR_SESSION_OTHER_SESSION_ERROR,       // Other session level error
-    token_expired          = RLM_SYNC_ERR_SESSION_TOKEN_EXPIRED,             // Access token expired (BIND, UPLOAD)
-    illegal_server_path    = RLM_SYNC_ERR_SESSION_ILLEGAL_SERVER_PATH,       // Illegal server path (BIND)
-    permission_denied      = RLM_SYNC_ERR_SESSION_PERMISSION_DENIED,         // Permission denied (BIND, UPLOAD)
-    bad_client_file_ident  = RLM_SYNC_ERR_SESSION_BAD_CLIENT_FILE_IDENT,     // Bad client file identifier (IDENT)
-    bad_server_version     = RLM_SYNC_ERR_SESSION_BAD_SERVER_VERSION,        // Bad server version (IDENT, UPLOAD)
-    bad_client_version     = RLM_SYNC_ERR_SESSION_BAD_CLIENT_VERSION,        // Bad client version (IDENT, UPLOAD)
-    diverging_histories    = RLM_SYNC_ERR_SESSION_DIVERGING_HISTORIES,       // Diverging histories (IDENT)
-    bad_changeset          = RLM_SYNC_ERR_SESSION_BAD_CHANGESET,             // Bad changeset (UPLOAD, DOWNLOAD)
-    client_file_expired    = RLM_SYNC_ERR_SESSION_CLIENT_FILE_EXPIRED,       // Client file has expired (IDENT, UPLOAD)
-    bad_progress           = RLM_SYNC_ERR_SESSION_BAD_PROGRESS,              // Bad progress information (DOWNLOAD)
+    other_session_error    = TESSERA_SYNC_ERR_SESSION_OTHER_SESSION_ERROR,       // Other session level error
+    token_expired          = TESSERA_SYNC_ERR_SESSION_TOKEN_EXPIRED,             // Access token expired (BIND, UPLOAD)
+    illegal_server_path    = TESSERA_SYNC_ERR_SESSION_ILLEGAL_SERVER_PATH,       // Illegal server path (BIND)
+    permission_denied      = TESSERA_SYNC_ERR_SESSION_PERMISSION_DENIED,         // Permission denied (BIND, UPLOAD)
+    bad_client_file_ident  = TESSERA_SYNC_ERR_SESSION_BAD_CLIENT_FILE_IDENT,     // Bad client file identifier (IDENT)
+    bad_server_version     = TESSERA_SYNC_ERR_SESSION_BAD_SERVER_VERSION,        // Bad server version (IDENT, UPLOAD)
+    bad_client_version     = TESSERA_SYNC_ERR_SESSION_BAD_CLIENT_VERSION,        // Bad client version (IDENT, UPLOAD)
+    diverging_histories    = TESSERA_SYNC_ERR_SESSION_DIVERGING_HISTORIES,       // Diverging histories (IDENT)
+    bad_changeset          = TESSERA_SYNC_ERR_SESSION_BAD_CHANGESET,             // Bad changeset (UPLOAD, DOWNLOAD)
+    client_file_expired    = TESSERA_SYNC_ERR_SESSION_CLIENT_FILE_EXPIRED,       // Client file has expired (IDENT, UPLOAD)
+    bad_progress           = TESSERA_SYNC_ERR_SESSION_BAD_PROGRESS,              // Bad progress information (DOWNLOAD)
 
     // clang-format on
 };

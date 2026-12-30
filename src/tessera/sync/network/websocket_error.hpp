@@ -26,31 +26,31 @@
 namespace tessera::sync::websocket {
 
 enum class WebSocketError {
-    websocket_ok = RLM_ERR_WEBSOCKET_OK,
-    websocket_going_away = RLM_ERR_WEBSOCKET_GOINGAWAY,
-    websocket_protocol_error = RLM_ERR_WEBSOCKET_PROTOCOLERROR,
-    websocket_unsupported_data = RLM_ERR_WEBSOCKET_UNSUPPORTEDDATA,
-    websocket_reserved = RLM_ERR_WEBSOCKET_RESERVED,
-    websocket_no_status_received = RLM_ERR_WEBSOCKET_NOSTATUSRECEIVED,
-    websocket_abnormal_closure = RLM_ERR_WEBSOCKET_ABNORMALCLOSURE,
-    websocket_invalid_payload_data = RLM_ERR_WEBSOCKET_INVALIDPAYLOADDATA,
-    websocket_policy_violation = RLM_ERR_WEBSOCKET_POLICYVIOLATION,
-    websocket_message_too_big = RLM_ERR_WEBSOCKET_MESSAGETOOBIG,
-    websocket_invalid_extension = RLM_ERR_WEBSOCKET_INAVALIDEXTENSION,
-    websocket_internal_server_error = RLM_ERR_WEBSOCKET_INTERNALSERVERERROR,
-    websocket_tls_handshake_failed = RLM_ERR_WEBSOCKET_TLSHANDSHAKEFAILED, // Used by default WebSocket
+    websocket_ok = TESSERA_ERR_WEBSOCKET_OK,
+    websocket_going_away = TESSERA_ERR_WEBSOCKET_GOING_AWAY,
+    websocket_protocol_error = TESSERA_ERR_WEBSOCKET_PROTOCOL_ERROR,
+    websocket_unsupported_data = TESSERA_ERR_WEBSOCKET_UNSUPPORTED_DATA,
+    websocket_reserved = TESSERA_ERR_WEBSOCKET_RESERVED,
+    websocket_no_status_received = TESSERA_ERR_WEBSOCKET_NO_STATUS_RECEIVED,
+    websocket_abnormal_closure = TESSERA_ERR_WEBSOCKET_ABNORMAL_CLOSURE,
+    websocket_invalid_payload_data = TESSERA_ERR_WEBSOCKET_INVALID_PAYLOAD_DATA,
+    websocket_policy_violation = TESSERA_ERR_WEBSOCKET_POLICY_VIOLATION,
+    websocket_message_too_big = TESSERA_ERR_WEBSOCKET_MESSAGE_TOO_BIG,
+    websocket_invalid_extension = TESSERA_ERR_WEBSOCKET_INVALID_EXTENSION,
+    websocket_internal_server_error = TESSERA_ERR_WEBSOCKET_INTERNAL_SERVER_ERROR,
+    websocket_tls_handshake_failed = TESSERA_ERR_WEBSOCKET_TLS_HANDSHAKE_FAILED, // Used by default WebSocket
 
     // WebSocket Errors - reported by server
-    websocket_unauthorized = RLM_ERR_WEBSOCKET_UNAUTHORIZED,
-    websocket_forbidden = RLM_ERR_WEBSOCKET_FORBIDDEN,
-    websocket_moved_permanently = RLM_ERR_WEBSOCKET_MOVEDPERMANENTLY,
+    websocket_unauthorized = TESSERA_ERR_WEBSOCKET_UNAUTHORIZED,
+    websocket_forbidden = TESSERA_ERR_WEBSOCKET_FORBIDDEN,
+    websocket_moved_permanently = TESSERA_ERR_WEBSOCKET_MOVED_PERMANENTLY,
 
-    websocket_resolve_failed = RLM_ERR_WEBSOCKET_RESOLVE_FAILED,
-    websocket_connection_failed = RLM_ERR_WEBSOCKET_CONNECTION_FAILED,
-    websocket_read_error = RLM_ERR_WEBSOCKET_READ_ERROR,
-    websocket_write_error = RLM_ERR_WEBSOCKET_WRITE_ERROR,
-    websocket_retry_error = RLM_ERR_WEBSOCKET_RETRY_ERROR,
-    websocket_fatal_error = RLM_ERR_WEBSOCKET_FATAL_ERROR,
+    websocket_resolve_failed = TESSERA_ERR_WEBSOCKET_RESOLVE_FAILED,
+    websocket_connection_failed = TESSERA_ERR_WEBSOCKET_CONNECTION_FAILED,
+    websocket_read_error = TESSERA_ERR_WEBSOCKET_READ_ERROR,
+    websocket_write_error = TESSERA_ERR_WEBSOCKET_WRITE_ERROR,
+    websocket_retry_error = TESSERA_ERR_WEBSOCKET_RETRY_ERROR,
+    websocket_fatal_error = TESSERA_ERR_WEBSOCKET_FATAL_ERROR,
 };
 
 std::ostream& operator<<(std::ostream& os, WebSocketError code);

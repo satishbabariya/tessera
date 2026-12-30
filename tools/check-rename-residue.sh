@@ -57,7 +57,7 @@ scan_scripts() {
 # 1. Code identifiers. A survivor here does not compile, so this scan mostly
 #    guards against reintroduction.
 # ---------------------------------------------------------------------------
-for pat in 'namespace realm' 'realm::' 'REALM_' '#include <realm/'; do
+for pat in 'namespace realm' 'realm::' 'REALM_' 'RLM_' 'realm_[a-z_]*errno' '#include <realm/'; do
     HITS=$(scan "$pat")
     if [ -n "$HITS" ]; then
         echo "FAIL: residual '$pat': $(echo "$HITS" | wc -l | tr -d ' ') occurrences"
