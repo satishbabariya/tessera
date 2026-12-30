@@ -93,6 +93,7 @@ the same data as a new download, and none of its transactions was missing.
   first, because the server refuses to talk to such a client. If a confirmation was
   lost just before that, a change can still be made twice.
 - If the application ends between the reset and the call of the error handler, the
-  list of lost changes is only in the log.
+  list of lost changes is gone. The log says that there were some, but not always
+  which.
 - A client whose own file was replaced with an older copy still stops, with
   `SyncProtocolInvariantFailed`, if the server has more from it than the copy has.

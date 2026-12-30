@@ -30,13 +30,15 @@ server's history format are as they were.
 - Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and
   clang-18) and Linux ARM64 (gcc-13) on every pull request, and on Windows
   (MSVC, Debug) nightly. Windows and Linux ARM64 do not gate merges. iOS,
-  Android and WASM are compiled, not tested; Android is compiled for arm64-v8a
-  only.
+  Android and WASM are compiled, not tested: for iOS and WASM only the database
+  without sync, and Android for arm64-v8a only.
 - **A client whose data differs from the server's without being stuck is not
   repaired,** because nothing tells it that it differs. If you know of one, delete
-  its local file and let it download again.
+  its local file and let it download again. **Changes that it had not uploaded are
+  lost then,** so save them first if you need them.
 - If your application ends between a reset and the call of the error handler, the
-  list of changes that could not be kept is only in the log.
+  list of changes that could not be kept is lost. The log says that there were some,
+  but not always which.
 - After a reset for another reason, such as a client that was away for longer than
   the server keeps its history, a change can in rare cases be made twice.
 - Random tests of conflicting changes find no more differences. That does not show
