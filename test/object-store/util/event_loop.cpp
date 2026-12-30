@@ -32,9 +32,9 @@
 #include <tessera/util/cf_ptr.hpp>
 #include <CoreFoundation/CoreFoundation.h>
 #elif TESSERA_ANDROID
-// TODO: implement event loop for android: see Scheduler::make_alooper()
+#include <android/looper.h>
 #elif defined(__EMSCRIPTEN__)
-// TODO: implement event loop for Emscripten
+#include <emscripten/emscripten.h>
 #else
 #error "No EventLoop implementation selected, tests will fail"
 #endif
@@ -103,6 +103,17 @@ private:
     }
 
     util::CFPtr<CFRunLoopRef> m_loop;
+#elif TESSERA_ANDROID || defined(__EMSCRIPTEN__)
+    Impl();
+
+    // Run the functions given to perform(). Returns false if there were none.
+    bool perform_pending_work();
+
+    std::vector<util::UniqueFunction<void()>> m_pending_work;
+    std::mutex m_mutex;
+#if TESSERA_ANDROID
+    ALooper* m_looper;
+#endif
 #endif
 };
 
@@ -274,6 +285,100 @@ void EventLoop::Impl::run_pending()
     while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) == kCFRunLoopRunHandledSource)
         ;
 }
+
+#elif TESSERA_ANDROID || defined(__EMSCRIPTEN__)
+
+bool EventLoop::has_implementation()
+{
+    return true;
+}
+
+std::unique_ptr<EventLoop::Impl> EventLoop::Impl::main()
+{
+    return std::unique_ptr<Impl>(new Impl());
+}
+
+bool EventLoop::Impl::perform_pending_work()
+{
+    std::vector<util::UniqueFunction<void()>> pending_work;
+    {
+        std::lock_guard lock(m_mutex);
+        pending_work.swap(m_pending_work);
+    }
+    for (auto& f : pending_work)
+        f();
+    return !pending_work.empty();
+}
+
+#if TESSERA_ANDROID
+
+// The looper belongs to the thread that asks for it first, so the test runner
+// does that before it starts the tests.
+EventLoop::Impl::Impl()
+    : m_looper(ALooper_prepare(0))
+{
+    ALooper_acquire(m_looper);
+}
+
+EventLoop::Impl::~Impl()
+{
+    ALooper_release(m_looper);
+}
+
+void EventLoop::Impl::run_until(util::FunctionRef<bool()> predicate)
+{
+    TESSERA_ASSERT(m_looper == ALooper_forThread());
+    // The predicate can depend on another thread that does not wake the looper
+    while (!predicate()) {
+        perform_pending_work();
+        ALooper_pollOnce(1, nullptr, nullptr, nullptr);
+    }
+}
+
+void EventLoop::Impl::perform(util::UniqueFunction<void()> f)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_pending_work.push_back(std::move(f));
+    }
+    ALooper_wake(m_looper);
+}
+
+void EventLoop::Impl::run_pending()
+{
+    TESSERA_ASSERT(m_looper == ALooper_forThread());
+    while (perform_pending_work() || ALooper_pollOnce(0, nullptr, nullptr, nullptr) == ALOOPER_POLL_CALLBACK)
+        ;
+}
+
+#else // __EMSCRIPTEN__
+
+// The event loop is the one of the page. A test cannot return to it, so it is
+// suspended in emscripten_sleep(), which needs JSPI (see CMakeLists.txt).
+EventLoop::Impl::Impl() = default;
+EventLoop::Impl::~Impl() = default;
+
+void EventLoop::Impl::run_until(util::FunctionRef<bool()> predicate)
+{
+    while (!predicate()) {
+        perform_pending_work();
+        emscripten_sleep(0);
+    }
+}
+
+void EventLoop::Impl::perform(util::UniqueFunction<void()> f)
+{
+    m_pending_work.push_back(std::move(f));
+}
+
+void EventLoop::Impl::run_pending()
+{
+    do {
+        emscripten_sleep(0);
+    } while (perform_pending_work());
+}
+
+#endif
 
 #else
 

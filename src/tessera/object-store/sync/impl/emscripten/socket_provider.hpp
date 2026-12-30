@@ -37,6 +37,11 @@ public:
         });
     }
 
+    bool run_posted_handlers() final
+    {
+        return m_scheduler.invoke_pending();
+    }
+
     std::unique_ptr<sync::WebSocketInterface> connect(std::unique_ptr<sync::WebSocketObserver> observer,
                                                       sync::WebSocketEndpoint&& endpoint) final;
 

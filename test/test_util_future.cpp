@@ -85,7 +85,7 @@ void FUTURE_SUCCESS_TEST(const CompletionFunc& completion, const TestFunc& test)
         test(std::move(pf.future));
     }
 
-    { // async future
+    if constexpr (testing_supports_threads) { // async future
         test(async([&] {
             return completion();
         }));
@@ -108,7 +108,7 @@ void FUTURE_SUCCESS_TEST(const CompletionFunc& completion, const TestFunc& test)
         test(std::move(pf.future));
     }
 
-    { // async future
+    if constexpr (testing_supports_threads) { // async future
         test(async([&] {
             return completion();
         }));
@@ -127,7 +127,7 @@ void FUTURE_FAIL_TEST(const TestFunc& test) noexcept
         test(std::move(pf.future));
     }
 
-    { // async future
+    if constexpr (testing_supports_threads) { // async future
         test(async([&]() -> CompletionType {
             throw Exception(fail_status);
             TESSERA_UNREACHABLE();
@@ -438,7 +438,7 @@ TEST(Future_Success_thenFutureReady)
         });
 }
 
-TEST(Future_Success_thenFutureAsync)
+TEST_IF(Future_Success_thenFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST(
         [] {
@@ -603,7 +603,7 @@ TEST(Future_Fail_onErrorFutureReady)
     });
 }
 
-TEST(Future_Fail_onErrorFutureAsync)
+TEST_IF(Future_Fail_onErrorFutureAsync, testing_supports_threads)
 {
     FUTURE_FAIL_TEST<int>([&](Future<int>&& fut) {
         CHECK_EQUAL(std::move(fut)
@@ -855,7 +855,7 @@ TEST(Future_Void_Success_thenFutureReady)
                         });
 }
 
-TEST(Future_Void_Success_thenFutureAsync)
+TEST_IF(Future_Void_Success_thenFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST([] {},
                         [&](Future<void>&& fut) {
@@ -1000,7 +1000,7 @@ TEST(Future_Void_Fail_onErrorFutureReady)
     });
 }
 
-TEST(Future_Void_Fail_onErrorFutureAsync)
+TEST_IF(Future_Void_Fail_onErrorFutureAsync, testing_supports_threads)
 {
     FUTURE_FAIL_TEST<void>([&](Future<void>&& fut) {
         CHECK_EQUAL(std::move(fut)
@@ -1321,7 +1321,7 @@ TEST(Future_MoveOnly_Success_thenFutureReady)
         });
 }
 
-TEST(Future_MoveOnly_Success_thenFutureAsync)
+TEST_IF(Future_MoveOnly_Success_thenFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST(
         [] {
@@ -1485,7 +1485,7 @@ TEST(Future_MoveOnly_Fail_onErrorFutureReady)
     });
 }
 
-TEST(Future_MoveOnly_Fail_onErrorFutureAsync)
+TEST_IF(Future_MoveOnly_Fail_onErrorFutureAsync, testing_supports_threads)
 {
     FUTURE_FAIL_TEST<Widget>([&](Future<Widget>&& fut) {
         CHECK_EQUAL(std::move(fut)
@@ -1623,7 +1623,7 @@ TEST(Future_MoveOnly_Success_onCompletionFutureReady)
         });
 }
 
-TEST(Future_MoveOnly_Success_onCompletionFutureAsync)
+TEST_IF(Future_MoveOnly_Success_onCompletionFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST(
         [] {
@@ -1737,7 +1737,7 @@ TEST(Future_MoveOnly_Fail_onCompletionFutureReady)
 // This is the motivating case for SharedStateBase::isJustForContinuation. Without that logic, there
 // would be a long chain of SharedStates, growing longer with each recursion. That logic exists to
 // limit it to a fixed-size chain.
-TEST(Future_EdgeCases_looping_onError)
+TEST_IF(Future_EdgeCases_looping_onError, testing_supports_threads)
 {
     int tries = 10;
     UniqueFunction<Future<int>()> read = [&] {
@@ -1757,7 +1757,7 @@ TEST(Future_EdgeCases_looping_onError)
 // This tests for a bug in an earlier implementation of isJustForContinuation. Due to an off-by-one,
 // it would replace the "then" continuation's SharedState. A different type is used for the return
 // from then to cause it to fail a checked_cast close to the bug in debug builds.
-TEST(Future_EdgeCases_looping_onError_with_then)
+TEST_IF(Future_EdgeCases_looping_onError_with_then, testing_supports_threads)
 {
     int tries = 10;
     UniqueFunction<Future<int>()> read = [&] {
@@ -1945,7 +1945,7 @@ TEST(Future_Success_onCompletionFutureReady)
         });
 }
 
-TEST(Future_Success_onCompletionFutureAsync)
+TEST_IF(Future_Success_onCompletionFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST(
         [] {
@@ -2132,7 +2132,7 @@ TEST(Future_Void_Success_onCompletionFutureReady)
                         });
 }
 
-TEST(Future_Void_Success_onCompletionFutureAsync)
+TEST_IF(Future_Void_Success_onCompletionFutureAsync, testing_supports_threads)
 {
     FUTURE_SUCCESS_TEST([] {},
                         [this](auto&& fut) {
@@ -2219,7 +2219,7 @@ TEST(Future_Void_Fail_onCompletionFutureReady)
     });
 }
 
-TEST(Future_Void_Fail_onCompletionFutureAsync)
+TEST_IF(Future_Void_Fail_onCompletionFutureAsync, testing_supports_threads)
 {
     FUTURE_FAIL_TEST<void>([this](auto&& fut) {
         CHECK_EQUAL(std::move(fut)

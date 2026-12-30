@@ -21,7 +21,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cstddef>
 #include <fcntl.h>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -669,6 +671,9 @@ public:
         TESSERA_ASSERT_EX(success, new_entries, new_version);
     }
 
+    // Throws if there cannot be another version in addition to those in use.
+    virtual void check_room_for_version(size_t) {}
+
 
 private:
     void grow_local_cache(size_t new_size) REQUIRES(m_local_readers_mutex)
@@ -872,14 +877,48 @@ public:
         m_info = info;
         m_local_max_entry = m_info->readers.capacity();
     }
-    void expand_version_list(unsigned) override
+    // There is no file that could grow. Others have pointers into SharedInfo, so it
+    // cannot move, and has room for all of the versions from the start.
+    static constexpr unsigned max_entries = 1024;
+
+    static SharedInfo* create_info(DBOptions::Durability durability, Replication::HistoryType history_type,
+                                   int history_schema_version)
     {
-        TESSERA_ASSERT(false);
+        static_assert(alignof(SharedInfo) <= alignof(std::max_align_t));
+        size_t size = sizeof(SharedInfo) + VersionList::compute_required_space(max_entries);
+        void* addr = std::calloc(1, size);
+        if (!addr)
+            throw std::bad_alloc();
+        try {
+            return new (addr) SharedInfo{durability, history_type, history_schema_version}; // Throws
+        }
+        catch (...) {
+            std::free(addr);
+            throw;
+        }
+    }
+
+    void check_room_for_version(size_t num_versions_in_use) override
+    {
+        if (num_versions_in_use >= max_entries)
+            throw LogicError(ErrorCodes::LimitExceeded,
+                             util::format("An in-memory database can have at most %1 versions in use", max_entries));
+    }
+
+    void expand_version_list(unsigned new_entries) override
+    {
+        TESSERA_ASSERT_RELEASE_EX(new_entries <= max_entries, new_entries);
     }
 
 private:
     void ensure_reader_mapping(unsigned int) override {}
 };
+
+void DB::InMemoryInfoDeleter::operator()(SharedInfo* info) const noexcept
+{
+    info->~SharedInfo();
+    std::free(info);
+}
 
 #if TESSERA_HAVE_STD_FILESYSTEM
 std::string DBOptions::sys_tmp_dir = std::filesystem::temp_directory_path().string();
@@ -938,6 +977,12 @@ void DB::open(const std::string& path, const DBOptions& options)
         dg.release();
         return;
     }
+#ifdef __EMSCRIPTEN__
+    // Emscripten's mmap() makes a copy of the file, so what is written through
+    // one mapping cannot be seen through another. Everything below needs that.
+    throw LogicError(ErrorCodes::NotSupported,
+                     "A web build cannot open a database file for writing. Use DB::create_in_memory().");
+#endif
     std::string lockfile_path = get_core_file(path, CoreFileType::Lock);
     std::string coordination_dir = get_core_file(path, CoreFileType::Management);
     std::string lockfile_prefix = coordination_dir + "/access_control";
@@ -1556,8 +1601,8 @@ void DB::open(Replication& repl, const DBOptions& options)
         m_logger->detail("Open memory-only database");
 
     auto hist_type = repl.get_history_type();
-    m_in_memory_info =
-        std::make_unique<SharedInfo>(DBOptions::Durability::MemOnly, hist_type, repl.get_history_schema_version());
+    m_in_memory_info.reset(InMemoryVersionManager::create_info(DBOptions::Durability::MemOnly, hist_type,
+                                                               repl.get_history_schema_version()));
     SharedInfo* info = m_in_memory_info.get();
     m_writemutex.set_shared_part(info->shared_writemutex, "", "write");
     m_controlmutex.set_shared_part(info->shared_controlmutex, "", "control");
@@ -2509,6 +2554,9 @@ void DB::low_level_commit(uint_fast64_t new_version, Transaction& transaction, b
     {
         CheckedLockGuard lock(m_mutex);
         m_version_manager->cleanup_versions(oldest_live_version, top_refs, any_new_unreachables);
+        // Must be before anything is changed, because the database cannot be written to
+        // again if adding the version fails.
+        m_version_manager->check_room_for_version(top_refs.size()); // Throws
         oldest_version = top_refs.begin()->first;
         // Allow for trimming of the history. Some types of histories do not
         // need store changesets prior to the oldest *live* bound snapshot.

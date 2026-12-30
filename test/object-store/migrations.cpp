@@ -1891,6 +1891,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
 
     SECTION("allowed schema mismatches") {
         SECTION("index") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object",
                  {
@@ -1910,6 +1911,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
         }
 
         SECTION("extra tables") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object", {{"value", PropertyType::Int}}},
                 {"object 2", {{"value", PropertyType::Int}}},
@@ -1922,6 +1924,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
         }
 
         SECTION("missing tables") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object", {{"value", PropertyType::Int}}},
             });
@@ -1942,6 +1945,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
         }
 
         SECTION("extra columns in table") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object",
                  {
@@ -1957,6 +1961,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
         }
 
         SECTION("differing embeddedness") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"top", {{"link", PropertyType::Object | PropertyType::Nullable, "object"}}},
                 {"object", {{"value", PropertyType::Int}}},
@@ -1969,6 +1974,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
 
     SECTION("disallowed mismatches") {
         SECTION("missing columns in table") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object", {{"value", PropertyType::Int}}},
             });
@@ -1983,6 +1989,7 @@ TEST_CASE("migration: Immutable", "[migration]") {
         }
 
         SECTION("bump schema version") {
+            skip_without_files();
             Schema schema = {
                 {"object", {{"value", PropertyType::Int}}},
             };
@@ -2081,6 +2088,7 @@ TEST_CASE("migration: ReadOnly", "[migration]") {
 
     SECTION("disallowed mismatches") {
         SECTION("missing columns in table") {
+            skip_without_files();
             auto database = database_with_schema({
                 {"object", {{"value", PropertyType::Int}}},
             });
@@ -2097,6 +2105,7 @@ TEST_CASE("migration: ReadOnly", "[migration]") {
 }
 
 TEST_CASE("migration: SoftResetFile", "[migration]") {
+    skip_without_files();
     TestFile config;
     config.schema_mode = SchemaMode::SoftResetFile;
 
@@ -2175,6 +2184,7 @@ TEST_CASE("migration: SoftResetFile", "[migration]") {
 }
 
 TEST_CASE("migration: HardResetFile", "[migration]") {
+    skip_without_files();
     TestFile config;
 
     Schema schema = {

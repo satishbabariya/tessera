@@ -59,7 +59,8 @@ if(TESSERA_ENABLE_SYNC)
     )
 
 
-    if(APPLE)
+    if(EMSCRIPTEN)
+        list(APPEND SOURCES sync/web.cpp)
     endif()
 endif()
 
@@ -87,6 +88,12 @@ target_link_libraries(ObjectStoreTests ObjectStoreTestLib TestUtil)
 set_target_resources(ObjectStoreTests "${RESOURCES}")
 enable_stdfilesystem(ObjectStoreTests)
 create_coverage_target(generate-coverage ObjectStoreTests)
+
+if(EMSCRIPTEN)
+    # The tests wait for the event loop of the page: see util/event_loop.cpp.
+    # Node 24 needs --experimental-wasm-jspi for it. Chrome has it since 137.
+    target_link_options(ObjectStoreTests PRIVATE -sJSPI)
+endif()
 
 # add_bundled_test(ObjectStoreTests)
 add_labeled_test(ObjectStoreTests-local objstore-local ObjectStoreTests "~[baas]")

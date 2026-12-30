@@ -136,6 +136,16 @@ bool initialize_test_path(int argc, const char* argv[])
     SetCurrentDirectory(path);
     g_path_prefix = std::string(reinterpret_cast<const char*>(std::filesystem::path(path).u8string().c_str()));
     g_resource_path = g_path_prefix + "\\resources\\";
+#elif defined(__EMSCRIPTEN__)
+    // There is no executable to find anything next to. The files are in memory,
+    // and the resources were packaged when the tests were linked.
+    util::try_make_dir("/tests");
+    if (chdir("/tests") < 0) {
+        fprintf(stderr, "Failed to change directory.\n");
+        return false;
+    }
+    g_path_prefix = "/tests/";
+    g_resource_path = "/resources/";
 #else
     char executable[PATH_MAX];
     if (realpath(argv[0], executable) == nullptr) {

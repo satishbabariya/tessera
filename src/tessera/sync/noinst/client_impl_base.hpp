@@ -14,6 +14,7 @@
 #include <tessera/sync/trigger.hpp>
 #include <tessera/util/buffer_stream.hpp>
 #include <tessera/util/checked_mutex.hpp>
+#include <tessera/util/function_ref.hpp>
 #include <tessera/util/logger.hpp>
 #include <tessera/util/span.hpp>
 
@@ -221,6 +222,8 @@ public:
     // SyncSocketProvider
     void post(SyncSocketProvider::FunctionHandler&& handler) REQUIRES(!m_drain_mutex);
     void post(util::UniqueFunction<void()>&& handler) REQUIRES(!m_drain_mutex);
+    // To be called before blocking until `done` is true. See SyncSocketProvider::run_posted_handlers().
+    void run_posted_handlers_until(util::FunctionRef<bool()> done);
     SyncSocketProvider::SyncTimer create_timer(std::chrono::milliseconds delay,
                                                SyncSocketProvider::FunctionHandler&& handler)
         REQUIRES(!m_drain_mutex);

@@ -884,10 +884,22 @@ void Database::run_writes()
     end_current_write();
 }
 
+#ifdef __EMSCRIPTEN__
+static void check_async_writes_supported()
+{
+    throw LogicError(ErrorCodes::NotSupported,
+                     "A web build has no threads, and so no asynchronous writes. Use begin_transaction() and "
+                     "commit_transaction().");
+}
+#else
+static void check_async_writes_supported() {}
+#endif
+
 auto Database::async_begin_transaction(util::UniqueFunction<void()>&& the_write_block,
                                        bool notify_only) -> AsyncHandle
 {
     check_can_create_write_transaction(this);
+    check_async_writes_supported();
     if (m_is_running_async_commit_completions) {
         throw WrongTransactionState("Can't begin a write transaction from inside a commit completion callback.");
     }
@@ -913,6 +925,7 @@ auto Database::async_commit_transaction(util::UniqueFunction<void(std::exception
                                         bool allow_grouping) -> AsyncHandle
 {
     check_can_create_write_transaction(this);
+    check_async_writes_supported();
     if (m_is_running_async_commit_completions) {
         throw WrongTransactionState("Can't commit a write transaction from inside a commit completion callback.");
     }

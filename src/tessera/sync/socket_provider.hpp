@@ -126,6 +126,18 @@ public:
     /// @param handler The handler function to be queued on the event loop.
     virtual void post(FunctionHandler&& handler) = 0;
 
+    /// Run the handlers that were given to post() up to now, and return whether
+    /// there were any.
+    ///
+    /// Only for an event loop that has no thread of its own, as in a web page.
+    /// The client calls this where it has to wait for its own handlers, for
+    /// example to stop, because in a page they would not run while it waits. The
+    /// others must return false.
+    virtual bool run_posted_handlers()
+    {
+        return false;
+    }
+
     /// Create and register a new timer whose handler function will be posted
     /// to the event loop when the provided delay expires.
     ///

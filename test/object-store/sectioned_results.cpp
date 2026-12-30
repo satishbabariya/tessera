@@ -1438,6 +1438,7 @@ TEST_CASE("sectioned results", "[sectioned results]") {
     }
 
     SECTION("frozen") {
+        skip_without_threads();
         auto frozen_database = r->freeze();
         REQUIRE(!sectioned_results.is_frozen());
         auto sr_frozen = sectioned_results.freeze(frozen_database);

@@ -494,7 +494,10 @@ private:
     std::atomic<EvacStage> m_evac_stage = EvacStage::idle;
     util::File m_file;
     util::File::Map<SharedInfo> m_file_map; // Never remapped, provides access to everything but the ringbuffer
-    std::unique_ptr<SharedInfo> m_in_memory_info;
+    struct InMemoryInfoDeleter {
+        void operator()(SharedInfo*) const noexcept;
+    };
+    std::unique_ptr<SharedInfo, InMemoryInfoDeleter> m_in_memory_info;
     SharedInfo* m_info = nullptr;
     bool m_wait_for_change_enabled = true; // Initially wait_for_change is enabled
     bool m_write_transaction_open GUARDED_BY(m_mutex) = false;

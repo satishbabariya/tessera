@@ -355,6 +355,9 @@ void ClientImpl::voluntary_disconnect_all_connections()
         }
         promise.emplace_value();
     });
+    run_posted_handlers_until([&] {
+        return done_pf.future.is_ready();
+    });
     done_pf.future.get();
 }
 
@@ -393,6 +396,11 @@ bool ClientImpl::wait_for_session_terminations_or_client_stopped()
         m_wait_or_client_stopped_cond.notify_all();
     }); // Throws
 
+    run_posted_handlers_until([&] {
+        util::CheckedLockGuard lock{m_mutex};
+        return m_sessions_terminated || m_stopped;
+    });
+
     bool completion_condition_was_satisfied;
     {
         util::CheckedUniqueLock lock{m_mutex};
@@ -422,6 +430,12 @@ util::Future<void> ClientImpl::notify_session_terminated()
     return std::move(pf.future);
 }
 
+void ClientImpl::run_posted_handlers_until(util::FunctionRef<bool()> done)
+{
+    while (!done() && m_socket_provider->run_posted_handlers()) {
+    }
+}
+
 void ClientImpl::drain_connections_on_loop()
 {
     post([this](Status status) {
@@ -433,6 +447,10 @@ void ClientImpl::drain_connections_on_loop()
 void ClientImpl::shutdown_and_wait()
 {
     shutdown();
+    run_posted_handlers_until([&] {
+        util::CheckedLockGuard lock{m_drain_mutex};
+        return m_num_connections == 0 && m_outstanding_posts == 0;
+    });
     util::CheckedUniqueLock lock{m_drain_mutex};
     if (m_drained) {
         return;

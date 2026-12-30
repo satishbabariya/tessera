@@ -23,6 +23,10 @@
 #include <iostream>
 #include <string>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 // see test_runner.cpp
 extern int run_object_store_tests(int, const char**);
 
@@ -65,5 +69,10 @@ int main(int argc, const char** argv)
             std::cerr << "Could not remove " << run_dir << ": " << e.what() << "\n";
         }
     }
+#ifdef __EMSCRIPTEN__
+    // Returning would leave the page running for as long as a timer or a socket is open
+    std::cout.flush();
+    emscripten_force_exit(result);
+#endif
     return result;
 }

@@ -564,7 +564,7 @@ TEST(Thread_RobustMutexTryLock)
 
 #ifndef _WIN32 // FIXME: trylock is not supported by the win32-pthread lib on Windows. No need to fix this
                // because we are going to switch to native API soon and discard win32-pthread entirely
-NONCONCURRENT_TEST(Thread_InterprocessMutexTryLock)
+NONCONCURRENT_TEST_IF(Thread_InterprocessMutexTryLock, testing_supports_threads)
 {
     InterprocessMutex::SharedPart mutex_part;
 

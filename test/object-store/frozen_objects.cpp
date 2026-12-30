@@ -98,6 +98,7 @@ TEST_CASE("Freeze database", "[frozen]") {
     }
 
     SECTION("can call methods on another thread") {
+        skip_without_threads();
         JoiningThread thread([&] {
             // Smoke-test
             REQUIRE_NOTHROW(frozen_database->write_copy());
@@ -188,6 +189,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     VERIFY_INVALID_RESULTS(results, database, StaleAccessor, "Access to invalidated Results objects")
 
     SECTION("is_frozen") {
+        skip_without_threads();
         Results results(database, table);
         Results frozen_results = results.freeze(frozen_database);
         REQUIRE(!results.is_frozen());
@@ -208,6 +210,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - Empty") {
+        skip_without_threads();
         Results res = Results();
         REQUIRE(res.is_frozen()); // All Results are considered frozen
         Results frozen_res = res.freeze(frozen_database);
@@ -219,6 +222,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - Table") {
+        skip_without_threads();
         Results results = Results(frozen_database, frozen_database->read_group().get_table("class_object"));
         Results frozen_res = results.freeze(frozen_database);
         JoiningThread thread([&] {
@@ -240,6 +244,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
         auto list_results = list.as_results();
 
         SECTION("unsorted") {
+            skip_without_threads();
             Results frozen_res = list_results.freeze(frozen_database);
             JoiningThread thread1([&] {
                 REQUIRE(frozen_res.is_frozen());
@@ -249,6 +254,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
         }
 
         SECTION("sorted") {
+            skip_without_threads();
             Results sorted_frozen_res = list.sort({{"self", false}}).freeze(frozen_database);
             JoiningThread thread2([&] {
                 REQUIRE(sorted_frozen_res.is_frozen());
@@ -259,6 +265,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - Dictionary") {
+        skip_without_threads();
         const object_store::Dictionary dict(frozen_database, table->get_object(0), int_dict_col);
         auto dict_results = dict.as_results();
 
@@ -278,6 +285,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - Query") {
+        skip_without_threads();
         Query q = table->column<Int>(value_col) > 0;
         DescriptorOrdering ordering;
         ordering.append_sort(SortDescriptor({{value_col}}, {false}));
@@ -302,6 +310,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - TableView") {
+        skip_without_threads();
         Query q = table->column<Int>(value_col) > 2;
         DescriptorOrdering ordering;
         ordering.append_sort(SortDescriptor({{value_col}}, {false}));
@@ -320,6 +329,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - LinkList") {
+        skip_without_threads();
         Results results(database, table);
         Obj obj = results.get(0);
         std::shared_ptr<LnkLst> link_list = obj.get_linklist_ptr(object_link_col);
@@ -441,6 +451,7 @@ TEST_CASE("Freeze List", "[frozen]") {
     List frozen_primitive_list = List(database, table->get_object(0), int_link_col).freeze(frozen_database);
 
     SECTION("is_frozen") {
+        skip_without_threads();
         REQUIRE(frozen_primitive_list.is_frozen());
         REQUIRE(frozen_link_list.is_frozen());
         JoiningThread thread([&] {
@@ -459,6 +470,7 @@ TEST_CASE("Freeze List", "[frozen]") {
     }
 
     SECTION("read across threads") {
+        skip_without_threads();
         JoiningThread thread([&] {
             REQUIRE(frozen_primitive_list.size() == 5);
             REQUIRE(frozen_link_list.size() == 5);
@@ -634,6 +646,7 @@ TEST_CASE("Freeze Object", "[frozen]") {
     }
 
     SECTION("read across threads") {
+        skip_without_threads();
         JoiningThread thread([&] {
             REQUIRE(frozen_obj.is_valid());
             REQUIRE(util::any_cast<Int>(frozen_obj.get_property_value<std::any>(ctx, "value")) == 100);
@@ -696,6 +709,7 @@ TEST_CASE("Freeze dictionary", "[frozen]") {
     auto frozen_int_dict = object_store::Dictionary(database, table->get_object(0), int_col).freeze(frozen_database);
 
     SECTION("is_frozen") {
+        skip_without_threads();
         REQUIRE(frozen_obj_dict.is_frozen());
         REQUIRE(frozen_int_dict.is_frozen());
         JoiningThread thread([&] {
@@ -714,6 +728,7 @@ TEST_CASE("Freeze dictionary", "[frozen]") {
     }
 
     SECTION("read across threads") {
+        skip_without_threads();
         JoiningThread thread([&] {
             REQUIRE(frozen_int_dict.size() == 5);
             REQUIRE(frozen_obj_dict.size() == 5);

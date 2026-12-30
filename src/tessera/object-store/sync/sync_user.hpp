@@ -62,6 +62,14 @@ public:
     /// true.
     virtual bool access_token_refresh_required() const = 0;
 
+    /// Whether request_access_token() can get a new token. A browser does not say why a connection failed, so a new
+    /// token is asked for each time in case the old one was refused. A user that cannot get one is not logged out
+    /// for that, because it may just as well be the network. The session keeps trying with the token that it has.
+    virtual bool can_refresh_access_token() const
+    {
+        return true;
+    }
+
     virtual SyncManager* sync_manager() = 0;
 
     /// Called with the outcome of request_access_token(). ErrorCodes::AuthError means that this user cannot be

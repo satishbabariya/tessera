@@ -312,7 +312,8 @@ TEST(Alloc_Fuzzy)
     }
 }
 
-NONCONCURRENT_TEST_IF(Alloc_MapFailureRecovery, _impl::SimulatedFailure::is_enabled())
+NONCONCURRENT_TEST_IF(Alloc_MapFailureRecovery,
+                      _impl::SimulatedFailure::is_enabled() && testing_supports_file_sharing)
 {
     GROUP_TEST_PATH(path);
 

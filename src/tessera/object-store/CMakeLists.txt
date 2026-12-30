@@ -129,7 +129,10 @@ set_target_properties(ObjectStore PROPERTIES
     OUTPUT_NAME tessera-object-store
 )
 
-check_symbol_exists(epoll_create sys/epoll.h TESSERA_HAVE_EPOLL)
+# Emscripten has epoll since 2026, but a page has no other process to hear from
+if(NOT EMSCRIPTEN)
+    check_symbol_exists(epoll_create sys/epoll.h TESSERA_HAVE_EPOLL)
+endif()
 
 if(APPLE)
     target_sources(ObjectStore PRIVATE impl/apple/external_commit_helper.cpp impl/apple/keychain_helper.cpp)

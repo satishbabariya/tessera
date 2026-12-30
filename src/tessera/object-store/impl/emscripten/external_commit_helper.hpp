@@ -16,6 +16,8 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+
 namespace tessera {
 struct DatabaseConfig;
 
@@ -25,12 +27,14 @@ class DatabaseCoordinator;
 class ExternalCommitHelper {
 public:
     ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig&);
-    ~ExternalCommitHelper() = default;
+    ~ExternalCommitHelper();
 
     void notify_others();
 
 private:
     DatabaseCoordinator& m_parent;
+    // The id of the timer that will call on_change(), when one is waiting.
+    std::optional<int> m_timer;
 };
 
 } // namespace _impl

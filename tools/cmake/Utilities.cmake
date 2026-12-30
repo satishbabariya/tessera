@@ -49,7 +49,19 @@ function(set_target_resources _target _resources)
     if(ARGC GREATER 2 AND "${ARGV2}" STREQUAL "NO_COPY")
         set(_no_copy ON)
     endif()
-    if(NOT WINDOWS_STORE AND NOT APPLE AND NOT _no_copy)
+    if(EMSCRIPTEN)
+        # A web page has no directory to look in, so the resources are packaged
+        # with it, and are in /resources in its file system. The stack is as
+        # large as on other platforms; Emscripten's default is 64 KB.
+        target_link_options("${_target}" PRIVATE -sSTACK_SIZE=8MB -sEXIT_RUNTIME=1
+            "SHELL:--pre-js ${Tessera_SOURCE_DIR}/test/util/web_env.js")
+        foreach(_resource IN LISTS _resources)
+            get_filename_component(_path "${_resource}" ABSOLUTE)
+            get_filename_component(_name "${_resource}" NAME)
+            target_link_options("${_target}" PRIVATE "SHELL:--preload-file ${_path}@/resources/${_name}")
+            set_property(TARGET "${_target}" APPEND PROPERTY LINK_DEPENDS "${_path}")
+        endforeach()
+    elseif(NOT WINDOWS_STORE AND NOT APPLE AND NOT _no_copy)
         add_custom_command(TARGET "${_target}" POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${_target}>/resources
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_resources} $<TARGET_FILE_DIR:${_target}>/resources
