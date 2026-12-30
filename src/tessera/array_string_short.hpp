@@ -134,7 +134,7 @@ inline StringData ArrayStringShort::get(size_t ndx) const noexcept
         return m_nullable ? tessera::null() : StringData("");
 
     TESSERA_ASSERT_EX(data[array_size] == 0, data[array_size],
-                    array_size); // Realm guarantees 0 terminated return strings
+                      array_size); // Tessera guarantees 0 terminated return strings
     return StringData(data, array_size);
 }
 

@@ -32,7 +32,7 @@
 #include <tessera/object-store/thread_safe_reference.hpp>
 
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 #include <tessera/db.hpp>
 #include <tessera/query_expression.hpp>
@@ -54,60 +54,60 @@ TEST_CASE("Construct frozen database", "[frozen]") {
     };
 
     SECTION("Create frozen database directly") {
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
-        REQUIRE(frozen_realm->is_frozen());
-        REQUIRE(realm->read_transaction_version() == *frozen_realm->current_transaction_version());
+        auto database = Database::get_shared_database(config);
+        database->read_group();
+        auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
+        REQUIRE(frozen_database->is_frozen());
+        REQUIRE(database->read_transaction_version() == *frozen_database->current_transaction_version());
     }
 }
 
-TEST_CASE("Freeze Realm", "[frozen]") {
+TEST_CASE("Freeze database", "[frozen]") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{
         {"object", {{"value", PropertyType::Int}}},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    realm->read_group();
-    auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
+    auto database = Database::get_shared_database(config);
+    database->read_group();
+    auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
 
     SECTION("is_frozen") {
-        REQUIRE(frozen_realm->is_frozen());
+        REQUIRE(frozen_database->is_frozen());
     }
 
     SECTION("refresh() returns false") {
-        REQUIRE(!frozen_realm->refresh());
+        REQUIRE(!frozen_database->refresh());
     }
 
     SECTION("wait_for_change() returns false") {
-        REQUIRE(!frozen_realm->wait_for_change());
+        REQUIRE(!frozen_database->wait_for_change());
     }
 
     SECTION("auto_refresh") {
-        REQUIRE(!frozen_realm->auto_refresh());
-        REQUIRE_EXCEPTION(frozen_realm->set_auto_refresh(true), WrongTransactionState,
+        REQUIRE(!frozen_database->auto_refresh());
+        REQUIRE_EXCEPTION(frozen_database->set_auto_refresh(true), WrongTransactionState,
                           "Auto-refresh cannot be enabled for frozen databases.");
-        REQUIRE(!frozen_realm->auto_refresh());
+        REQUIRE(!frozen_database->auto_refresh());
     }
 
     SECTION("begin_transaction() throws") {
-        REQUIRE_EXCEPTION(frozen_realm->begin_transaction(), WrongTransactionState,
+        REQUIRE_EXCEPTION(frozen_database->begin_transaction(), WrongTransactionState,
                           "Can't perform transactions on a frozen database");
     }
 
     SECTION("can call methods on another thread") {
         JoiningThread thread([&] {
             // Smoke-test
-            REQUIRE_NOTHROW(frozen_realm->write_copy());
-            REQUIRE_NOTHROW(frozen_realm->read_transaction_version());
+            REQUIRE_NOTHROW(frozen_database->write_copy());
+            REQUIRE_NOTHROW(frozen_database->read_transaction_version());
         });
     }
 
     SECTION("release all locks") {
-        frozen_realm->close();
-        realm->close();
+        frozen_database->close();
+        database->close();
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
     }
 }
@@ -124,9 +124,9 @@ TEST_CASE("Freeze Results", "[frozen]") {
 
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto linked_table = realm->read_group().get_table("class_linked to object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto linked_table = database->read_group().get_table("class_linked to object");
     auto value_col = table->get_column_key("value");
     auto object_link_col = table->get_column_key("object_array");
     auto int_list_col = table->get_column_key("int_array");
@@ -138,8 +138,8 @@ TEST_CASE("Freeze Results", "[frozen]") {
         obj.set(value_col, value);
         std::shared_ptr<LnkLst> object_link_view = obj.get_linklist_ptr(object_link_col);
 
-        auto int_list = List(realm, obj, int_list_col);
-        object_store::Dictionary int_dict(realm, obj, int_dict_col);
+        auto int_list = List(database, obj, int_list_col);
+        object_store::Dictionary int_dict(database, obj, int_dict_col);
 
         for (int j = 0; j < 5; ++j) {
             if (with_links) {
@@ -155,9 +155,9 @@ TEST_CASE("Freeze Results", "[frozen]") {
     };
 
     auto write = [&](const std::function<void()>& fn) {
-        realm->begin_transaction();
+        database->begin_transaction();
         fn();
-        realm->commit_transaction();
+        database->commit_transaction();
     };
 
     write([&]() {
@@ -165,9 +165,9 @@ TEST_CASE("Freeze Results", "[frozen]") {
             create_object(i + 2, true);
     });
 
-    auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
+    auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
 
-#define VERIFY_VALID_RESULTS(results, realm)                                                                         \
+#define VERIFY_VALID_RESULTS(results, database)                                                                      \
     REQUIRE(results.is_valid());                                                                                     \
     if (results.size() == 0) {                                                                                       \
         REQUIRE_EXCEPTION(results.get_any(0), OutOfBounds,                                                           \
@@ -176,20 +176,20 @@ TEST_CASE("Freeze Results", "[frozen]") {
     else {                                                                                                           \
         REQUIRE_FALSE(results.get_any(0).is_null());                                                                 \
     }                                                                                                                \
-    REQUIRE(results.freeze(realm).is_valid());
+    REQUIRE(results.freeze(database).is_valid());
 
-#define VERIFY_INVALID_RESULTS(results, realm, exception, message)                                                   \
-    REQUIRE_EXCEPTION(results.freeze(realm), exception, message);                                                    \
+#define VERIFY_INVALID_RESULTS(results, database, exception, message)                                                \
+    REQUIRE_EXCEPTION(results.freeze(database), exception, message);                                                 \
     REQUIRE_FALSE(results.is_valid());                                                                               \
     REQUIRE_EXCEPTION(results.size(), exception, message);                                                           \
     REQUIRE_EXCEPTION(results.get_any(0).is_null(), exception, message);
 
-#define VERIFY_STALE_RESULTS(results, realm)                                                                         \
-    VERIFY_INVALID_RESULTS(results, realm, StaleAccessor, "Access to invalidated Results objects")
+#define VERIFY_STALE_RESULTS(results, database)                                                                      \
+    VERIFY_INVALID_RESULTS(results, database, StaleAccessor, "Access to invalidated Results objects")
 
     SECTION("is_frozen") {
-        Results results(realm, table);
-        Results frozen_results = results.freeze(frozen_realm);
+        Results results(database, table);
+        Results frozen_results = results.freeze(frozen_database);
         REQUIRE(!results.is_frozen());
         REQUIRE(frozen_results.is_frozen());
         JoiningThread thread([&] {
@@ -200,8 +200,8 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("add_notification throws") {
-        Results results(realm, table);
-        Results frozen_results = results.freeze(frozen_realm);
+        Results results(database, table);
+        Results frozen_results = results.freeze(frozen_database);
         REQUIRE_EXCEPTION(frozen_results.add_notification_callback([&](CollectionChangeSet) {}),
                           WrongTransactionState,
                           "Notifications are not available on frozen collections since they do not change.");
@@ -210,37 +210,37 @@ TEST_CASE("Freeze Results", "[frozen]") {
     SECTION("Result constructor - Empty") {
         Results res = Results();
         REQUIRE(res.is_frozen()); // All Results are considered frozen
-        Results frozen_res = res.freeze(frozen_realm);
+        Results frozen_res = res.freeze(frozen_database);
         JoiningThread thread([&] {
             REQUIRE(frozen_res.is_frozen());
             REQUIRE(frozen_res.size() == 0);
-            VERIFY_VALID_RESULTS(frozen_res, frozen_realm);
+            VERIFY_VALID_RESULTS(frozen_res, frozen_database);
         });
     }
 
     SECTION("Result constructor - Table") {
-        Results results = Results(frozen_realm, frozen_realm->read_group().get_table("class_object"));
-        Results frozen_res = results.freeze(frozen_realm);
+        Results results = Results(frozen_database, frozen_database->read_group().get_table("class_object"));
+        Results frozen_res = results.freeze(frozen_database);
         JoiningThread thread([&] {
             auto obj = frozen_res.get(0);
             auto any = frozen_res.get_any(0);
             REQUIRE(obj.is_valid());
             REQUIRE(any.get_link() == obj.get_link());
-            REQUIRE(Object(frozen_realm, obj).is_frozen());
+            REQUIRE(Object(frozen_database, obj).is_frozen());
             REQUIRE(frozen_res.get(0).get<int64_t>(value_col) == 2);
             REQUIRE(frozen_res.first()->get<int64_t>(value_col) == 2);
 
-            VERIFY_VALID_RESULTS(results, frozen_realm);
-            VERIFY_VALID_RESULTS(frozen_res, frozen_realm);
+            VERIFY_VALID_RESULTS(results, frozen_database);
+            VERIFY_VALID_RESULTS(frozen_res, frozen_database);
         });
     }
 
     SECTION("Result constructor - Primitive list") {
-        const List list = List(frozen_realm, table->get_object(0), int_list_col);
+        const List list = List(frozen_database, table->get_object(0), int_list_col);
         auto list_results = list.as_results();
 
         SECTION("unsorted") {
-            Results frozen_res = list_results.freeze(frozen_realm);
+            Results frozen_res = list_results.freeze(frozen_database);
             JoiningThread thread1([&] {
                 REQUIRE(frozen_res.is_frozen());
                 REQUIRE(frozen_res.size() == 5);
@@ -249,7 +249,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
         }
 
         SECTION("sorted") {
-            Results sorted_frozen_res = list.sort({{"self", false}}).freeze(frozen_realm);
+            Results sorted_frozen_res = list.sort({{"self", false}}).freeze(frozen_database);
             JoiningThread thread2([&] {
                 REQUIRE(sorted_frozen_res.is_frozen());
                 REQUIRE(sorted_frozen_res.size() == 5);
@@ -259,10 +259,10 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - Dictionary") {
-        const object_store::Dictionary dict(frozen_realm, table->get_object(0), int_dict_col);
+        const object_store::Dictionary dict(frozen_database, table->get_object(0), int_dict_col);
         auto dict_results = dict.as_results();
 
-        Results frozen_res = dict_results.freeze(frozen_realm);
+        Results frozen_res = dict_results.freeze(frozen_database);
         JoiningThread thread1([&] {
             REQUIRE(frozen_res.is_frozen());
             REQUIRE(frozen_res.size() == 5);
@@ -273,7 +273,7 @@ TEST_CASE("Freeze Results", "[frozen]") {
         write([&]() {
             table->remove_object(table->get_object(0).get_key());
         });
-        VERIFY_STALE_RESULTS(dict_results, realm);
+        VERIFY_STALE_RESULTS(dict_results, database);
         */
     }
 
@@ -281,23 +281,23 @@ TEST_CASE("Freeze Results", "[frozen]") {
         Query q = table->column<Int>(value_col) > 0;
         DescriptorOrdering ordering;
         ordering.append_sort(SortDescriptor({{value_col}}, {false}));
-        Results query_results(realm, std::move(q), ordering);
-        Results frozen_res = query_results.freeze(frozen_realm);
+        Results query_results(database, std::move(q), ordering);
+        Results frozen_res = query_results.freeze(frozen_database);
         JoiningThread thread([&] {
             auto obj = frozen_res.get(0);
             auto any = frozen_res.get_any(0);
             REQUIRE(obj.is_valid());
             REQUIRE(any.get_link() == obj.get_link());
-            REQUIRE(Object(frozen_realm, obj).is_frozen());
+            REQUIRE(Object(frozen_database, obj).is_frozen());
             REQUIRE(frozen_res.get(0).get<Int>(value_col) == 9);
             REQUIRE(frozen_res.first()->get<Int>(value_col) == 9);
         });
 
         /* FIXME causes ThreadSanitizer error in Catch2?
         write([&] {
-            realm->read_group().remove_table(table->get_name());
+            database->read_group().remove_table(table->get_name());
         });
-        VERIFY_STALE_RESULTS(query_results, realm);
+        VERIFY_STALE_RESULTS(query_results, database);
         */
     }
 
@@ -306,9 +306,9 @@ TEST_CASE("Freeze Results", "[frozen]") {
         DescriptorOrdering ordering;
         ordering.append_sort(SortDescriptor({{value_col}}, {false}));
         TableView tv = q.find_all();
-        Results query_results(realm, tv, ordering);
+        Results query_results(database, tv, ordering);
         query_results.get(0);
-        Results frozen_res = query_results.freeze(frozen_realm);
+        Results frozen_res = query_results.freeze(frozen_database);
         JoiningThread thread([&] {
             auto obj = frozen_res.get(0);
             auto any = frozen_res.get_any(0);
@@ -320,16 +320,16 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("Result constructor - LinkList") {
-        Results results(realm, table);
+        Results results(database, table);
         Obj obj = results.get(0);
         std::shared_ptr<LnkLst> link_list = obj.get_linklist_ptr(object_link_col);
-        Results res = Results(realm, link_list);
-        Results frozen_res = res.freeze(frozen_realm);
+        Results res = Results(database, link_list);
+        Results frozen_res = res.freeze(frozen_database);
         JoiningThread thread([&] {
             REQUIRE(frozen_res.is_frozen());
             REQUIRE(frozen_res.size() == 5);
             auto any = frozen_res.get_any(0);
-            Object o = Object(frozen_realm, any.get_link());
+            Object o = Object(frozen_database, any.get_link());
             REQUIRE(o.is_frozen());
             REQUIRE(o.get_column_value<Int>("value") == 10);
             REQUIRE(frozen_res.get(0).get<Int>(linked_object_value_col) == 10);
@@ -338,8 +338,8 @@ TEST_CASE("Freeze Results", "[frozen]") {
     }
 
     SECTION("release all locks") {
-        frozen_realm->close();
-        realm->close();
+        frozen_database->close();
+        database->close();
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
     }
 
@@ -354,17 +354,17 @@ TEST_CASE("Freeze Results", "[frozen]") {
             auto key = obj.get_key();
 
             SECTION("Dictionary") {
-                results = Results(realm, obj.get_dictionary_ptr(int_dict_col));
+                results = Results(database, obj.get_dictionary_ptr(int_dict_col));
                 write([&]() {
                     table->remove_object(key);
                 });
                 // If Results is based on collection of primitives, the removal of
                 // the collection should invalidate Results.
-                VERIFY_STALE_RESULTS(results, realm);
+                VERIFY_STALE_RESULTS(results, database);
             }
 
             SECTION("Links") {
-                results = Results(realm, obj.get_linklist_ptr(object_link_col));
+                results = Results(database, obj.get_linklist_ptr(object_link_col));
                 auto snapshot = results.snapshot();
                 // If Results is based on collection of objects, the removal of
                 // the collection should not invalidate Results as the table still exists.
@@ -375,26 +375,26 @@ TEST_CASE("Freeze Results", "[frozen]") {
                 });
                 REQUIRE(results.is_valid());
                 REQUIRE(results.size() == 0);
-                auto frozen = results.freeze(realm);
+                auto frozen = results.freeze(database);
                 REQUIRE(frozen.is_valid());
                 REQUIRE(frozen.size() == 0);
             }
         }
 
         SECTION("Results on table") {
-            results = Results(realm, table);
+            results = Results(database, table);
             write([&]() {
-                realm->read_group().remove_table(table->get_key());
+                database->read_group().remove_table(table->get_key());
             });
-            VERIFY_STALE_RESULTS(results, realm);
+            VERIFY_STALE_RESULTS(results, database);
         }
 
         // FIXME? the test itself passes but crashes on teardown in notifier thread
         //       with tessera::NoSuchTable on Query constructor through import_copy_of
         /* SECTION("Results on query") {
-            results = Results(realm, table->column<Int>(value_col) > 0, DescriptorOrdering());
+            results = Results(database, table->column<Int>(value_col) > 0, DescriptorOrdering());
             do_remove = [&] {
-                realm->read_group().remove_table(table->get_key());
+                database->read_group().remove_table(table->get_key());
             };
         } */
     }
@@ -412,33 +412,33 @@ TEST_CASE("Freeze List", "[frozen]") {
 
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto linked_table = realm->read_group().get_table("class_linked to object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto linked_table = database->read_group().get_table("class_linked to object");
     auto value_col = table->get_column_key("value");
     auto object_link_col = table->get_column_key("object_array");
     auto int_link_col = table->get_column_key("int_array");
     auto linked_object_value_col = linked_table->get_column_key("value");
 
-    realm->begin_transaction();
+    database->begin_transaction();
     Obj obj = table->create_object();
     obj.set(value_col, 100);
     std::shared_ptr<LnkLst> object_link_view = obj.get_linklist_ptr(object_link_col);
-    auto int_list = List(realm, obj, int_link_col);
+    auto int_list = List(database, obj, int_link_col);
     for (int j = 0; j < 5; ++j) {
         auto child_obj = linked_table->create_object();
         child_obj.set(linked_object_value_col, j + 10);
         object_link_view->add(child_obj.get_key());
         int_list.add(static_cast<Int>(j + 42));
     }
-    realm->commit_transaction();
+    database->commit_transaction();
 
-    Results results(realm, table);
-    auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
+    Results results(database, table);
+    auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
 
     std::shared_ptr<LnkLst> link_list = results.get(0).get_linklist_ptr(object_link_col);
-    List frozen_link_list = List(realm, *link_list).freeze(frozen_realm);
-    List frozen_primitive_list = List(realm, table->get_object(0), int_link_col).freeze(frozen_realm);
+    List frozen_link_list = List(database, *link_list).freeze(frozen_database);
+    List frozen_primitive_list = List(database, table->get_object(0), int_link_col).freeze(frozen_database);
 
     SECTION("is_frozen") {
         REQUIRE(frozen_primitive_list.is_frozen());
@@ -470,8 +470,8 @@ TEST_CASE("Freeze List", "[frozen]") {
     }
 
     SECTION("release all locks") {
-        frozen_realm->close();
-        realm->close();
+        frozen_database->close();
+        database->close();
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
     }
 }
@@ -490,7 +490,7 @@ TEST_CASE("Reclaim Frozen", "[frozen]") {
     constexpr int num_checks_pr_trans = 10;
     constexpr int num_trans_forgotten_rapidly = 5;
     struct Entry {
-        SharedRealm realm;
+        SharedDatabase database;
         Object o;
         ObjKey link;
         int64_t linked_value;
@@ -503,18 +503,18 @@ TEST_CASE("Reclaim Frozen", "[frozen]") {
     config.schema_version = 1;
     config.schema = Schema{
         {"table", {{"value", PropertyType::Int}, {"link", PropertyType::Object | PropertyType::Nullable, "table"}}}};
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_table");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_table");
     auto table_key = table->get_key();
     auto col = table->get_column_key("value");
     auto link_col = table->get_column_key("link");
-    realm->begin_transaction();
+    database->begin_transaction();
     for (int j = 0; j < num_objects; ++j) {
         auto o = table->create_object(ObjKey(j));
         o.set(col, j);
         o.set(link_col, o.get_key());
     }
-    realm->commit_transaction();
+    database->commit_transaction();
     int notifications = 0;
     for (int j = 0; j < num_iterations; ++j) {
 
@@ -523,8 +523,8 @@ TEST_CASE("Reclaim Frozen", "[frozen]") {
         auto& entry = refs[trans_number];
 
         // refresh chosen transaction so as to trigger notifications.
-        if (entry.realm && !entry.realm->is_frozen()) {
-            auto& r = entry.realm;
+        if (entry.database && !entry.database->is_frozen()) {
+            auto& r = entry.database;
             TESSERA_ASSERT(r->is_in_read_transaction());
             auto before = r->current_transaction_version();
             r->refresh();
@@ -532,58 +532,58 @@ TEST_CASE("Reclaim Frozen", "[frozen]") {
             TESSERA_ASSERT(before != after);
         }
 
-        // set up and save a new realm for later refresh, replacing the old one
+        // set up and save a new database for later refresh, replacing the old one
         // which we refreshed above
         int should_freeze = (random_int() % 5) != 0; // freeze 80%
-        auto realm2 = should_freeze ? realm->freeze() : Realm::get_shared_realm(config);
-        entry.realm = realm2;
+        auto database2 = should_freeze ? database->freeze() : Database::get_shared_database(config);
+        entry.database = database2;
         int key = (unsigned)random_int() % num_objects;
-        auto table2 = realm2->read_group().get_table(table_key);
+        auto table2 = database2->read_group().get_table(table_key);
         auto& o = entry.o;
-        o = Object(realm2, table2->get_object(key));
+        o = Object(database2, table2->get_object(key));
         entry.value = o.get_obj().get<Int>(col);
         entry.link = o.get_obj().get<ObjKey>(link_col);
         auto linked = table2->get_object(entry.link);
         entry.linked_value = linked.get<Int>(col);
         // add a dummy notification callback to later exercise the notification machinery
-        if (!entry.realm->is_frozen()) {
+        if (!entry.database->is_frozen()) {
             entry.token = o.add_notification_callback([&](CollectionChangeSet) {
                 ++notifications;
             });
         }
         // create a number of new transactions.....
         for (int i = 0; i < num_trans_forgotten_rapidly; ++i) {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto key = ObjKey((unsigned)random_int() % num_objects);
             auto o = table->get_object(key);
             o.set(col, o.get<Int>(col) + j + 42);
             int link = (unsigned)random_int() % num_objects;
             o.set(link_col, ObjKey(link));
-            realm->commit_transaction();
+            database->commit_transaction();
         }
         // verify a number of randomly selected saved transactions
         for (int k = 0; k < num_checks_pr_trans; ++k) {
             auto& entry = refs[(unsigned)random_int() % num_pending_transactions];
-            if (entry.realm) {
+            if (entry.database) {
                 CHECK(entry.value == entry.o.get_obj().get<Int>(col));
                 auto link = entry.o.get_obj().get<ObjKey>(link_col);
                 CHECK(link == entry.link);
-                auto table = entry.realm->read_group().get_table(table_key);
+                auto table = entry.database->read_group().get_table(table_key);
                 auto linked_value = table->get_object(link).get<Int>(col);
                 CHECK(entry.linked_value == linked_value);
             }
         }
     }
     // captured.reset();
-    realm->begin_transaction();
-    realm->commit_transaction();
-    realm->begin_transaction();
-    realm->commit_transaction();
+    database->begin_transaction();
+    database->commit_transaction();
+    database->begin_transaction();
+    database->commit_transaction();
     refs.clear();
-    realm->begin_transaction();
-    realm->commit_transaction();
-    realm->begin_transaction();
-    realm->commit_transaction();
+    database->begin_transaction();
+    database->commit_transaction();
+    database->begin_transaction();
+    database->commit_transaction();
 }
 
 TEST_CASE("Freeze Object", "[frozen]") {
@@ -598,31 +598,31 @@ TEST_CASE("Freeze Object", "[frozen]") {
 
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto linked_table = realm->read_group().get_table("class_linked to object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto linked_table = database->read_group().get_table("class_linked to object");
     auto value_col = table->get_column_key("value");
     auto object_link_col = table->get_column_key("object_array");
     auto int_link_col = table->get_column_key("int_array");
     auto linked_object_value_col = linked_table->get_column_key("value");
 
-    realm->begin_transaction();
+    database->begin_transaction();
     Obj obj = table->create_object();
     obj.set(value_col, 100);
     std::shared_ptr<LnkLst> object_link_view = obj.get_linklist_ptr(object_link_col);
-    auto int_list = List(realm, obj, int_link_col);
+    auto int_list = List(database, obj, int_link_col);
     for (int j = 0; j < 5; ++j) {
         auto child_obj = linked_table->create_object();
         child_obj.set(linked_object_value_col, j + 10);
         object_link_view->add(child_obj.get_key());
         int_list.add(static_cast<Int>(j + 42));
     }
-    realm->commit_transaction();
+    database->commit_transaction();
 
-    Results results(realm, table);
-    auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
-    Object frozen_obj = Object(realm, table->get_object(0)).freeze(frozen_realm);
-    CppContext ctx(frozen_realm);
+    Results results(database, table);
+    auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
+    Object frozen_obj = Object(database, table->get_object(0)).freeze(frozen_database);
+    CppContext ctx(frozen_database);
 
     SECTION("is_frozen") {
         REQUIRE(frozen_obj.is_frozen());
@@ -645,8 +645,8 @@ TEST_CASE("Freeze Object", "[frozen]") {
     }
 
     SECTION("release all locks") {
-        frozen_realm->close();
-        realm->close();
+        frozen_database->close();
+        database->close();
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
     }
 }
@@ -664,16 +664,16 @@ TEST_CASE("Freeze dictionary", "[frozen]") {
 
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto linked_table = realm->read_group().get_table("class_linked to object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto linked_table = database->read_group().get_table("class_linked to object");
     auto value_col = table->get_column_key("value");
     auto object_col = table->get_column_key("links");
     auto int_col = table->get_column_key("integers");
     auto linked_object_value_col = linked_table->get_column_key("value");
 
     {
-        realm->begin_transaction();
+        database->begin_transaction();
         Obj obj = table->create_object();
         obj.set(value_col, 100);
         auto object_dict = obj.get_dictionary(object_col);
@@ -685,15 +685,15 @@ TEST_CASE("Freeze dictionary", "[frozen]") {
             object_dict.insert(keys[j], child_obj.get_key());
             int_dict.insert(keys[j], static_cast<Int>(j + 42));
         }
-        realm->commit_transaction();
+        database->commit_transaction();
     }
 
-    Results results(realm, table);
-    auto frozen_realm = Realm::get_frozen_realm(config, realm->read_transaction_version());
+    Results results(database, table);
+    auto frozen_database = Database::get_frozen_database(config, database->read_transaction_version());
 
     auto obj_dict = results.get(0).get_dictionary(object_col);
-    auto frozen_obj_dict = object_store::Dictionary(realm, obj_dict).freeze(frozen_realm);
-    auto frozen_int_dict = object_store::Dictionary(realm, table->get_object(0), int_col).freeze(frozen_realm);
+    auto frozen_obj_dict = object_store::Dictionary(database, obj_dict).freeze(frozen_database);
+    auto frozen_int_dict = object_store::Dictionary(database, table->get_object(0), int_col).freeze(frozen_database);
 
     SECTION("is_frozen") {
         REQUIRE(frozen_obj_dict.is_frozen());
@@ -723,8 +723,8 @@ TEST_CASE("Freeze dictionary", "[frozen]") {
     }
 
     SECTION("release all locks") {
-        frozen_realm->close();
-        realm->close();
+        frozen_database->close();
+        database->close();
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
     }
 }

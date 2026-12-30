@@ -37,9 +37,9 @@
 
 #define TEST_DIR(var_name) TEST_PATH_HELPER(tessera::test_util::TestDirGuard, var_name, "test-dir");
 
-#define GROUP_TEST_PATH(var_name) TEST_PATH_HELPER(tessera::test_util::TestPathGuard, var_name, "realm");
+#define GROUP_TEST_PATH(var_name) TEST_PATH_HELPER(tessera::test_util::TestPathGuard, var_name, "database");
 
-#define SHARED_GROUP_TEST_PATH(var_name) TEST_PATH_HELPER(tessera::test_util::DBTestPathGuard, var_name, "realm");
+#define SHARED_GROUP_TEST_PATH(var_name) TEST_PATH_HELPER(tessera::test_util::DBTestPathGuard, var_name, "database");
 
 namespace tessera {
 
@@ -83,8 +83,8 @@ std::string get_test_exe_name();
 // This is an adapter class which replaces dragging in the whole test framework
 // by implementing the `get_test_name()` method from the TestContext class.
 // It allows use of TestPathGuard and friends outside of a unit test:
-// RealmPathInfo test_context { path };
-struct RealmPathInfo {
+// DatabasePathInfo test_context { path };
+struct DatabasePathInfo {
     std::string m_path;
     std::string get_test_name() const
     {

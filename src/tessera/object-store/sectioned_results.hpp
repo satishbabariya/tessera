@@ -105,7 +105,7 @@ private:
 class SectionedResults {
 public:
     SectionedResults() = default;
-    using SectionKeyFunc = util::UniqueFunction<Mixed(Mixed value, const std::shared_ptr<Realm>& realm)>;
+    using SectionKeyFunc = util::UniqueFunction<Mixed(Mixed value, const std::shared_ptr<Database>& database)>;
 
     /**
      * Returns a `ResultsSection` which will be bound to a section key present at the given index in
@@ -149,7 +149,7 @@ public:
     /// Return a new instance of SectionedResults that uses a frozen version of the underlying `Results`.
     /// The section key callback parameter will never be invoked.
     /// This SectionedResults can be used across threads.
-    SectionedResults freeze(std::shared_ptr<Realm> const& frozen_realm) REQUIRES(!m_mutex);
+    SectionedResults freeze(std::shared_ptr<Database> const& frozen_database) REQUIRES(!m_mutex);
 
     bool is_valid() const;
     void check_valid() const; // Throws if not valid
@@ -194,9 +194,9 @@ private:
     std::vector<std::pair<size_t, size_t>> m_row_to_index_path;
     // BinaryData & StringData types require a buffer to hold deep
     // copies of the key values for the lifetime of the sectioned results.
-    // This is due to the fact that such values can reference the memory address of the value in the realm.
+    // This is due to the fact that such values can reference the memory address of the value in the database.
     // We can not rely on that because it would not produce stable keys.
-    // So we perform a deep copy to produce stable key values that will not change if the realm is modified.
+    // So we perform a deep copy to produce stable key values that will not change if the database is modified.
     // The buffer will purge keys that are no longer used in the case that the `calculate_sections` method runs.
     std::list<std::string> m_previous_str_buffers, m_current_str_buffers GUARDED_BY(m_mutex);
 };

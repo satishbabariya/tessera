@@ -31,7 +31,7 @@
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <tessera/version.hpp>
@@ -45,7 +45,7 @@ using util::any_cast;
 TEST_CASE("list", "[list]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"origin", {{"array", PropertyType::Array | PropertyType::Object, "target"}}},
         {"target", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}},
@@ -53,7 +53,7 @@ TEST_CASE("list", "[list]") {
         {"other_target", {{"value", PropertyType::Int}}},
     });
 
-    auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+    auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
 
     auto origin = r->read_group().get_table("class_origin");
     auto target = r->read_group().get_table("class_target");
@@ -91,7 +91,7 @@ TEST_CASE("list", "[list]") {
 
     r->commit_transaction();
 
-    auto r2 = coordinator.get_realm();
+    auto r2 = coordinator.get_database();
     auto r2_lv = r2->read_group().get_table("class_origin")->get_object(0).get_linklist_ptr(col_link);
 
     auto write = [&](auto&& f) {
@@ -322,7 +322,7 @@ TEST_CASE("list", "[list]") {
             r->commit_transaction();
 
             auto get_list = [&] {
-                auto r = Realm::get_shared_realm(config);
+                auto r = Database::get_shared_database(config);
                 auto obj = r->read_group().get_table("class_origin")->get_object(0);
                 return List(r, obj, col_link);
             };
@@ -351,7 +351,7 @@ TEST_CASE("list", "[list]") {
             // that version, so they should all see different changes despite
             // being for the same LinkList
             for (auto& list : lists)
-                advance_and_notify(*list.get_realm());
+                advance_and_notify(*list.get_database());
 
             REQUIRE_INDICES(changes[0].insertions, 0, 1, 2);
             REQUIRE(changes[0].modifications.empty());
@@ -365,7 +365,7 @@ TEST_CASE("list", "[list]") {
             // After making another change, they should all get the same notification
             change_list();
             for (auto& list : lists)
-                advance_and_notify(*list.get_realm());
+                advance_and_notify(*list.get_database());
 
             for (int i = 0; i < 3; ++i) {
                 REQUIRE_INDICES(changes[i].insertions, 3);
@@ -487,7 +487,7 @@ TEST_CASE("list", "[list]") {
                 changes2 = std::move(c);
             });
 
-            auto r3 = coordinator.get_realm();
+            auto r3 = coordinator.get_database();
             r3->begin_transaction();
             r3->read_group().get_table("class_target")->get_object(target_keys[2]).set(col_target_value, 10);
             r3->read_group()
@@ -1282,14 +1282,14 @@ TEST_CASE("list", "[list]") {
 TEST_CASE("nested List") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"table",
          {{"pk", PropertyType::Int, Property::IsPrimary{true}},
           {"any", PropertyType::Mixed | PropertyType::Nullable}}},
     });
 
-    auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+    auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
 
     auto table = r->read_group().get_table("class_table");
     ColKey col_any = table->get_column_key("any");
@@ -1313,7 +1313,7 @@ TEST_CASE("nested List") {
 
     r->commit_transaction();
 
-    auto r2 = coordinator.get_realm();
+    auto r2 = coordinator.get_database();
 
     auto write = [&](auto&& f) {
         r->begin_transaction();
@@ -1483,7 +1483,7 @@ TEST_CASE("nested List") {
 TEST_CASE("embedded List", "[list]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"origin",
          {{"pk", PropertyType::Int, Property::IsPrimary{true}},
@@ -1495,7 +1495,7 @@ TEST_CASE("embedded List", "[list]") {
         {"other_target", ObjectSchema::ObjectType::Embedded, {{"value", PropertyType::Int}}},
     });
 
-    auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+    auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
 
     auto origin = r->read_group().get_table("class_origin");
     auto target = r->read_group().get_table("class_target");
@@ -1525,7 +1525,7 @@ TEST_CASE("embedded List", "[list]") {
     lv2->size();
     other_lv->size();
 
-    auto r2 = coordinator.get_realm();
+    auto r2 = coordinator.get_database();
     auto r2_lv = r2->read_group().get_table("class_origin")->get_object(0).get_linklist_ptr(col_link);
 
     auto write = [&](auto&& f) {
@@ -1937,16 +1937,16 @@ TEST_CASE("list of embedded objects", "[list]") {
     config.automatic_change_notifications = false;
     config.schema_mode = SchemaMode::Automatic;
     config.schema = schema;
-    auto realm = Realm::get_shared_realm(config);
-    auto parent_table = realm->read_group().get_table("class_parent");
+    auto database = Database::get_shared_database(config);
+    auto parent_table = database->read_group().get_table("class_parent");
     ColKey col_array = parent_table->get_column_key("array");
-    auto embedded_table = realm->read_group().get_table("class_embedded");
+    auto embedded_table = database->read_group().get_table("class_embedded");
     ColKey col_value = embedded_table->get_column_key("value");
-    realm->begin_transaction();
+    database->begin_transaction();
     auto parent = parent_table->create_object();
-    realm->commit_transaction();
+    database->commit_transaction();
 
-    auto list = List(realm, parent, col_array);
+    auto list = List(database, parent, col_array);
 
     auto add_two_elements = [&] {
         auto first = list.add_embedded();
@@ -1971,9 +1971,9 @@ TEST_CASE("list of embedded objects", "[list]") {
     };
 
     SECTION("add to list") {
-        realm->begin_transaction();
+        database->begin_transaction();
         add_two_elements();
-        realm->commit_transaction();
+        database->commit_transaction();
 
         REQUIRE(list.size() == 2);
         REQUIRE(list.get(0).get<int64_t>(col_value) == 1);
@@ -1981,10 +1981,10 @@ TEST_CASE("list of embedded objects", "[list]") {
     }
 
     SECTION("insert in list") {
-        realm->begin_transaction();
+        database->begin_transaction();
         add_two_elements();
         insert_three_elements();
-        realm->commit_transaction();
+        database->commit_transaction();
 
         REQUIRE(list.size() == 5);
         REQUIRE(list.get(0).get<int64_t>(col_value) == 0);  // inserted beginning
@@ -1995,7 +1995,7 @@ TEST_CASE("list of embedded objects", "[list]") {
     }
 
     SECTION("set in list") {
-        realm->begin_transaction();
+        database->begin_transaction();
 
         add_two_elements();
         insert_three_elements();
@@ -2004,7 +2004,7 @@ TEST_CASE("list of embedded objects", "[list]") {
         auto newAt2 = list.set_embedded(2);
         newAt2.set(col_value, 100);
 
-        realm->commit_transaction();
+        database->commit_transaction();
 
         REQUIRE(originalAt2.is_valid() == false);
         REQUIRE(newAt2.is_valid() == true);
@@ -2018,7 +2018,7 @@ TEST_CASE("list of embedded objects", "[list]") {
     }
 
     SECTION("invalid indices") {
-        realm->begin_transaction();
+        database->begin_transaction();
         // Insertions
         REQUIRE_EXCEPTION(
             list.insert_embedded(-1), OutOfBounds, // Negative
@@ -2034,7 +2034,7 @@ TEST_CASE("list of embedded objects", "[list]") {
                           "Requested index 0 calling set() on list 'parent.array' when empty");
         REQUIRE_EXCEPTION(list.set_embedded(1), OutOfBounds, // At index > size()
                           "Requested index 1 calling set() on list 'parent.array' when empty");
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
 }
 
@@ -2054,8 +2054,8 @@ TEST_CASE("list with unresolved links", "[list]") {
 
     SyncTestFile config2(init_sync_manager, "shared");
 
-    auto r1 = Realm::get_shared_realm(config1);
-    auto r2 = Realm::get_shared_realm(config2);
+    auto r1 = Database::get_shared_database(config1);
+    auto r2 = Database::get_shared_database(config2);
 
     auto origin = r1->read_group().get_table("class_origin");
     auto target = r1->read_group().get_table("class_target");

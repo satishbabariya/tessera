@@ -1792,7 +1792,7 @@ int main(int argc, char* argv[])
 {
     bool client_files = false;
     int commandline_form = 0;
-    std::string realm_path;
+    std::string database_path;
     version_type begin_version = 0, end_version = 0;
     FormatEnum format = Format::auto_;
     SummaryEnum summary = Summary::auto_;
@@ -2012,7 +2012,7 @@ int main(int argc, char* argv[])
         argc = argc_2;
 
         i = 0;
-        if (!get_string_value(realm_path)) {
+        if (!get_string_value(database_path)) {
             error = true;
         }
         else if (i + 0 == argc) {
@@ -2239,7 +2239,7 @@ int main(int argc, char* argv[])
         encryption_key_2 = util::load_file(encryption_key); // Throws
         encryption_key_3 = encryption_key_2.data();
     }
-    Group group{realm_path, encryption_key_3}; // Throws
+    Group group{database_path, encryption_key_3}; // Throws
     using gf = _impl::GroupFriend;
     int file_format_version = gf::get_file_format_version(group);
     if (file_format_version != 24) {

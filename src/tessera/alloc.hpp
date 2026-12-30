@@ -73,9 +73,9 @@ private:
 };
 static_assert(std::is_trivially_copyable_v<MemRef>);
 
-/// The common interface for Realm allocators.
+/// The common interface for Tessera allocators.
 ///
-/// A Realm allocator must associate a 'ref' to each allocated
+/// A database allocator must associate a 'ref' to each allocated
 /// object and be able to efficiently map any 'ref' to the
 /// corresponding memory address. The 'ref' is an integer and it must
 /// always be divisible by 8. Also, a value of zero is used to
@@ -125,7 +125,7 @@ public:
         m_is_read_only = ro;
     }
     /// Returns a simple allocator that can be used with free-standing
-    /// Realm objects (such as a free-standing table). A
+    /// Tessera objects (such as a free-standing table). A
     /// free-standing object is one that is not part of a Group, and
     /// therefore, is not part of an actual database.
     static Allocator& get_default() noexcept;

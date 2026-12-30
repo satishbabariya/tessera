@@ -29,7 +29,7 @@ namespace tessera {
 class CollectionBase;
 class Group;
 class Mixed;
-class Realm;
+class Database;
 class Table;
 class TableRef;
 class Transaction;
@@ -37,7 +37,7 @@ class Transaction;
 using ref_type = size_t;
 
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 
 struct CollectionChangeInfo {
     TableKey table_key;

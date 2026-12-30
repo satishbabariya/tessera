@@ -17,20 +17,20 @@
 ////////////////////////////////////////////////////////////////////////////
 
 namespace tessera {
-struct RealmConfig;
+struct DatabaseConfig;
 
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 
 class ExternalCommitHelper {
 public:
-    ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig&);
+    ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig&);
     ~ExternalCommitHelper() = default;
 
     void notify_others();
 
 private:
-    RealmCoordinator& m_parent;
+    DatabaseCoordinator& m_parent;
 };
 
 } // namespace _impl

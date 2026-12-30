@@ -223,7 +223,7 @@ TEST_IF(Transactions_LargeUpgrade, TEST_DURATION > 0)
 TEST(Transactions_StateChanges)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef writer = db->start_write();
     TableRef tr = writer->add_table("hygge");
@@ -339,7 +339,7 @@ void verifier_thread_advance(TestContext& test_context, int limit, DBRef db, Tab
 TEST_IF(Transactions_Threaded, !running_with_valgrind)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TableKey tk;
     {
@@ -376,7 +376,7 @@ TEST_IF(Transactions_Threaded, !running_with_valgrind)
 TEST_IF(Transactions_ThreadedAdvanceRead, !running_with_valgrind)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TableKey tk;
     {
@@ -446,7 +446,7 @@ TEST(Transactions_ListOfBinary)
 TEST(Transactions_RollbackCreateObject)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     TransactionRef tr = sg_w->start_write();
 
@@ -473,7 +473,7 @@ TEST(Transactions_RollbackCreateObject)
 TEST(Transactions_ObjectLifetime)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     TransactionRef tr = sg_w->start_write();
 
@@ -488,7 +488,7 @@ TEST(Transactions_ObjectLifetime)
 TEST(Transactions_Continuous_ParallelWrites)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path);
     TransactionRef t = sg->start_write();
     auto _table = t->add_table("t0");
@@ -516,7 +516,7 @@ TEST(Transactions_Continuous_ParallelWrites)
 TEST(Transactions_Continuous_SerialWrites)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path);
 
     TableKey table_key;
@@ -550,7 +550,7 @@ TEST(Transactions_Continuous_SerialWrites)
 TEST(LangBindHelper_RollbackStringEnumInsert)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     auto sg_w = DB::create(*hist_w, path);
     auto g = sg_w->start_write();
     auto t = g->add_table("t1");

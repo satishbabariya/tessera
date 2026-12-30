@@ -20,14 +20,14 @@
 
 #include "util.hpp"
 #include <tessera/table_view.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <vector>
 #include <fstream>
 
 struct State;
 class FuzzLog;
 class FuzzObject {
-    // list of realm operations we support in our fuzzer
+    // list of database operations we support in our fuzzer
 public:
     void create_table(tessera::Group& group, FuzzLog& log);
     void remove_table(tessera::Group& group, FuzzLog& lo, State& sg);
@@ -45,10 +45,11 @@ public:
     void remove_recursive(tessera::Group& group, FuzzLog& log, State& s);
     void enumerate_column(tessera::Group& group, FuzzLog& log, State& s);
     void get_all_column_names(tessera::Group& group, FuzzLog& log);
-    void commit(tessera::SharedRealm shared_realm, FuzzLog& log);
-    void rollback(tessera::SharedRealm shared_realm, tessera::Group& group, FuzzLog& log);
-    void advance(tessera::SharedRealm shared_realm, FuzzLog& log);
-    void close_and_reopen(tessera::SharedRealm& shared_realm, FuzzLog& log, const tessera::Realm::Config& config);
+    void commit(tessera::SharedDatabase shared_database, FuzzLog& log);
+    void rollback(tessera::SharedDatabase shared_database, tessera::Group& group, FuzzLog& log);
+    void advance(tessera::SharedDatabase shared_database, FuzzLog& log);
+    void close_and_reopen(tessera::SharedDatabase& shared_database, FuzzLog& log,
+                          const tessera::Database::Config& config);
     void create_table_view(tessera::Group& group, FuzzLog& log, State& s, std::vector<tessera::TableView>& table_views);
     void check_null(tessera::Group& group, FuzzLog& log, State& s);
 

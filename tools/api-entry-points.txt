@@ -50,7 +50,7 @@ tessera/sync/network/default_socket.hpp
 tessera/sync/server/server.hpp
 
 # ObjectStore: the tier-1 API's own types.
-tessera/object-store/shared_db.hpp
+tessera/object-store/database.hpp
 tessera/object-store/object.hpp
 tessera/object-store/results.hpp
 tessera/object-store/sectioned_results.hpp

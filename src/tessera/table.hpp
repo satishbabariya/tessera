@@ -87,7 +87,7 @@ enum class ExpressionComparisonType : unsigned char {
 
 class Table {
 public:
-    /// The type of tables supported by a realm.
+    /// The type of tables supported by a database.
     /// Note: Any change to this enum is a file-format breaking change.
     /// Note: Enumeration value assignments must be kept in sync with
     /// <tessera/object-store/object_schema.hpp>.
@@ -1061,7 +1061,7 @@ public:
     {
         m_current_table->check_column(col_key);
 
-        // Check if user-given template type equals Realm type.
+        // Check if user-given template type equals database type.
         if constexpr (std::is_same_v<T, Dictionary>) {
             if (!col_key.is_dictionary())
                 throw LogicError(ErrorCodes::TypeMismatch, "Not a dictionary");

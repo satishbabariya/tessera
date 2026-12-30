@@ -33,7 +33,7 @@
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/thread_safe_reference.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <tessera/db.hpp>
@@ -128,8 +128,8 @@ TEMPLATE_TEST_CASE("primitive list", "[primitives]", cf::MixedVal, cf::Int, cf::
     config.schema = Schema{
         {"object", {{"value", PropertyType::Array | TestType::property_type}}},
     };
-    auto r = Realm::get_shared_realm(config);
-    auto r2 = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
+    auto r2 = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto table2 = r2->read_group().get_table("class_object");
@@ -141,9 +141,9 @@ TEMPLATE_TEST_CASE("primitive list", "[primitives]", cf::MixedVal, cf::Int, cf::
     auto results = list.as_results();
     CppContext ctx(r);
 
-    SECTION("get_realm()") {
-        REQUIRE(list.get_realm() == r);
-        REQUIRE(results.get_realm() == r);
+    SECTION("get_database()") {
+        REQUIRE(list.get_database() == r);
+        REQUIRE(results.get_database() == r);
     }
 #if 0
     SECTION("get_query()") {
@@ -826,7 +826,7 @@ TEMPLATE_TEST_CASE("primitive list", "[primitives]", cf::MixedVal, cf::Int, cf::
         server.start();
 
         {
-            auto r = Realm::get_shared_realm(sync_config);
+            auto r = Database::get_shared_database(sync_config);
             r->begin_transaction();
 
             CppContext ctx(r);
@@ -843,7 +843,7 @@ TEMPLATE_TEST_CASE("primitive list", "[primitives]", cf::MixedVal, cf::Int, cf::
         util::File::remove(sync_config.path);
 
         {
-            auto r = Realm::get_shared_realm(sync_config);
+            auto r = Database::get_shared_database(sync_config);
             auto table = r->read_group().get_table("class_object");
 
             util::EventLoop::main().run_until([&] {
@@ -869,7 +869,7 @@ TEST_CASE("list of mixed links", "[primitives]") {
         {"target2",
          {{"value2", PropertyType::Int}, {"link2", PropertyType::Object | PropertyType::Nullable, "target2"}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto target1 = r->read_group().get_table("class_target1");
@@ -1004,7 +1004,7 @@ TEST_CASE("list of strings - with index", "[primitives]") {
            Property::IsIndexed{true}}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     ColKey col = table->get_column_key("strings");

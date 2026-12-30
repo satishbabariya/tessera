@@ -56,7 +56,7 @@ int main()
         bool test_rw = rw_probes.size() != 0;
         TestPathGuard guard("benchmark-insertion.tess");
         std::string path(guard);
-        auto history = make_in_realm_history();
+        auto history = make_in_database_history();
         DBOptions options;
         DBRef db = DB::create(*history, path, options);
         {

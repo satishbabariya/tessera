@@ -2964,7 +2964,7 @@ NONCONCURRENT_TEST(Table_object_sequential)
     int num_runs = 1;
 #endif
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey c0;
     ColKey c1;
@@ -3117,7 +3117,7 @@ NONCONCURRENT_TEST(Table_object_seq_rnd)
     std::vector<int64_t> key_values;
     std::set<int64_t> key_set;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey c0;
     {
@@ -3229,7 +3229,7 @@ NONCONCURRENT_TEST(Table_object_random)
     int num_runs = 1;
 #endif
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey c0;
     ColKey c1;
@@ -4055,7 +4055,7 @@ TEST(Table_search_index_fuzzer)
     // Obj::set() will be automatically be called with set<RemoveOptional<T>>()
 
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     auto db = DB::create(*hist, path);
     Tester<bool, false>::run(db, type_Bool);
     Tester<Optional<bool>, true>::run(db, type_Bool);
@@ -4360,7 +4360,7 @@ TEST(Table_List_Ops)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     test_lists<int64_t>(test_context, sg, type_Int);
@@ -4455,7 +4455,7 @@ TEST(Table_Ops)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     test_tables<int64_t>(test_context, sg, type_Int);
@@ -4574,7 +4574,7 @@ TEST(Table_Column_DynamicConversions)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     test_dynamic_conversion_combi<int64_t>(test_context, sg, type_Int);
@@ -4607,7 +4607,7 @@ TEST(Table_Column_Conversions)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     test_column_conversion<int64_t, Optional<int64_t>>(test_context, sg, type_Int);
@@ -4634,7 +4634,7 @@ TEST(Table_ChangePKNullability)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto wt = sg->start_write();
@@ -4664,7 +4664,7 @@ TEST(Table_MultipleObjs)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -4743,7 +4743,7 @@ TEST(Table_EmbeddedObjects)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -4763,7 +4763,7 @@ TEST(Table_EmbeddedObjectCreateAndDestroy)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     {
@@ -4820,7 +4820,7 @@ TEST(Table_EmbeddedObjectCreateAndDestroyList)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -4862,7 +4862,7 @@ TEST(Table_EmbeddedObjectCreateAndDestroyDictionary)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -4930,7 +4930,7 @@ TEST(Table_EmbeddedObjectNotifications)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -4987,7 +4987,7 @@ TEST(Table_EmbeddedObjectTableClearNotifications)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -5044,7 +5044,7 @@ TEST(Table_EmbeddedObjectPath)
 
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -5179,7 +5179,7 @@ TEST(Table_SortEncrypted)
     SHARED_GROUP_TEST_PATH(path);
     Random random(random_int<unsigned long>());
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key(true)));
 
     auto wt = sg->start_write();
@@ -5221,7 +5221,7 @@ TEST(Table_RebuildTable)
 TEST(Table_ListOfPrimitivesTransaction)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef db = DB::create(*hist, path);
 
     auto tr = db->start_write();
@@ -5261,7 +5261,7 @@ TEST(Table_AsymmetricObjects)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto tr = sg->start_write();
@@ -5323,7 +5323,7 @@ TEST(Table_LoggingMutations)
     DBOptions options;
     options.logger = std::make_shared<StreamLogger>(buffer);
     options.logger->set_level_threshold("Tessera", util::Logger::Level::all);
-    auto db = DB::create(make_in_realm_history(), path, options);
+    auto db = DB::create(make_in_database_history(), path, options);
     ColKey col;
     ColKey col_int;
 

@@ -19,7 +19,7 @@
 #ifndef TESSERA_TEST_UTIL_TEST_FILE_HPP
 #define TESSERA_TEST_UTIL_TEST_FILE_HPP
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/util/logger.hpp>
 #include <tessera/util/tagged_bool.hpp>
 
@@ -67,7 +67,7 @@ private:
 };
 
 
-struct TestFile : tessera::Realm::Config {
+struct TestFile : tessera::Database::Config {
     TestFile();
     ~TestFile();
 
@@ -89,13 +89,13 @@ private:
     std::string m_temp_dir;
 };
 
-struct InMemoryTestFile : tessera::Realm::Config {
+struct InMemoryTestFile : tessera::Database::Config {
     InMemoryTestFile();
     tessera::DBOptions options() const;
 };
 
-void advance_and_notify(tessera::Realm& realm);
-void on_change_but_no_notify(tessera::Realm& realm);
+void advance_and_notify(tessera::Database& database);
+void on_change_but_no_notify(tessera::Database& database);
 
 #if TESSERA_ENABLE_SYNC
 
@@ -120,7 +120,7 @@ public:
     void start();
     void stop();
 
-    std::string url_for_realm(tessera::StringData realm_name) const;
+    std::string url_for_database(tessera::StringData database_name) const;
     std::string base_url() const
     {
         return m_url;
@@ -267,8 +267,8 @@ private:
 };
 
 
-bool wait_for_upload(tessera::Realm& realm, std::chrono::seconds timeout = std::chrono::seconds(60));
-bool wait_for_download(tessera::Realm& realm, std::chrono::seconds timeout = std::chrono::seconds(60));
+bool wait_for_upload(tessera::Database& database, std::chrono::seconds timeout = std::chrono::seconds(60));
+bool wait_for_download(tessera::Database& database, std::chrono::seconds timeout = std::chrono::seconds(60));
 
 #endif // TESSERA_ENABLE_SYNC
 

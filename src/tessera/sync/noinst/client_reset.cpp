@@ -138,7 +138,7 @@ void transfer_group(const Transaction& group_src, Transaction& group_dst, util::
     // If there have been any tables marked for removal stop.
     // We consider two possible options for recovery:
     // 1: Remove the tables. But this will generate destructive schema
-    //    schema changes that the local Realm cannot advance through.
+    //    schema changes that the local database cannot advance through.
     //    Since this action will fail down the line anyway, give up now.
     // 2: Keep the tables locally and ignore them. But the local app schema
     //    still has these classes and trying to modify anything in them will
@@ -328,7 +328,7 @@ void transfer_group(const Transaction& group_src, Transaction& group_dst, util::
         auto table_dst = group_dst.get_table(table_name);
 
         auto pk_col = table_dst->get_primary_key_column();
-        TESSERA_ASSERT_DEBUG(pk_col); // sync realms always have a pk
+        TESSERA_ASSERT_DEBUG(pk_col); // sync databases always have a pk
         std::vector<std::pair<Mixed, ObjKey>> objects_to_remove;
         for (auto obj : *table_dst) {
             auto pk = obj.get_any(pk_col);
@@ -391,7 +391,7 @@ void transfer_group(const Transaction& group_src, Transaction& group_dst, util::
                      table_name, table_src->size(), table_src->get_column_count(), pk_col.get_index().val,
                      pk_col.get_type());
 
-        converters::InterRealmObjectConverter converter(table_src, table_dst, &embedded_tracker);
+        converters::InterDatabaseObjectConverter converter(table_src, table_dst, &embedded_tracker);
 
         for (const Obj& src : *table_src) {
             auto src_pk = src.get_primary_key();
@@ -523,11 +523,11 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
     if (!recover_local_changes)
         tr_remote = db_remote.start_read();
 
-    // transform the local Realm such that all public tables become identical to the remote Realm
+    // transform the local database such that all public tables become identical to the remote database
     transfer_group(*tr_remote, *wt_local, logger, false);
 
-    // now that the state of the fresh and local Realms are identical,
-    // reset the local sync history and steal the fresh Realm's ident
+    // now that the state of the fresh and local databases are identical,
+    // reset the local sync history and steal the fresh database's ident
     history_local.set_history_adjustments(logger, wt_local->get_version(), fresh_file_ident, fresh_server_version,
                                           recovered);
 

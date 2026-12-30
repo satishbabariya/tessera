@@ -45,7 +45,7 @@ size_t sequence_length(char lead);
 // Japan, Russia, Arabia, etc.
 
 // If there exists characters outside the ASCII range either in the text
-// to be searched for, or in the Realm string column which is searched
+// to be searched for, or in the database string column which is searched
 // in, then the compare yields a random result such that the row may or
 // may not be included in the result set.
 

@@ -31,7 +31,7 @@ using namespace tessera;
 namespace {
 
 /// For use with free-standing objects (objects that are not part of a
-/// Realm group)
+/// database group)
 ///
 /// Note that it is essential that this class is stateless as it may
 /// be used by multiple threads. Although it has m_replication, this

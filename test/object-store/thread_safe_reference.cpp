@@ -31,7 +31,7 @@
 #include <tessera/object-store/util/scheduler.hpp>
 
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 #include <tessera/db.hpp>
 #include <tessera/history.hpp>
@@ -41,15 +41,15 @@
 using namespace tessera;
 
 
-static TableRef get_table(Realm& realm, StringData object_name)
+static TableRef get_table(Database& database, StringData object_name)
 {
-    return ObjectStore::table_for_object_type(realm.read_group(), object_name);
+    return ObjectStore::table_for_object_type(database.read_group(), object_name);
 }
 
-static Object create_object(SharedRealm const& realm, StringData object_type, AnyDict value)
+static Object create_object(SharedDatabase const& database, StringData object_type, AnyDict value)
 {
-    CppContext ctx(realm);
-    return Object::create(ctx, realm, object_type, std::any(value));
+    CppContext ctx(database);
+    return Object::create(ctx, database, object_type, std::any(value));
 }
 
 TEST_CASE("thread safe reference") {
@@ -73,7 +73,7 @@ TEST_CASE("thread safe reference") {
     config.schema = schema;
     config.in_memory = true;
     config.encryption_key.clear();
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     const auto int_obj_col = r->schema().find("int object")->persisted_properties[0].column_key;
 
@@ -88,7 +88,7 @@ TEST_CASE("thread safe reference") {
         auto int_obj_list = List(int_obj_list_obj, int_obj_list_obj.get_object_schema().property_for_name("value"));
         r->commit_transaction();
 
-        auto history = make_in_realm_history();
+        auto history = make_in_database_history();
         auto db = DB::create(*history, config.path, config.options());
         auto initial_version = db->get_version_id_of_latest_snapshot();
         REQUIRE(db->get_number_of_versions() == 2);
@@ -161,16 +161,16 @@ TEST_CASE("thread safe reference") {
         auto int_obj_list = List(int_obj_list_obj, int_obj_list_obj.get_object_schema().property_for_name("value"));
         r->commit_transaction();
 
-        SECTION("Results retains the source RealmCoordinator") {
-            auto coordinator = _impl::RealmCoordinator::get_existing_coordinator(config.path).get();
+        SECTION("Results retains the source DatabaseCoordinator") {
+            auto coordinator = _impl::DatabaseCoordinator::get_existing_coordinator(config.path).get();
             auto table = r->read_group().get_table("class_int object");
             auto results = Results(r, table->where());
             auto ref = util::make_optional(ThreadSafeReference(results));
 
             r->close();
-            REQUIRE(coordinator == _impl::RealmCoordinator::get_existing_coordinator(config.path).get());
+            REQUIRE(coordinator == _impl::DatabaseCoordinator::get_existing_coordinator(config.path).get());
             ref = {};
-            REQUIRE_FALSE(_impl::RealmCoordinator::get_existing_coordinator(config.path).get());
+            REQUIRE_FALSE(_impl::DatabaseCoordinator::get_existing_coordinator(config.path).get());
         }
 
         SECTION("other types do not") {
@@ -179,7 +179,7 @@ TEST_CASE("thread safe reference") {
             auto list_obj_ref = ThreadSafeReference(int_obj_list);
 
             r->close();
-            REQUIRE_FALSE(_impl::RealmCoordinator::get_existing_coordinator(config.path).get());
+            REQUIRE_FALSE(_impl::DatabaseCoordinator::get_existing_coordinator(config.path).get());
         }
     }
 
@@ -195,7 +195,7 @@ TEST_CASE("thread safe reference") {
         SECTION("resolves at older version") {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Object num = Object(r2, "int object", k);
                 REQUIRE(num.get_obj().get<Int>(col) == 7);
 
@@ -222,7 +222,7 @@ TEST_CASE("thread safe reference") {
         SECTION("resolve at newer version") {
             auto ref = ThreadSafeReference(int_obj);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Obj obj_2 = Object(r2, "int object", k).get_obj();
 
                 r2->begin_transaction();
@@ -257,7 +257,7 @@ TEST_CASE("thread safe reference") {
             auto ref1 = ThreadSafeReference(commit_new_num(1));
             auto ref2 = ThreadSafeReference(commit_new_num(2));
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Object num1 = ref1.resolve<Object>(r2);
                 Object num2 = ref2.resolve<Object>(r2);
 
@@ -278,7 +278,7 @@ TEST_CASE("thread safe reference") {
         auto ref = ThreadSafeReference(num);
         bool did_run_section = false;
 
-        SECTION("same realm") {
+        SECTION("same database") {
             did_run_section = true;
             {
                 Object num = ref.resolve<Object>(r);
@@ -290,10 +290,10 @@ TEST_CASE("thread safe reference") {
             }
             REQUIRE(num.get_obj().get<Int>(col) == 9);
         }
-        SECTION("different realm") {
+        SECTION("different database") {
             did_run_section = true;
             {
-                SharedRealm r = Realm::get_shared_realm(config);
+                SharedDatabase r = Database::get_shared_database(config);
                 Object num = ref.resolve<Object>(r);
                 REQUIRE(num.get_obj().get<Int>(col) == 7);
                 r->begin_transaction();
@@ -317,15 +317,15 @@ TEST_CASE("thread safe reference") {
             // writing data to it.
             TestFile config;
             config.schema = schema;
-            SharedRealm realm = Realm::get_shared_realm(config);
-            realm->begin_transaction();
-            create_object(realm, "int object", {{"value", INT64_C(42)}});
-            realm->commit_transaction();
-            realm->close();
+            SharedDatabase database = Database::get_shared_database(config);
+            database->begin_transaction();
+            create_object(database, "int object", {{"value", INT64_C(42)}});
+            database->commit_transaction();
+            database->close();
             config.schema_mode = SchemaMode::Immutable;
-            SharedRealm read_only_realm = Realm::get_shared_realm(config);
-            auto table = read_only_realm->read_group().get_table("class_int object");
-            Results results(read_only_realm, table);
+            SharedDatabase read_only_database = Database::get_shared_database(config);
+            auto table = read_only_database->read_group().get_table("class_int object");
+            Results results(read_only_database, table);
             REQUIRE(results.size() == 1);
             REQUIRE(results.get(0).get<int64_t>(int_obj_col) == 42);
 
@@ -333,20 +333,20 @@ TEST_CASE("thread safe reference") {
                 auto thread_safe_results = ThreadSafeReference(results);
                 JoiningThread([&thread_safe_results, &config, int_obj_col]() mutable {
                     config.scheduler = util::Scheduler::make_dummy();
-                    SharedRealm realm_in_thread = Realm::get_shared_realm(config);
-                    Results resolved_results = thread_safe_results.resolve<Results>(realm_in_thread);
+                    SharedDatabase database_in_thread = Database::get_shared_database(config);
+                    Results resolved_results = thread_safe_results.resolve<Results>(database_in_thread);
                     REQUIRE(resolved_results.size() == 1);
                     REQUIRE(resolved_results.get(0).get<int64_t>(int_obj_col) == 42);
                 });
             }
 
             SECTION("read-only `ThreadSafeReference` to an `Object`") {
-                Object object(read_only_realm, results.get(0));
+                Object object(read_only_database, results.get(0));
                 auto thread_safe_object = ThreadSafeReference(object);
                 JoiningThread([&thread_safe_object, &config, int_obj_col]() mutable {
                     config.scheduler = util::Scheduler::make_dummy();
-                    SharedRealm realm_in_thread = Realm::get_shared_realm(config);
-                    auto resolved_object = thread_safe_object.resolve<Object>(realm_in_thread);
+                    SharedDatabase database_in_thread = Database::get_shared_database(config);
+                    auto resolved_object = thread_safe_object.resolve<Object>(database_in_thread);
                     REQUIRE(resolved_object.is_valid());
                     REQUIRE(resolved_object.get_obj().get<int64_t>(int_obj_col) == 42);
                 });
@@ -364,7 +364,7 @@ TEST_CASE("thread safe reference") {
             auto ref_str = ThreadSafeReference(str);
             auto ref_num = ThreadSafeReference(num);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Object str = ref_str.resolve<Object>(r2);
                 Object num = ref_num.resolve<Object>(r2);
 
@@ -398,7 +398,7 @@ TEST_CASE("thread safe reference") {
             REQUIRE(list.get(0).get<int64_t>(int_obj_col) == 0);
             auto ref = ThreadSafeReference(list);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 List list = ref.resolve<List>(r2);
                 REQUIRE(list.size() == 1);
                 REQUIRE(list.get(0).get<int64_t>(int_obj_col) == 0);
@@ -444,7 +444,7 @@ TEST_CASE("thread safe reference") {
             REQUIRE(results.get(2).get<StringData>(col) == "A");
             auto ref = ThreadSafeReference(results);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Results results = ref.resolve<Results>(r2);
 
                 REQUIRE(results.size() == 3);
@@ -491,7 +491,7 @@ TEST_CASE("thread safe reference") {
             REQUIRE(results.get(1).get<StringData>(col) == "B");
             auto ref = ThreadSafeReference(results);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 Results results = ref.resolve<Results>(r2);
 
                 REQUIRE(results.size() == 2);
@@ -530,7 +530,7 @@ TEST_CASE("thread safe reference") {
 
             auto ref = ThreadSafeReference(list);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 List list = ref.resolve<List>(r2);
                 REQUIRE(list.size() == 1);
                 REQUIRE(list.get<int64_t>(0) == 0);
@@ -572,7 +572,7 @@ TEST_CASE("thread safe reference") {
             auto ref = ThreadSafeReference(results);
             JoiningThread([&ref, &config]() mutable {
                 config.scheduler = util::Scheduler::make_frozen(VersionID());
-                SharedRealm r = Realm::get_shared_realm(config);
+                SharedDatabase r = Database::get_shared_database(config);
                 Results results = ref.resolve<Results>(r);
 
                 REQUIRE(results.size() == 3);
@@ -624,7 +624,7 @@ TEST_CASE("thread safe reference") {
             auto ref = ThreadSafeReference(results);
             JoiningThread([&ref, &config]() mutable {
                 config.scheduler = util::Scheduler::make_frozen(VersionID());
-                SharedRealm r = Realm::get_shared_realm(config);
+                SharedDatabase r = Database::get_shared_database(config);
                 Results results = ref.resolve<Results>(r);
 
                 REQUIRE(results.size() == 3);
@@ -673,7 +673,7 @@ TEST_CASE("thread safe reference") {
             auto ref_list = ThreadSafeReference(list);
             auto ref_results = ThreadSafeReference(results);
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 auto num = ref_num.resolve<Object>(r2);
                 auto list = ref_list.resolve<List>(r2);
                 auto results = ref_results.resolve<Results>(r2);
@@ -770,7 +770,7 @@ TEST_CASE("thread safe reference") {
         auto create_ref = [&](auto&& fn) -> ThreadSafeReference {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 r2->begin_transaction();
                 auto obj = fn(r2);
                 r2->commit_transaction();
@@ -835,7 +835,7 @@ TEST_CASE("thread safe reference") {
         auto create_ref = [&](auto&& fn) -> ThreadSafeReference {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 r2->begin_transaction();
                 ref = fn(r2);
                 r2->commit_transaction();
@@ -900,7 +900,7 @@ TEST_CASE("thread safe reference") {
         auto create_ref = [&](auto&& fn) -> ThreadSafeReference {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 r2->begin_transaction();
                 auto obj = fn(r2);
                 r2->commit_transaction();
@@ -967,7 +967,7 @@ TEST_CASE("thread safe reference") {
         auto create_ref = [&](auto&& fn) -> ThreadSafeReference {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 r2->begin_transaction();
                 ref = fn(r2);
                 r2->cancel_transaction();
@@ -1037,7 +1037,7 @@ TEST_CASE("thread safe reference") {
         auto create_ref = [&](auto&& fn) -> ThreadSafeReference {
             ThreadSafeReference ref;
             {
-                SharedRealm r2 = Realm::get_shared_realm(config);
+                SharedDatabase r2 = Database::get_shared_database(config);
                 r2->begin_transaction();
                 auto obj = fn(r2);
                 r2->commit_transaction();
@@ -1045,7 +1045,7 @@ TEST_CASE("thread safe reference") {
 
                 // Perform additional writes until the TSR's source version
                 // no longer exists
-                auto history = make_in_realm_history();
+                auto history = make_in_database_history();
                 auto db = DB::create(*history, config.path, config.options());
                 auto tsr_version = db->get_version_id_of_latest_snapshot();
                 while (true) {

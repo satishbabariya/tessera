@@ -3134,7 +3134,7 @@ TEST(Query_StrIndex)
 TEST(Query_StrIndexUpdating)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     auto sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_write();
 
@@ -4728,7 +4728,7 @@ TEST(Query_DistinctAndSort)
 TEST(Query_SortDistinctOrderThroughHandover)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg_w->start_write();
 
@@ -4848,7 +4848,7 @@ TEST(Query_SortDistinctOrderThroughHandover)
 TEST(Query_CompoundDescriptors)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg_w->start_write();
 

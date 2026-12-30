@@ -55,7 +55,7 @@ TEST(LangBindHelper_SyncCannotBeChanged_1)
     }
     {
         // try to access the database with sync disabled
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         CHECK_THROW(DB::create(*hist, path), IncompatibleHistories);
     }
 }
@@ -65,7 +65,7 @@ TEST(LangBindHelper_SyncCannotBeChanged_2)
     SHARED_GROUP_TEST_PATH(path);
     {
         // enable sync
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path);
         {
             auto wt = sg->start_write();

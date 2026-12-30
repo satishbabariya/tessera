@@ -1304,7 +1304,7 @@ struct Merge<A, B,
 ///
 ///  GET READY!
 ///
-///  Realm supports 14 instructions at the time of this writing. Each
+///  Tessera supports 14 instructions at the time of this writing. Each
 ///  instruction type needs one rule for each other instruction type. We only
 ///  define one rule to handle each combination (A vs B and B vs A are handle by
 ///  a single rule).

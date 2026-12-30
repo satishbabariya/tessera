@@ -570,99 +570,99 @@ TEST(Column_Iterators)
     auto std_begin = list.cbegin();
     auto std_it = list.cbegin();
     auto std_end = list.cend();
-    auto realm_begin = c.cbegin();
-    auto realm_it = c.cbegin();
-    auto realm_end = c.cend();
+    auto database_begin = c.cbegin();
+    auto database_it = c.cbegin();
+    auto database_end = c.cend();
 
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
 
     while (std_it != std_end) {
-        CHECK_EQUAL(*std_it, *realm_it);
+        CHECK_EQUAL(*std_it, *database_it);
         auto std_found = std::find(std_begin, std_end, *std_it);
-        auto realm_found = std::find(realm_begin, realm_end, *realm_it);
-        CHECK_EQUAL(std_end - std_found, realm_end - realm_found);
-        CHECK_EQUAL(std_found - std_begin, realm_found - realm_begin);
-        size_t ndx = c.find_first(*realm_it);
+        auto database_found = std::find(database_begin, database_end, *database_it);
+        CHECK_EQUAL(std_end - std_found, database_end - database_found);
+        CHECK_EQUAL(std_found - std_begin, database_found - database_begin);
+        size_t ndx = c.find_first(*database_it);
         if (ndx == npos) {
-            CHECK_EQUAL(realm_found, realm_end);
+            CHECK_EQUAL(database_found, database_end);
         }
         else {
-            CHECK_EQUAL(ndx, realm_found - realm_begin);
-            CHECK_EQUAL(ndx, realm_found.get_position());
+            CHECK_EQUAL(ndx, database_found - database_begin);
+            CHECK_EQUAL(ndx, database_found.get_position());
         }
 
         ++std_it;
-        ++realm_it;
+        ++database_it;
     }
 
     // operator +
     std_it = std_begin + 5;
-    realm_it = realm_begin + 5;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 5);
+    database_it = database_begin + 5;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 5);
     // operator +=
     std_it += 10;
-    realm_it += 10;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 15);
+    database_it += 10;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 15);
     // operator -=
     std_it -= 10;
-    realm_it -= 10;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 5);
+    database_it -= 10;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 5);
     // operator -
     std_it = std_it - 5;
-    realm_it = realm_it - 5;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 0);
+    database_it = database_it - 5;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 0);
     // operator ++
     std_it++;
     ++std_it;
-    realm_it++;
-    ++realm_it;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 2);
+    database_it++;
+    ++database_it;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 2);
     // operator --
     std_it--;
     --std_it;
-    realm_it--;
-    --realm_it;
-    CHECK_EQUAL(std_end - std_it, realm_end - realm_it);
-    CHECK_EQUAL(std_it - std_begin, realm_it - realm_begin);
-    CHECK_EQUAL(realm_it.get_position(), 0);
+    database_it--;
+    --database_it;
+    CHECK_EQUAL(std_end - std_it, database_end - database_it);
+    CHECK_EQUAL(std_it - std_begin, database_it - database_begin);
+    CHECK_EQUAL(database_it.get_position(), 0);
     // operator [] offset
     int64_t std_value = (std_it + 10)[5];
-    int64_t realm_value = (realm_it + 10)[5];
-    CHECK_EQUAL(std_value, realm_value);
+    int64_t database_value = (database_it + 10)[5];
+    CHECK_EQUAL(std_value, database_value);
     std_value = (std_it + 10)[-5];
-    realm_value = (realm_it + 10)[-5];
-    CHECK_EQUAL(std_value, realm_value);
+    database_value = (database_it + 10)[-5];
+    CHECK_EQUAL(std_value, database_value);
     // operator equality
-    auto realm_next = realm_it + 1;
-    CHECK(realm_next == realm_next);
-    CHECK(realm_it == realm_it);
-    CHECK(realm_it != realm_next);
-    CHECK(realm_next != realm_it);
-    CHECK_EQUAL(realm_next, realm_it + 1);
+    auto database_next = database_it + 1;
+    CHECK(database_next == database_next);
+    CHECK(database_it == database_it);
+    CHECK(database_it != database_next);
+    CHECK(database_next != database_it);
+    CHECK_EQUAL(database_next, database_it + 1);
     // operator <
-    CHECK(realm_it < realm_next);
-    CHECK(!(realm_it < realm_it));
-    CHECK(!(realm_next < realm_it));
-    CHECK(realm_it <= realm_next);
-    CHECK(realm_it <= realm_it);
-    CHECK(!(realm_next <= realm_it));
+    CHECK(database_it < database_next);
+    CHECK(!(database_it < database_it));
+    CHECK(!(database_next < database_it));
+    CHECK(database_it <= database_next);
+    CHECK(database_it <= database_it);
+    CHECK(!(database_next <= database_it));
     // operator >
-    CHECK(realm_next > realm_it);
-    CHECK(!(realm_next > realm_next));
-    CHECK(!(realm_it > realm_next));
-    CHECK(realm_next >= realm_it);
-    CHECK(realm_next >= realm_next);
-    CHECK(!(realm_it >= realm_next));
+    CHECK(database_next > database_it);
+    CHECK(!(database_next > database_next));
+    CHECK(!(database_it > database_next));
+    CHECK(database_next >= database_it);
+    CHECK(database_next >= database_next);
+    CHECK(!(database_it >= database_next));
 
     c.destroy();
 }

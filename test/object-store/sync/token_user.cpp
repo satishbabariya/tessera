@@ -14,7 +14,7 @@
 #include "../util/test_path.hpp"
 
 #include <tessera/db.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/sync/sync_manager.hpp>
@@ -77,12 +77,12 @@ const Schema schema{
     {"object", {{"_id", PropertyType::Int, Property::IsPrimary{true}}, {"value", PropertyType::Int}}},
 };
 
-void write_object(const SharedRealm& realm, int64_t id)
+void write_object(const SharedDatabase& database, int64_t id)
 {
-    realm->begin_transaction();
-    auto table = realm->read_group().get_table("class_object");
+    database->begin_transaction();
+    auto table = database->read_group().get_table("class_object");
     table->create_object_with_primary_key(id).set("value", id);
-    realm->commit_transaction();
+    database->commit_transaction();
 }
 
 } // namespace
@@ -92,20 +92,20 @@ TEST_CASE("TokenUser: an accepted token syncs", "[sync][token_user]") {
     auto user = TokenUser::create(tsm.sync_manager(), "alice", mint_token("alice", never));
 
     SyncTestFile config(user, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    write_object(realm, 1);
-    REQUIRE_FALSE(wait_for_upload(*realm));
-    REQUIRE_FALSE(wait_for_download(*realm));
+    auto database = Database::get_shared_database(config);
+    write_object(database, 1);
+    REQUIRE_FALSE(wait_for_upload(*database));
+    REQUIRE_FALSE(wait_for_download(*database));
     CHECK(user->state() == SyncUser::State::LoggedIn);
 
     // A second user, on a second file, receives what the first wrote: the
     // tokens let both through, and the data really went via the server.
     auto bob = TokenUser::create(tsm.sync_manager(), "bob", mint_token("bob", never));
     SyncTestFile config_2(bob, "partition", schema);
-    auto realm_2 = Realm::get_shared_realm(config_2);
-    REQUIRE_FALSE(wait_for_download(*realm_2));
-    realm_2->refresh();
-    CHECK(realm_2->read_group().get_table("class_object")->size() == 1);
+    auto database_2 = Database::get_shared_database(config_2);
+    REQUIRE_FALSE(wait_for_download(*database_2));
+    database_2->refresh();
+    CHECK(database_2->read_group().get_table("class_object")->size() == 1);
 }
 
 TEST_CASE("TokenUser: a refused token is refreshed", "[sync][token_user]") {
@@ -124,9 +124,9 @@ TEST_CASE("TokenUser: a refused token is refreshed", "[sync][token_user]") {
     CHECK(user->access_token_refresh_required());
 
     SyncTestFile config(user, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    write_object(realm, 1);
-    REQUIRE_FALSE(wait_for_upload(*realm));
+    auto database = Database::get_shared_database(config);
+    write_object(database, 1);
+    REQUIRE_FALSE(wait_for_upload(*database));
     CHECK(refreshes >= 1);
     CHECK(user->state() == SyncUser::State::LoggedIn);
     CHECK_FALSE(user->access_token_refresh_required());
@@ -162,7 +162,7 @@ TEST_CASE("TokenUser: a 401 with no way to refresh logs the user out", "[sync][t
         if (!error)
             error = std::move(e);
     });
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
     timed_wait_for([&] {
         std::lock_guard lock(mutex);
         return error.has_value();
@@ -188,9 +188,9 @@ TEST_CASE("TokenUser: a transient refresh failure keeps the user logged in", "[s
     });
 
     SyncTestFile config(user, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    write_object(realm, 1);
-    REQUIRE_FALSE(wait_for_upload(*realm));
+    auto database = Database::get_shared_database(config);
+    write_object(database, 1);
+    REQUIRE_FALSE(wait_for_upload(*database));
     CHECK(refreshes >= 2);
     CHECK(user->state() == SyncUser::State::LoggedIn);
 }
@@ -246,9 +246,9 @@ TEST_CASE("TokenUser: log_out stops sessions and log_in resumes them", "[sync][t
     auto user = TokenUser::create(tsm.sync_manager(), "alice", mint_token("alice", never));
 
     SyncTestFile config(user, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    REQUIRE_FALSE(wait_for_download(*realm));
-    auto session = realm->sync_session();
+    auto database = Database::get_shared_database(config);
+    REQUIRE_FALSE(wait_for_download(*database));
+    auto session = database->sync_session();
     REQUIRE(sessions_are_active(*session));
 
     user->log_out();
@@ -262,8 +262,8 @@ TEST_CASE("TokenUser: log_out stops sessions and log_in resumes them", "[sync][t
     timed_wait_for([&] {
         return sessions_are_active(*session);
     });
-    write_object(realm, 2);
-    REQUIRE_FALSE(wait_for_upload(*realm));
+    write_object(database, 2);
+    REQUIRE_FALSE(wait_for_upload(*database));
 }
 
 TEST_CASE("TokenUser: file actions wait for the file to close", "[sync][token_user]") {
@@ -276,48 +276,48 @@ TEST_CASE("TokenUser: file actions wait for the file to close", "[sync][token_us
     auto path = config.path;
 
     SECTION("back up, then delete") {
-        auto realm = Realm::get_shared_realm(config);
-        write_object(realm, 7);
+        auto database = Database::get_shared_database(config);
+        write_object(database, 7);
 
-        std::string recovery = user->create_file_action(SyncFileAction::BackUpThenDeleteRealm, path, std::nullopt);
+        std::string recovery = user->create_file_action(SyncFileAction::BackUpThenDeleteDatabase, path, std::nullopt);
         CHECK_FALSE(recovery.empty());
-        CHECK(recovery.find("recovered-realms") != std::string::npos);
+        CHECK(recovery.find("recovered-databases") != std::string::npos);
         REQUIRE(user->pending_file_actions().size() == 1);
 
         // Still open, so nothing happens.
         CHECK_FALSE(user->run_file_action(path));
         CHECK(util::File::exists(path));
 
-        realm->close();
-        realm = nullptr;
-        _impl::RealmCoordinator::clear_all_caches();
+        database->close();
+        database = nullptr;
+        _impl::DatabaseCoordinator::clear_all_caches();
         CHECK(user->run_file_action(path));
         CHECK_FALSE(util::File::exists(path));
         CHECK(user->pending_file_actions().empty());
 
         // The backup is a real copy of the file, data and all.
-        Realm::Config recovered;
+        Database::Config recovered;
         recovered.path = recovery;
         recovered.schema = schema;
         recovered.schema_version = config.schema_version;
         recovered.schema_mode = SchemaMode::Immutable;
-        auto recovered_realm = Realm::get_shared_realm(recovered);
-        CHECK(recovered_realm->read_group().get_table("class_object")->size() == 1);
+        auto recovered_database = Database::get_shared_database(recovered);
+        CHECK(recovered_database->read_group().get_table("class_object")->size() == 1);
     }
 
     SECTION("delete") {
-        Realm::get_shared_realm(config)->close();
-        _impl::RealmCoordinator::clear_all_caches();
-        CHECK(user->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt).empty());
+        Database::get_shared_database(config)->close();
+        _impl::DatabaseCoordinator::clear_all_caches();
+        CHECK(user->create_file_action(SyncFileAction::DeleteDatabase, path, std::nullopt).empty());
         CHECK(user->run_file_action(path));
         CHECK_FALSE(util::File::exists(path));
     }
 
     SECTION("a later delete does not replace a backup") {
-        auto recovery = user->create_file_action(SyncFileAction::BackUpThenDeleteRealm, path, std::nullopt);
-        CHECK(user->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt) == recovery);
+        auto recovery = user->create_file_action(SyncFileAction::BackUpThenDeleteDatabase, path, std::nullopt);
+        CHECK(user->create_file_action(SyncFileAction::DeleteDatabase, path, std::nullopt) == recovery);
         REQUIRE(user->pending_file_actions().size() == 1);
-        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteDatabase);
     }
 
     CHECK_FALSE(user->run_file_action("/no/such/action"));
@@ -329,7 +329,7 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
     TestFile file;
     auto open = [&](TestSyncManager& tsm, ClientResyncMode mode) {
         auto user = TokenUser::create(tsm.sync_manager(), "alice", "token");
-        Realm::Config config = file;
+        Database::Config config = file;
         config.schema = schema;
         config.schema_mode = SchemaMode::AdditiveExplicit;
         config.sync_config = std::make_shared<SyncConfig>(user, "partition");
@@ -337,10 +337,10 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
         config.sync_config->client_resync_mode = mode;
         return config;
     };
-    auto ids = [](const SharedRealm& realm) {
-        realm->refresh();
+    auto ids = [](const SharedDatabase& database) {
+        database->refresh();
         std::vector<int64_t> ids;
-        for (auto& obj : *realm->read_group().get_table("class_object"))
+        for (auto& obj : *database->read_group().get_table("class_object"))
             ids.push_back(obj.get<Int>("value"));
         std::sort(ids.begin(), ids.end());
         return ids;
@@ -348,21 +348,21 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
     {
         TestSyncManager old_server;
         auto config = open(old_server, ClientResyncMode::Manual);
-        auto realm = Realm::get_shared_realm(config);
-        write_object(realm, 1);
-        REQUIRE_FALSE(wait_for_upload(*realm));
-        REQUIRE_FALSE(wait_for_download(*realm));
-        realm->sync_session()->pause();
-        write_object(realm, 2); // Never reaches the old server
+        auto database = Database::get_shared_database(config);
+        write_object(database, 1);
+        REQUIRE_FALSE(wait_for_upload(*database));
+        REQUIRE_FALSE(wait_for_download(*database));
+        database->sync_session()->pause();
+        write_object(database, 2); // Never reaches the old server
     }
-    _impl::RealmCoordinator::clear_all_caches();
+    _impl::DatabaseCoordinator::clear_all_caches();
 
     TestSyncManager new_server;
     {
         SyncTestFile other(TokenUser::create(new_server.sync_manager(), "bob", "token"), "partition", schema);
-        auto realm = Realm::get_shared_realm(other);
-        write_object(realm, 3);
-        REQUIRE_FALSE(wait_for_upload(*realm));
+        auto database = Database::get_shared_database(other);
+        write_object(database, 3);
+        REQUIRE_FALSE(wait_for_upload(*database));
     }
 
     std::promise<SyncError> error;
@@ -375,18 +375,18 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
     SECTION("recover applies the unsent changes to the new copy") {
         auto config = open(new_server, ClientResyncMode::Recover);
         config.sync_config->error_handler = set_error;
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE_FALSE(wait_for_download(*realm));
-        REQUIRE_FALSE(wait_for_upload(*realm));
-        CHECK(ids(realm) == std::vector<int64_t>{2, 3});
+        auto database = Database::get_shared_database(config);
+        REQUIRE_FALSE(wait_for_download(*database));
+        REQUIRE_FALSE(wait_for_upload(*database));
+        CHECK(ids(database) == std::vector<int64_t>{2, 3});
     }
 
     SECTION("discard local keeps only what the server has") {
         auto config = open(new_server, ClientResyncMode::DiscardLocal);
         config.sync_config->error_handler = set_error;
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE_FALSE(wait_for_download(*realm));
-        CHECK(ids(realm) == std::vector<int64_t>{3});
+        auto database = Database::get_shared_database(config);
+        REQUIRE_FALSE(wait_for_download(*database));
+        CHECK(ids(database) == std::vector<int64_t>{3});
     }
 
     SECTION("manual leaves a file action for the application") {
@@ -394,14 +394,14 @@ TEST_CASE("client reset when the server refuses the client's file", "[sync][clie
         config.sync_config->error_handler = set_error;
         // Qualified, because windows.h has an enumerator of the same name.
         auto user = std::static_pointer_cast<tessera::TokenUser>(config.sync_config->user);
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         auto future = error.get_future();
         REQUIRE(future.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
         auto e = future.get();
         CHECK(e.status == ErrorCodes::SyncClientResetRequired);
         CHECK(e.is_client_reset_requested());
         REQUIRE(user->pending_file_actions().size() == 1);
-        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteDatabase);
         CHECK(user->pending_file_actions()[0].original_path == file.path);
     }
 }
@@ -417,18 +417,18 @@ TEST_CASE("TokenUser: pending file actions survive a restart", "[sync][token_use
     auto start = [&](std::string file = {}) {
         return TokenUser::create(tsm.sync_manager(), "alice", "token", {}, file.empty() ? actions_path : file);
     };
-    write_object(Realm::get_shared_realm(config), 7);
-    _impl::RealmCoordinator::clear_all_caches();
+    write_object(Database::get_shared_database(config), 7);
+    _impl::DatabaseCoordinator::clear_all_caches();
     util::File::try_remove(actions_path);
 
     SECTION("an action is carried out by the next run, once") {
         CHECK(start()->pending_file_actions().empty());
         CHECK_FALSE(util::File::exists(actions_path));
-        auto recovery = start()->create_file_action(SyncFileAction::BackUpThenDeleteRealm, path, std::nullopt);
+        auto recovery = start()->create_file_action(SyncFileAction::BackUpThenDeleteDatabase, path, std::nullopt);
 
         auto user = start();
         REQUIRE(user->pending_file_actions().size() == 1);
-        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteDatabase);
         CHECK(user->pending_file_actions()[0].original_path == path);
         CHECK(user->pending_file_actions()[0].recovery_path == recovery);
         CHECK(user->run_file_action(path));
@@ -445,14 +445,14 @@ TEST_CASE("TokenUser: pending file actions survive a restart", "[sync][token_use
         util::make_dir(old_dir);
         const auto old_actions = util::File::resolve("actions.json", old_dir);
         start(old_actions)
-            ->create_file_action(SyncFileAction::DeleteRealm, util::File::resolve("app.realm", old_dir),
+            ->create_file_action(SyncFileAction::DeleteDatabase, util::File::resolve("app.tess", old_dir),
                                  std::nullopt);
-        start(old_actions)->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        start(old_actions)->create_file_action(SyncFileAction::DeleteDatabase, path, std::nullopt);
         util::File::move(old_dir, new_dir);
 
         auto actions = start(util::File::resolve("actions.json", new_dir))->pending_file_actions();
         REQUIRE(actions.size() == 2);
-        CHECK(actions[0].original_path == util::File::resolve("app.realm", new_dir));
+        CHECK(actions[0].original_path == util::File::resolve("app.tess", new_dir));
         CHECK(actions[1].original_path == path);
         util::try_remove_dir_recursive(root);
     }
@@ -467,13 +467,13 @@ TEST_CASE("TokenUser: pending file actions survive a restart", "[sync][token_use
             }
             CHECK(start()->pending_file_actions().empty());
         }
-        start()->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        start()->create_file_action(SyncFileAction::DeleteDatabase, path, std::nullopt);
         CHECK(start()->pending_file_actions().size() == 1);
     }
 
     SECTION("the file is kept if finishing the action cannot be recorded") {
         auto user = start(util::File::resolve("missing/actions.json", util::File::parent_dir(path)));
-        user->create_file_action(SyncFileAction::DeleteRealm, path, std::nullopt);
+        user->create_file_action(SyncFileAction::DeleteDatabase, path, std::nullopt);
         CHECK(user->pending_file_actions().size() == 1);
         CHECK_FALSE(user->run_file_action(path));
         CHECK(util::File::exists(path));
@@ -495,16 +495,16 @@ TEST_CASE("TokenUser: a token that expires mid-session is refreshed", "[sync][to
         });
 
     SyncTestFile config(user, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
-    REQUIRE_FALSE(wait_for_download(*realm));
+    auto database = Database::get_shared_database(config);
+    REQUIRE_FALSE(wait_for_download(*database));
     REQUIRE(refreshes == 0);
 
     // Now move the server's clock past the expiry, under the open connection.
     // The next UPLOAD is refused with "access token expired", and that must
     // lead to a refresh rather than a dead session.
     tsm.sync_server().advance_clock(std::chrono::seconds(seconds_from_now(7200)));
-    write_object(realm, 1);
-    REQUIRE_FALSE(wait_for_upload(*realm));
+    write_object(database, 1);
+    REQUIRE_FALSE(wait_for_upload(*database));
     CHECK(refreshes >= 1);
     CHECK(user->state() == SyncUser::State::LoggedIn);
 }

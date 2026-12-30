@@ -93,9 +93,9 @@ inline void spin_runloop(int count = 2)
     });
 }
 
-inline std::string conn_id_for_realm(const SharedRealm& realm)
+inline std::string conn_id_for_database(const SharedDatabase& database)
 {
-    return SyncSession::OnlyForTesting::get_connection_id(*realm->sync_session());
+    return SyncSession::OnlyForTesting::get_connection_id(*database->sync_session());
 }
 
 inline void require_no_error(std::shared_ptr<SyncSession>, SyncError error)
@@ -110,7 +110,7 @@ template <typename ErrorHandler = decltype(&require_no_error)>
 std::shared_ptr<SyncSession> sync_session(
     std::shared_ptr<SyncUser> user, const std::string& path, ErrorHandler&& error_handler = &require_no_error,
     SyncSessionStopPolicy stop_policy = SyncSessionStopPolicy::AfterChangesUploaded,
-    std::string* on_disk_path = nullptr, util::Optional<Schema> schema = none, Realm::Config* out_config = nullptr)
+    std::string* on_disk_path = nullptr, util::Optional<Schema> schema = none, Database::Config* out_config = nullptr)
 {
     SyncTestFile config(SyncConfig{user, path}, std::move(stop_policy), std::forward<ErrorHandler>(error_handler));
 
@@ -129,7 +129,7 @@ std::shared_ptr<SyncSession> sync_session(
     }
     std::shared_ptr<SyncSession> session;
     {
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         session = user->sync_manager()->get_existing_session(config.path);
     }
     return session;

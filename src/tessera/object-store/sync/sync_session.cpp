@@ -19,7 +19,7 @@
 #include <tessera/object-store/sync/sync_session.hpp>
 
 #include <tessera/object-store/thread_safe_reference.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/sync/impl/sync_client.hpp>
 #include <tessera/object-store/sync/sync_manager.hpp>
 #include <tessera/object-store/sync/sync_user.hpp>
@@ -268,7 +268,7 @@ util::UniqueFunction<void(Status)> SyncSession::handle_refresh(const std::shared
             // internal backoff timer which will happen automatically so nothing needs to
             // happen here.
             util::CheckedUniqueLock lock(session->m_state_mutex);
-            // If updating access token while opening realm, just become active at this point
+            // If updating access token while opening database, just become active at this point
             // and try to use the current access token.
             if (session->m_state == State::WaitingForAccessToken) {
                 session->become_active();
@@ -281,7 +281,7 @@ util::UniqueFunction<void(Status)> SyncSession::handle_refresh(const std::shared
     };
 }
 
-SyncSession::SyncSession(Private, SyncClient& client, std::shared_ptr<DB> db, const RealmConfig& config,
+SyncSession::SyncSession(Private, SyncClient& client, std::shared_ptr<DB> db, const DatabaseConfig& config,
                          SyncManager* sync_manager)
     : m_config{config}
     , m_db{std::move(db)}
@@ -303,19 +303,19 @@ void SyncSession::detach_from_sync_manager()
 void SyncSession::update_error_and_mark_file_for_deletion(SyncError& error)
 {
     util::CheckedLockGuard config_lock(m_config_mutex);
-    // Add a SyncFileActionMetadata marking the Realm as needing to be deleted.
+    // Add a SyncFileActionMetadata marking the database as needing to be deleted.
     auto original_path = path();
     error.user_info[SyncError::c_original_file_path_key] = original_path;
     error.user_info[SyncError::c_recovery_file_path_key] = m_config.sync_config->user->create_file_action(
-        SyncFileAction::BackUpThenDeleteRealm, original_path, m_config.sync_config->recovery_directory);
+        SyncFileAction::BackUpThenDeleteDatabase, original_path, m_config.sync_config->recovery_directory);
 }
 
-void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
+void SyncSession::download_fresh_database(const sync::SessionErrorInfo& error_info)
 {
     {
         util::CheckedUniqueLock lock(m_state_mutex);
         if (m_state == State::Dying) {
-            // Nobody uses the Realm anymore, so there is nobody to do it for. The
+            // Nobody uses the database anymore, so there is nobody to do it for. The
             // error comes again the next time that it is opened.
             become_inactive(std::move(lock), error_info.status); // unlocks the lock
             return;
@@ -359,7 +359,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
     catch (...) {
         // Failed to open the fresh path after attempting to delete it, so we
         // just can't do automatic recovery.
-        handle_fresh_realm_downloaded(nullptr, exception_to_status(), error_info);
+        handle_fresh_database_downloaded(nullptr, exception_to_status(), error_info);
         return;
     }
 
@@ -369,7 +369,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
         return;
     }
 
-    RealmConfig fresh_config;
+    DatabaseConfig fresh_config;
     {
         util::CheckedLockGuard config_lock(m_config_mutex);
         fresh_config = m_config;
@@ -382,7 +382,7 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
 
     auto fresh_sync_session = m_sync_manager->get_session(db, fresh_config);
     auto& history = static_cast<sync::ClientReplication&>(*db->get_replication());
-    // the fresh Realm may apply writes to this db after it has outlived its sync session
+    // the fresh database may apply writes to this db after it has outlived its sync session
     // the writes are used to generate a changeset for recovery, but are never committed
     history.set_write_validator_factory({});
 
@@ -393,17 +393,18 @@ void SyncSession::download_fresh_realm(const sync::SessionErrorInfo& error_info)
         fresh_sync_session->force_close();
         if (auto strong_self = weak_self.lock()) {
             if (status.is_ok()) {
-                strong_self->handle_fresh_realm_downloaded(db, Status::OK(), error_info);
+                strong_self->handle_fresh_database_downloaded(db, Status::OK(), error_info);
             }
             else {
-                strong_self->handle_fresh_realm_downloaded(nullptr, std::move(status), error_info);
+                strong_self->handle_fresh_database_downloaded(nullptr, std::move(status), error_info);
             }
         }
     });
     fresh_sync_session->revive_if_needed();
 }
 
-void SyncSession::handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
+void SyncSession::handle_fresh_database_downloaded(DBRef db, Status result,
+                                                   const sync::SessionErrorInfo& cr_error_info)
 {
     util::CheckedUniqueLock lock(m_state_mutex);
     m_fresh_copy_requested = false;
@@ -469,7 +470,7 @@ util::Future<void> SyncSession::pause_async()
     // Transition immediately to `paused` state. Calling this function must guarantee that any
     // sync::Session object in SyncSession::m_session that existed prior to the time of invocation
     // must have been destroyed upon return. This allows the caller to follow up with a call to
-    // sync::Client::notify_session_terminated() in order to be notified when the Realm file is closed. This works
+    // sync::Client::notify_session_terminated() in order to be notified when the database file is closed. This works
     // so long as this SyncSession object remains in the `paused` state after the invocation of shutdown().
     pause();
     return m_client.notify_session_terminated();
@@ -524,7 +525,7 @@ void SyncSession::handle_error(sync::SessionErrorInfo error)
                     case ClientResyncMode::RecoverOrDiscard:
                         [[fallthrough]];
                     case ClientResyncMode::Recover:
-                        download_fresh_realm(error);
+                        download_fresh_database(error);
                         return; // do not propagate the error to the user at this point
                 }
                 break;
@@ -611,7 +612,7 @@ void SyncSession::handle_progress_update(uint64_t downloaded, uint64_t downloada
 }
 
 
-static sync::Session::Config::ClientReset make_client_reset_config(const RealmConfig& base_config,
+static sync::Session::Config::ClientReset make_client_reset_config(const DatabaseConfig& base_config,
                                                                    const std::shared_ptr<SyncConfig>& sync_config,
                                                                    DBRef&& fresh_copy,
                                                                    sync::SessionErrorInfo&& error_info)
@@ -627,31 +628,31 @@ static sync::Session::Config::ClientReset make_client_reset_config(const RealmCo
     if (!sync_config->notify_before_client_reset && !sync_config->notify_after_client_reset)
         return config;
 
-    RealmConfig realm_config = base_config;
-    realm_config.sync_config = std::make_shared<SyncConfig>(*sync_config); // deep copy
-    realm_config.scheduler = util::Scheduler::make_dummy();
+    DatabaseConfig database_config = base_config;
+    database_config.sync_config = std::make_shared<SyncConfig>(*sync_config); // deep copy
+    database_config.scheduler = util::Scheduler::make_dummy();
 
     if (sync_config->notify_after_client_reset) {
-        config.notify_after_client_reset = [realm_config](VersionID previous_version, bool did_recover) {
-            auto coordinator = _impl::RealmCoordinator::get_coordinator(realm_config);
-            ThreadSafeReference active_after = coordinator->get_unbound_realm();
-            SharedRealm frozen_before = coordinator->get_realm(realm_config, previous_version);
+        config.notify_after_client_reset = [database_config](VersionID previous_version, bool did_recover) {
+            auto coordinator = _impl::DatabaseCoordinator::get_coordinator(database_config);
+            ThreadSafeReference active_after = coordinator->get_unbound_database();
+            SharedDatabase frozen_before = coordinator->get_database(database_config, previous_version);
             TESSERA_ASSERT(frozen_before);
             TESSERA_ASSERT(frozen_before->is_frozen());
-            realm_config.sync_config->notify_after_client_reset(std::move(frozen_before), std::move(active_after),
-                                                                did_recover);
+            database_config.sync_config->notify_after_client_reset(std::move(frozen_before), std::move(active_after),
+                                                                   did_recover);
         };
     }
-    config.notify_before_client_reset = [config = std::move(realm_config)]() -> VersionID {
-        // Opening the Realm live here may make a write if the schema is different
-        // than what exists on disk. It is necessary to pass a fully usable Realm
+    config.notify_before_client_reset = [config = std::move(database_config)]() -> VersionID {
+        // Opening the database live here may make a write if the schema is different
+        // than what exists on disk. It is necessary to pass a fully usable database
         // to the user here. Note that the schema changes made here will be considered
         // an "offline write" to be recovered if this is recovery mode.
-        auto before = Realm::get_shared_realm(config);
+        auto before = Database::get_shared_database(config);
         if (auto& notify_before = config.sync_config->notify_before_client_reset) {
-            notify_before(config.sync_config->freeze_before_reset_realm ? before->freeze() : before);
+            notify_before(config.sync_config->freeze_before_reset_database ? before->freeze() : before);
         }
-        // Note that if the SDK wrote to the Realm (hopefully by requesting a
+        // Note that if the SDK wrote to the database (hopefully by requesting a
         // live instance and not opening a secondary one), this may be a
         // different version than what we had before calling the callback.
         before->refresh();
@@ -683,7 +684,7 @@ void SyncSession::create_sync_session()
     session_config.ssl_verify_callback = sync_config.ssl_verify_callback;
     session_config.proxy_config = sync_config.proxy_config;
     session_config.simulate_integration_error = sync_config.simulate_integration_error;
-    session_config.fresh_realm_download = client_reset::is_fresh_path(m_config.path);
+    session_config.fresh_database_download = client_reset::is_fresh_path(m_config.path);
 
     if (sync_config.on_sync_client_event_hook) {
         session_config.on_sync_client_event_hook = [hook = sync_config.on_sync_client_event_hook,
@@ -907,7 +908,7 @@ void SyncSession::close(util::CheckedUniqueLock lock)
         case State::Inactive: {
             // We need to unregister from the sync manager if it still exists so that we don't end up
             // holding the DBRef open after the session is closed. Otherwise we can end up preventing
-            // the user from deleting the realm when it's in the paused/inactive state.
+            // the user from deleting the database when it's in the paused/inactive state.
             if (m_sync_manager) {
                 m_sync_manager->unregister_session(m_db->get_path());
             }
@@ -928,7 +929,7 @@ void SyncSession::shutdown_and_wait()
         // sync::Session object in SyncSession::m_session that existed prior to the time of invocation
         // must have been destroyed upon return. This allows the caller to follow up with a call to
         // sync::Client::wait_for_session_terminations_or_client_stopped() in order to wait for the
-        // Realm file to be closed. This works so long as this SyncSession object remains in the
+        // database file to be closed. This works so long as this SyncSession object remains in the
         // `inactive` state after the invocation of shutdown_and_wait().
         util::CheckedUniqueLock lock(m_state_mutex);
         if (m_state != State::Inactive && m_state != State::Paused) {

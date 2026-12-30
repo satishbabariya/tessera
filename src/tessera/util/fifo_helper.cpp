@@ -50,11 +50,11 @@ void create_fifo(std::string_view path)
 #ifndef _WIN32
 #ifdef TESSERA_ANDROID
     // Upgrading apps on Android Huawai devices sometimes leave FIFO files with the wrong
-    // file owners. This results in the Android sandbox preventing Realm from opening the
+    // file owners. This results in the Android sandbox preventing database from opening the
     // database file. To prevent this from happening we create all FIFO files with full permissions.
     // This should be safe as the app is already running inside a protected part of the filesystem,
     // so no outside users have access to the filesystem where these files are.
-    // It does make storing Realms on external storage slightly more unsafe, but users already have
+    // It does make storing databases on external storage slightly more unsafe, but users already have
     // full access to modify or copy files from there, so there should be no change from a pratical
     // security standpoint.
     // See more here: https://github.com/realm/realm-java/issues/3972#issuecomment-313675948

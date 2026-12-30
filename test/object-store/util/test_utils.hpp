@@ -192,9 +192,9 @@ inline ExceptionMatcher<void> make_exception_matcher(ErrorCodes::Error code, std
 
 std::ostream& operator<<(std::ostream&, const Exception&);
 
-class Realm;
-/// Open a Realm at a given path, creating its files.
-void create_dummy_realm(std::string path, std::shared_ptr<Realm>* out = nullptr);
+class Database;
+/// Open a database at a given path, creating its files.
+void create_dummy_database(std::string path, std::shared_ptr<Database>* out = nullptr);
 std::vector<char> make_test_encryption_key(const char start = 0);
 void catch2_ensure_section_run_workaround(bool did_run_a_section, std::string section_name,
                                           util::FunctionRef<void()> func);

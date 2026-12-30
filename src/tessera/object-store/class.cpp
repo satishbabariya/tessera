@@ -18,14 +18,14 @@
 
 
 #include <tessera/object-store/class.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 namespace tessera {
 
-Class::Class(std::shared_ptr<Realm> r, const ObjectSchema* object_schema)
-    : m_realm(std::move(r))
+Class::Class(std::shared_ptr<Database> r, const ObjectSchema* object_schema)
+    : m_database(std::move(r))
     , m_object_schema(object_schema)
-    , m_table(m_realm->read_group().get_table(m_object_schema->table_key))
+    , m_table(m_database->read_group().get_table(m_object_schema->table_key))
 {
 }
 

@@ -38,7 +38,7 @@ inline std::string test_server_key_path()
 //     cat test_token.json | openssl dgst -sha256 -binary -sign test.pem | base64
 // The two are concatenated with a ':'.
 // This token does not contain a "path" field, and therefore grants access to
-// all Realms.
+// all databases.
 const char g_signed_test_user_token[] = "ewogICAgImlkZW50aXR5IjogInRlc3QiLAogICAgImFjY2VzcyI6IFsiZG93bmxvYWQiLCAidXBs"
                                         "b2FkIl0sCiAgICAidGltZXN0YW1wIjogMTQ1NTUzMDYxNCwKICAgICJleHBpcmVzIjogbnVsbCwK"
                                         "ICAgICJhcHBfaWQiOiAiaW8ucmVhbG0uVGVzdCIKfQo="
@@ -156,7 +156,7 @@ const char g_user_1_path_test_token[] = "ewogICAgImlkZW50aXR5IjogInVzZXJfMSIsCiA
 
 // Generated from test_token_readonly.json
 // This token does not contain a "path" field, and therefore grants access to
-// all Realms.
+// all databases.
 const char g_signed_test_user_token_readonly[] =
     "ewogICAgImlkZW50aXR5IjogInRlc3QiLAogICAgImFjY2VzcyI6IFsiZG93bmxvYWQiXSwKICAg"
     "ICJ0aW1lc3RhbXAiOiAxNDU1NTMwNjE0LAogICAgImV4cGlyZXMiOiBudWxsLAogICAgImFwcF9p"
@@ -965,7 +965,7 @@ public:
 };
 
 
-class RealmFixture {
+class DatabaseFixture {
 public:
     using ErrorHandler = MultiClientServerFixture::ErrorHandler;
 
@@ -973,10 +973,10 @@ public:
         util::UniqueFunction<ErrorHandler> error_handler;
     };
 
-    RealmFixture(ClientServerFixture&, const std::string& real_path, const std::string& virt_path, Config = {});
-    RealmFixture(MultiClientServerFixture&, int client_index, int server_index, const std::string& real_path,
-                 const std::string& virt_path, Config = {});
-    ~RealmFixture() noexcept;
+    DatabaseFixture(ClientServerFixture&, const std::string& real_path, const std::string& virt_path, Config = {});
+    DatabaseFixture(MultiClientServerFixture&, int client_index, int server_index, const std::string& real_path,
+                    const std::string& virt_path, Config = {});
+    ~DatabaseFixture() noexcept;
 
     void empty_transact();
     void nonempty_transact();
@@ -998,8 +998,8 @@ public:
 private:
     struct SelfRef {
         util::Mutex mutex;
-        RealmFixture* ref = nullptr;
-        SelfRef(RealmFixture* r)
+        DatabaseFixture* ref = nullptr;
+        SelfRef(DatabaseFixture* r)
             : ref{r}
         {
         }
@@ -1013,8 +1013,8 @@ private:
 };
 
 
-inline RealmFixture::RealmFixture(ClientServerFixture& client_server_fixture, const std::string& real_path,
-                                  const std::string& virt_path, Config config)
+inline DatabaseFixture::DatabaseFixture(ClientServerFixture& client_server_fixture, const std::string& real_path,
+                                        const std::string& virt_path, Config config)
     : m_self_ref{std::make_shared<SelfRef>(this)}                                                            // Throws
     , m_db{DB::create(make_client_replication(), real_path)}                                                 // Throws
     , m_session{client_server_fixture.make_session(m_db, virt_path, setup_error_handler(std::move(config)))} // Throws
@@ -1022,8 +1022,9 @@ inline RealmFixture::RealmFixture(ClientServerFixture& client_server_fixture, co
 }
 
 
-inline RealmFixture::RealmFixture(MultiClientServerFixture& client_server_fixture, int client_index, int server_index,
-                                  const std::string& real_path, const std::string& virt_path, Config config)
+inline DatabaseFixture::DatabaseFixture(MultiClientServerFixture& client_server_fixture, int client_index,
+                                        int server_index, const std::string& real_path, const std::string& virt_path,
+                                        Config config)
     : m_self_ref{std::make_shared<SelfRef>(this)}            // Throws
     , m_db{DB::create(make_client_replication(), real_path)} // Throws
     , m_session{client_server_fixture.make_session(client_index, server_index, m_db, virt_path,
@@ -1031,20 +1032,20 @@ inline RealmFixture::RealmFixture(MultiClientServerFixture& client_server_fixtur
 {
 }
 
-inline RealmFixture::~RealmFixture() noexcept
+inline DatabaseFixture::~DatabaseFixture() noexcept
 {
     util::LockGuard lock{m_self_ref->mutex};
     m_self_ref->ref = nullptr;
 }
 
-inline void RealmFixture::empty_transact()
+inline void DatabaseFixture::empty_transact()
 {
     transact([](Transaction&) {
         return true;
     });
 }
 
-inline void RealmFixture::nonempty_transact()
+inline void DatabaseFixture::nonempty_transact()
 {
     auto func = [](Transaction& tr) {
         TableRef table = tr.get_or_add_table_with_primary_key("class_Table", type_Int, "id");
@@ -1057,7 +1058,7 @@ inline void RealmFixture::nonempty_transact()
     transact(func);
 }
 
-inline bool RealmFixture::transact(TransactFunc transact_func)
+inline bool DatabaseFixture::transact(TransactFunc transact_func)
 {
     auto tr = m_db->start_write(); // Throws
     if (!transact_func(*tr))       // Throws
@@ -1067,32 +1068,32 @@ inline bool RealmFixture::transact(TransactFunc transact_func)
     return true;
 }
 
-inline bool RealmFixture::wait_for_upload_complete_or_client_stopped()
+inline bool DatabaseFixture::wait_for_upload_complete_or_client_stopped()
 {
     return m_session.wait_for_upload_complete_or_client_stopped();
 }
 
-inline bool RealmFixture::wait_for_download_complete_or_client_stopped()
+inline bool DatabaseFixture::wait_for_download_complete_or_client_stopped()
 {
     return m_session.wait_for_download_complete_or_client_stopped();
 }
 
-inline void RealmFixture::async_wait_for_sync_completion(WaitOperCompletionHandler handler)
+inline void DatabaseFixture::async_wait_for_sync_completion(WaitOperCompletionHandler handler)
 {
     m_session.async_wait_for_sync_completion(std::move(handler));
 }
 
-inline void RealmFixture::async_wait_for_upload_completion(WaitOperCompletionHandler handler)
+inline void DatabaseFixture::async_wait_for_upload_completion(WaitOperCompletionHandler handler)
 {
     m_session.async_wait_for_upload_completion(std::move(handler));
 }
 
-inline void RealmFixture::async_wait_for_download_completion(WaitOperCompletionHandler handler)
+inline void DatabaseFixture::async_wait_for_download_completion(WaitOperCompletionHandler handler)
 {
     m_session.async_wait_for_download_completion(std::move(handler));
 }
 
-inline RealmFixture::Config RealmFixture::setup_error_handler(Config&& config)
+inline DatabaseFixture::Config DatabaseFixture::setup_error_handler(Config&& config)
 {
     if (config.error_handler) {
         config.connection_state_change_listener =

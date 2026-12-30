@@ -27,8 +27,8 @@
 using namespace tessera;
 using namespace tessera::_impl;
 
-ListNotifier::ListNotifier(std::shared_ptr<Realm> realm, CollectionBase const& list, PropertyType type)
-    : CollectionNotifier(std::move(realm))
+ListNotifier::ListNotifier(std::shared_ptr<Database> database, CollectionBase const& list, PropertyType type)
+    : CollectionNotifier(std::move(database))
     , m_type(type)
     , m_prev_size(list.size())
 {

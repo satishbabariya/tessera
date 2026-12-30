@@ -80,7 +80,7 @@ struct NotificationCallback {
 // thread-safe callback collection.
 class CollectionNotifier {
 public:
-    CollectionNotifier(std::shared_ptr<Realm>);
+    CollectionNotifier(std::shared_ptr<Database>);
     virtual ~CollectionNotifier();
 
     // ------------------------------------------------------------------------
@@ -117,15 +117,15 @@ public:
     void suppress_next_notification(uint64_t token) REQUIRES(!m_callback_mutex);
 
     // ------------------------------------------------------------------------
-    // API for RealmCoordinator to manage running things and calling callbacks
+    // API for DatabaseCoordinator to manage running things and calling callbacks
 
-    bool is_for_realm(Realm&) const noexcept;
-    Realm* get_realm() const noexcept
+    bool is_for_database(Database&) const noexcept;
+    Database* get_database() const noexcept
     {
-        return m_realm.get();
+        return m_database.get();
     }
 
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     VersionID version() const noexcept;
 
     // Release references to all core types
@@ -136,42 +136,42 @@ public:
 
     // Prepare to deliver the new collection and call callbacks.
     // Returns whether or not it has anything to deliver.
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     bool package_for_delivery() REQUIRES(!m_callback_mutex);
 
     // Call each of the given callbacks with the changesets prepared by package_for_delivery()
-    // precondition: RealmCoordinator::m_notifier_mutex is unlocked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is unlocked
     void before_advance() REQUIRES(!m_callback_mutex);
     void after_advance() REQUIRES(!m_callback_mutex);
 
     bool is_alive() const noexcept;
 
-    // precondition: RealmCoordinator::m_notifier_mutex is locked *or* is called on worker thread
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked *or* is called on worker thread
     bool has_run() const noexcept
     {
         return m_has_run;
     }
 
-    // Detach from the source Realm's transaction and attach to either an existing
+    // Detach from the source database's transaction and attach to either an existing
     // transaction from another notifier (if any are the correct version) or a
     // new one.
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     void set_initial_transaction(const std::vector<std::shared_ptr<CollectionNotifier>>& other_notifiers);
 
     // Discard the notifier's Transaction and move the local data over to the
     // given Transaction. Must be called before the notifier is ever run.
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     void attach_to(std::shared_ptr<Transaction> transaction);
 
     // Set `info` as the new ChangeInfo that will be populated by the next
     // transaction advance, and register all required information in it
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     void add_required_change_info(TransactionChangeInfo& info);
 
-    // precondition: RealmCoordinator::m_notifier_mutex is unlocked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is unlocked
     virtual void run() = 0;
 
-    // precondition: RealmCoordinator::m_notifier_mutex is locked
+    // precondition: DatabaseCoordinator::m_notifier_mutex is locked
     void prepare_handover() REQUIRES(!m_callback_mutex);
 
     template <typename T>
@@ -250,8 +250,8 @@ private:
 
     std::vector<NotificationCallback>::iterator find_callback(uint64_t token);
 
-    mutable std::mutex m_realm_mutex;
-    std::shared_ptr<Realm> m_realm;
+    mutable std::mutex m_database_mutex;
+    std::shared_ptr<Database> m_database;
     std::atomic<bool> m_is_alive = true;
 
     std::shared_ptr<Transaction> m_transaction;
@@ -343,7 +343,7 @@ public:
     }
 };
 
-// A package of CollectionNotifiers for a single Realm instance which is passed
+// A package of CollectionNotifiers for a single Database instance which is passed
 // around to the various places which need to actually trigger the notifications
 class NotifierPackage {
 public:
@@ -352,7 +352,7 @@ public:
     // Create a package which contains notifiers which have already been pacakged for delivery
     NotifierPackage(std::vector<std::shared_ptr<CollectionNotifier>> notifiers, std::shared_ptr<Transaction> pin_tr);
     // Create a package which can have package_and_wait() called on it later
-    NotifierPackage(std::vector<std::shared_ptr<CollectionNotifier>> notifiers, RealmCoordinator* coordinator);
+    NotifierPackage(std::vector<std::shared_ptr<CollectionNotifier>> notifiers, DatabaseCoordinator* coordinator);
 
     explicit operator bool() const noexcept
     {
@@ -378,7 +378,7 @@ public:
 private:
     std::shared_ptr<Transaction> m_pin_tr;
     std::vector<std::shared_ptr<CollectionNotifier>> m_notifiers;
-    RealmCoordinator* m_coordinator = nullptr;
+    DatabaseCoordinator* m_coordinator = nullptr;
 };
 
 class NotifierRunLogger {

@@ -206,7 +206,7 @@ std::unique_ptr<SpawnedProcess> spawn_process(const std::string& test_name, cons
 #else
     pid_t pid_of_child;
     std::string name_of_exe = test_util::get_test_exe_name();
-    // need to use the same test path as parent so that tests use the same realm paths
+    // need to use the same test path as parent so that tests use the same database paths
     std::string test_path_prefix = test_util::get_test_path_prefix();
 #ifdef __linux__
     // process the path in case we want to run the tests from outside the bulding directory

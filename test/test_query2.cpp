@@ -1381,7 +1381,8 @@ TEST(Query_NullStrings)
     CHECK_EQUAL(k0, v.get_key(0));
     CHECK_EQUAL(k2, v.get_key(1));
 
-    // contrary to SQL, comparisons with tessera::null() can be true in Realm (todo, discuss if we want this behaviour)
+    // contrary to SQL, comparisons with tessera::null() can be true in Tessera (todo, discuss if we want this
+    // behaviour)
     q = table.column<StringData>(col) != StringData("Albertslund");
     v = q.find_all();
     CHECK_EQUAL(2, v.size());
@@ -1458,8 +1459,8 @@ TEST(Query_Nulls_Fuzzy)
                     // Generate string with equal probability of being empty, null, short, medium and long, and with
                     // their contents having equal proability of being either random or a duplicate of a previous
                     // string. When it's random, each char must have equal probability of being 0 or non-0
-                    char buf[] =
-                        "This string is around 90 bytes long, which falls in the long-string type of Realm strings";
+                    char buf[] = "This string is around 90 bytes long, which falls in the long-string type of "
+                                 "database strings";
                     char* buf1 = static_cast<char*>(malloc(sizeof(buf)));
                     memcpy(buf1, buf, sizeof(buf));
                     char buf2[] =
@@ -2033,7 +2034,7 @@ TEST(Query_NullShowcase)
 #if 0 // FIXME?
     // NaN
     // null converts to 0 when calling get_float() on it. We intentionally do not return the bit pattern
-    // for internal Realm representation, because that's a NaN, hence making it harder for the end user
+    // for internal database representation, because that's a NaN, hence making it harder for the end user
     // to distinguish between his own NaNs and null
     CHECK_EQUAL(obj0.get<Float>(col_shipping), 0);
 #endif
@@ -2041,8 +2042,8 @@ TEST(Query_NullShowcase)
     obj0.set<Float>(col_shipping, std::numeric_limits<float>::signaling_NaN());
     obj1.set<Float>(col_shipping, std::numeric_limits<float>::quiet_NaN());
 
-    // Realm may return a signalling/quiet NaN that is different from the signalling/quiet NaN you stored
-    // (the IEEE standard defines a sequence of bits in the NaN that can have custom contents). Realm does
+    // Tessera may return a signalling/quiet NaN that is different from the signalling/quiet NaN you stored
+    // (the IEEE standard defines a sequence of bits in the NaN that can have custom contents). Database does
     // not preserve these bits.
     CHECK(std::isnan(obj0.get<Float>(col_shipping)));
     CHECK(std::isnan(obj1.get<Float>(col_shipping)));
@@ -2444,7 +2445,7 @@ TEST(Query_Null_BetweenMinMax_Nullable)
 
 // If number of rows is larger than 8, they can be loaded in chunks by the query system. Test if this works by
 // creating a large table with nulls in arbitrary places and query for nulls. Verify the search result manually.
-// Do that for all Realm types.
+// Do that for all database types.
 TEST(Query_Null_ManyRows)
 {
     Group g;
@@ -2500,7 +2501,7 @@ TEST(Query_Null_ManyRows)
     TableView tv;
 
     // Search for nulls and non-nulls and verify matches against our manually created `nulls` and non_nulls vectors.
-    // Do that for all Realm data types
+    // Do that for all database data types
     tv = (price == null()).find_all();
     CHECK(equals(tv, nulls));
 
@@ -5641,7 +5642,7 @@ TEST_TYPES(Query_Mixed, std::true_type, std::false_type)
 TEST(Query_NestedListNull)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     auto tr = db->start_write();
     auto foo = tr->add_table("foo");
@@ -5662,7 +5663,7 @@ TEST(Query_NestedListNull)
 TEST(Query_NestedDictionaryNull)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     auto tr = db->start_write();
     auto foo = tr->add_table("foo");

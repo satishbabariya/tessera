@@ -240,7 +240,7 @@ std::shared_ptr<SyncSession> SyncManager::get_existing_session(const std::string
     return nullptr;
 }
 
-std::shared_ptr<SyncSession> SyncManager::get_session(std::shared_ptr<DB> db, const RealmConfig& config)
+std::shared_ptr<SyncSession> SyncManager::get_session(std::shared_ptr<DB> db, const DatabaseConfig& config)
 {
     auto& client = get_sync_client(); // Throws
 #ifndef __EMSCRIPTEN__
@@ -308,7 +308,7 @@ void SyncManager::unregister_session(const std::string& path)
     if (auto existing_session = it->second->existing_external_reference()) {
         // We got here because the session entered the inactive state, but
         // there's still someone referencing it so we should leave it be. This
-        // can happen if the user was logged out, or if all Realms using the
+        // can happen if the user was logged out, or if all databases using the
         // session were destroyed but the SDK user is holding onto the session.
 
         // Explicit unlock so that `existing_session`'s destructor runs after

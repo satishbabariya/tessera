@@ -34,7 +34,7 @@ void print_tables(const Group& group)
     }
 }
 
-void inspect_client_realm(const std::string& path)
+void inspect_client_database(const std::string& path)
 {
     auto history = sync::make_client_replication();
     auto sg = DB::create(*history, path);
@@ -60,7 +60,7 @@ int main(int argc, char* argv[])
 
     const std::string path = argv[1];
 
-    inspect_client_realm(path);
+    inspect_client_database(path);
 
     return 0;
 }

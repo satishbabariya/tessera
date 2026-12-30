@@ -82,7 +82,7 @@ public:
     /// Implicit nullifications due to removal of target row. This is redundant
     /// information from the point of view of replication, as the removal of the
     /// target row will reproduce the implicit nullifications in the target
-    /// Realm anyway. The purpose of this instruction is to allow observers
+    /// database anyway. The purpose of this instruction is to allow observers
     /// (reactor pattern) to be explicitly notified about the implicit
     /// nullifications.
 

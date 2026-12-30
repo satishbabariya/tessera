@@ -120,10 +120,10 @@ struct ServerFile {
         if (changeset)
             list.changesets.emplace_back(ident.ident, 1, progress, BinaryData{*changeset});
         VersionInfo version_info;
-        bool backup_whole_realm;
+        bool backup_whole_database;
         ServerHistory::IntegrationResult result;
         util::NullLogger logger;
-        history.integrate_client_changesets(changesets, version_info, backup_whole_realm, result, logger);
+        history.integrate_client_changesets(changesets, version_info, backup_whole_database, result, logger);
         return result.excluded_client_files.empty();
     }
 
@@ -155,7 +155,7 @@ struct ServerFile {
     {
         db->start_read()->verify();
         SHARED_GROUP_TEST_PATH(copy_path);
-        DBRef copy = DB::create(make_in_realm_history(), copy_path);
+        DBRef copy = DB::create(make_in_database_history(), copy_path);
         {
             auto tr = copy->start_write();
             InstructionApplier applier{*tr};
@@ -738,7 +738,7 @@ TEST_TYPES(HistoryCompaction_ExpiredClient, std::true_type, std::false_type)
     SHARED_GROUP_TEST_PATH(fresh_path);
     {
         Session::Config session_config;
-        session_config.fresh_realm_download = true;
+        session_config.fresh_database_download = true;
         Session session = fixture.make_session(fresh_path, "/test", std::move(session_config));
         session.wait_for_download_complete_or_client_stopped();
     }

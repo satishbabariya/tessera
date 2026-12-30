@@ -67,17 +67,17 @@ _impl::VirtualPathComponents _impl::parse_virtual_path(const std::string& root_p
     }
     result.is_valid = true;
     result.virt_path = virt_path;
-    result.real_realm_path = real_path + ".tess";
+    result.real_database_path = real_path + ".tess";
     return result;
 }
 
 
-bool _impl::map_virt_to_real_realm_path(const std::string& root_path, const std::string& virt_path,
-                                        std::string& real_path)
+bool _impl::map_virt_to_real_database_path(const std::string& root_path, const std::string& virt_path,
+                                           std::string& real_path)
 {
     VirtualPathComponents result = parse_virtual_path(root_path, virt_path); // Throws
     if (result.is_valid) {
-        real_path = std::move(result.real_realm_path);
+        real_path = std::move(result.real_database_path);
         return true;
     }
     return false;

@@ -210,7 +210,7 @@ TEST(Set_Mixed_SortStringAndBinary)
 TEST(Set_LinksRemoveBacklinks)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto wt = sg->start_write();

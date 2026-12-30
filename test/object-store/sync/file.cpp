@@ -27,8 +27,8 @@ using namespace tessera::util;
 
 TEST_CASE("sync_file: names for recovered files", "[sync][file]") {
     tessera::test_util::TestDirGuard test_dir(make_temp_dir(), false);
-    const std::string name = create_timestamped_template("recovered_realm");
-    REQUIRE_THAT(name, Catch::Matchers::StartsWith("recovered_realm-"));
+    const std::string name = create_timestamped_template("recovered_database");
+    REQUIRE_THAT(name, Catch::Matchers::StartsWith("recovered_database-"));
     REQUIRE_THAT(name, Catch::Matchers::EndsWith("-XXXXXXXX"));
 
     const std::string path_1 = reserve_unique_file_name(test_dir, name);

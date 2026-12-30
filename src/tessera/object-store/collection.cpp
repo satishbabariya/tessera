@@ -19,11 +19,11 @@
 #include <tessera/object-store/collection.hpp>
 
 #include <tessera/object-store/impl/list_notifier.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
 #include <tessera/object-store/results.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/object-store/list.hpp>
 #include <tessera/object-store/dictionary.hpp>
 #include <tessera/object-store/set.hpp>
@@ -36,31 +36,31 @@ Collection::Collection(PropertyType type) noexcept
 }
 
 Collection::Collection(const Object& parent_obj, const Property* prop)
-    : Collection(std::shared_ptr(parent_obj.get_realm()), parent_obj.get_obj().get_collection_ptr(prop->column_key),
-                 prop->type)
+    : Collection(std::shared_ptr(parent_obj.get_database()),
+                 parent_obj.get_obj().get_collection_ptr(prop->column_key), prop->type)
 {
 }
 
-Collection::Collection(std::shared_ptr<Realm> r, const Obj& parent_obj, ColKey col)
+Collection::Collection(std::shared_ptr<Database> r, const Obj& parent_obj, ColKey col)
     : Collection(std::move(r), parent_obj.get_collection_ptr(col),
                  ObjectSchema::from_core_type(col) & ~PropertyType::Collection)
 {
 }
 
-Collection::Collection(std::shared_ptr<Realm> r, const CollectionBase& coll)
+Collection::Collection(std::shared_ptr<Database> r, const CollectionBase& coll)
     : Collection(std::move(r), coll.clone_collection(),
                  ObjectSchema::from_core_type(coll.get_col_key()) & ~PropertyType::Collection)
 {
 }
 
-Collection::Collection(std::shared_ptr<Realm> r, CollectionBasePtr coll)
+Collection::Collection(std::shared_ptr<Database> r, CollectionBasePtr coll)
     : Collection(std::move(r), std::move(coll),
                  ObjectSchema::from_core_type(coll->get_col_key()) & ~PropertyType::Collection)
 {
 }
 
-Collection::Collection(std::shared_ptr<Realm>&& r, CollectionBasePtr&& coll, PropertyType type)
-    : m_realm(std::move(r))
+Collection::Collection(std::shared_ptr<Database>&& r, CollectionBasePtr&& coll, PropertyType type)
+    : m_database(std::move(r))
     , m_type(type)
     , m_coll_base(std::move(coll))
     , m_is_embedded(m_type == PropertyType::Object && m_coll_base->get_target_table()->is_embedded())
@@ -75,10 +75,10 @@ Collection& Collection::operator=(Collection&&) = default;
 
 bool Collection::is_valid() const
 {
-    if (!m_realm || !m_coll_base)
+    if (!m_database || !m_coll_base)
         return false;
-    m_realm->verify_thread();
-    if (!m_realm->is_in_read_transaction())
+    m_database->verify_thread();
+    if (!m_database->is_in_read_transaction())
         return false;
     return m_coll_base->is_attached();
 }
@@ -132,7 +132,7 @@ void Collection::verify_attached() const
 void Collection::verify_in_transaction() const
 {
     verify_attached();
-    if (TESSERA_UNLIKELY(!m_realm->is_in_transaction())) {
+    if (TESSERA_UNLIKELY(!m_database->is_in_transaction())) {
         throw WrongTransactionState(
             util::format("Cannot modify managed %1 outside of a write transaction.", type_name()));
     }
@@ -152,8 +152,8 @@ const ObjectSchema& Collection::get_object_schema() const
     auto object_schema = m_object_schema.load();
     if (!object_schema) {
         auto object_type = m_coll_base->get_target_table()->get_class_name();
-        auto it = m_realm->schema().find(object_type);
-        TESSERA_ASSERT(it != m_realm->schema().end());
+        auto it = m_database->schema().find(object_type);
+        TESSERA_ASSERT(it != m_database->schema().end());
         m_object_schema = object_schema = &*it;
     }
     return *object_schema;
@@ -161,19 +161,19 @@ const ObjectSchema& Collection::get_object_schema() const
 
 bool Collection::is_frozen() const noexcept
 {
-    return m_realm->is_frozen();
+    return m_database->is_frozen();
 }
 
 Results Collection::as_results() const
 {
     verify_attached();
-    return Results(m_realm, m_coll_base);
+    return Results(m_database, m_coll_base);
 }
 
 Results Collection::sort(SortDescriptor order) const
 {
     verify_attached();
-    return Results(m_realm, m_coll_base, util::none, std::move(order));
+    return Results(m_database, m_coll_base, util::none, std::move(order));
 }
 
 Results Collection::sort(std::vector<std::pair<std::string, bool>> const& keypaths) const
@@ -210,7 +210,7 @@ NotificationToken Collection::add_notification_callback(CollectionChangeCallback
                                                         std::optional<KeyPathArray> key_path_array) &
 {
     verify_attached();
-    m_realm->verify_notifications_available();
+    m_database->verify_notifications_available();
     // Adding a new callback to a notifier which had all of its callbacks
     // removed does not properly reinitialize the notifier. Work around this by
     // recreating it instead.
@@ -220,8 +220,8 @@ NotificationToken Collection::add_notification_callback(CollectionChangeCallback
     if (m_notifier && !m_notifier->have_callbacks())
         m_notifier.reset();
     if (!m_notifier) {
-        m_notifier = std::make_shared<_impl::ListNotifier>(m_realm, *m_coll_base, m_type);
-        _impl::RealmCoordinator::register_notifier(m_notifier);
+        m_notifier = std::make_shared<_impl::ListNotifier>(m_database, *m_coll_base, m_type);
+        _impl::DatabaseCoordinator::register_notifier(m_notifier);
     }
     return {m_notifier, m_notifier->add_callback(std::move(callback), std::move(key_path_array))};
 }
@@ -260,12 +260,12 @@ void Collection::set_collection(const PathElement& path, CollectionType type)
 
 List Collection::get_list(const PathElement& path) const
 {
-    return List{m_realm, m_coll_base->get_list(path)};
+    return List{m_database, m_coll_base->get_list(path)};
 }
 
 Dictionary Collection::get_dictionary(const PathElement& path) const
 {
-    return Dictionary{m_realm, m_coll_base->get_dictionary(path)};
+    return Dictionary{m_database, m_coll_base->get_dictionary(path)};
 }
 
 } // namespace tessera::object_store

@@ -35,21 +35,21 @@
 
 #define TEST_TYPES_EX(name, list, enabled, allow_concur, ...)                                                        \
     template <class>                                                                                                 \
-    struct Realm_UnitTest__##name : tessera::test_util::unit_test::TestBase {                                          \
+    struct Database_UnitTest__##name : tessera::test_util::unit_test::TestBase {                                     \
         static bool test_enabled()                                                                                   \
         {                                                                                                            \
             return bool(enabled);                                                                                    \
         }                                                                                                            \
-        Realm_UnitTest__##name(tessera::test_util::unit_test::TestContext& c)                                          \
+        Database_UnitTest__##name(tessera::test_util::unit_test::TestContext& c)                                     \
             : TestBase(c)                                                                                            \
         {                                                                                                            \
         }                                                                                                            \
         void test_run();                                                                                             \
     };                                                                                                               \
-    tessera::test_util::unit_test::RegisterTypeTests<Realm_UnitTest__##name, __VA_ARGS__> realm_unit_test_reg__##name( \
-        (list), (allow_concur), "DefaultSuite", #name, __FILE__, __LINE__);                                          \
+    tessera::test_util::unit_test::RegisterTypeTests<Database_UnitTest__##name, __VA_ARGS__>                         \
+        database_unit_test_reg__##name((list), (allow_concur), "DefaultSuite", #name, __FILE__, __LINE__);           \
     template <class TEST_TYPE>                                                                                       \
-    void Realm_UnitTest__##name<TEST_TYPE>::test_run()
+    void Database_UnitTest__##name<TEST_TYPE>::test_run()
 
 
 namespace tessera {

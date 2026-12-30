@@ -37,21 +37,21 @@ static std::map<std::string_view, LogCategory*> log_category_map;
 // Tessera: the root log category. Every category path is rooted here, so
 // users filtering logs write "Tessera.Storage.Transaction" and so on. This
 // is user-facing API and the rename is deliberate.
-LogCategory LogCategory::realm("Tessera", nullptr);
-LogCategory LogCategory::storage("Storage", &realm);
+LogCategory LogCategory::database("Tessera", nullptr);
+LogCategory LogCategory::storage("Storage", &database);
 LogCategory LogCategory::transaction("Transaction", &storage);
 LogCategory LogCategory::query("Query", &storage);
 LogCategory LogCategory::object("Object", &storage);
 LogCategory LogCategory::notification("Notification", &storage);
-LogCategory LogCategory::sync("Sync", &realm);
+LogCategory LogCategory::sync("Sync", &database);
 LogCategory LogCategory::client("Client", &sync);
 LogCategory LogCategory::session("Session", &client);
 LogCategory LogCategory::changeset("Changeset", &client);
 LogCategory LogCategory::network("Network", &client);
 LogCategory LogCategory::reset("Reset", &client);
 LogCategory LogCategory::server("Server", &sync);
-LogCategory LogCategory::app("App", &realm);
-LogCategory LogCategory::sdk("SDK", &realm);
+LogCategory LogCategory::app("App", &database);
+LogCategory LogCategory::sdk("SDK", &database);
 
 
 LogCategory::LogCategory(std::string_view name, LogCategory* parent)

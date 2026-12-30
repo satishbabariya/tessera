@@ -38,7 +38,7 @@ enum SchemaValidationMode { Basic = 0, Sync = 1, RejectEmbeddedOrphans = 2 };
 
 class ObjectSchema {
 public:
-    /// The type of tables supported by a realm.
+    /// The type of tables supported by a database.
     /// Note: Enumeration value assignments must be kept in sync with <tessera/table.hpp>.
     enum class ObjectType : uint8_t { TopLevel = 0, Embedded = 0x1, TopLevelAsymmetric = 0x2 };
 

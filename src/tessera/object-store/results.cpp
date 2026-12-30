@@ -18,7 +18,7 @@
 
 #include <tessera/object-store/results.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/results_notifier.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
@@ -45,39 +45,39 @@ namespace tessera {
 Results::Results() = default;
 Results::~Results() = default;
 
-Results::Results(SharedRealm r, Query q, DescriptorOrdering o)
-    : m_realm(std::move(r))
+Results::Results(SharedDatabase r, Query q, DescriptorOrdering o)
+    : m_database(std::move(r))
     , m_query(std::move(q))
     , m_table(m_query.get_table())
     , m_table_view(m_table)
     , m_descriptor_ordering(std::move(o))
     , m_mode(Mode::Query)
-    , m_mutex(m_realm && m_realm->is_frozen())
+    , m_mutex(m_database && m_database->is_frozen())
 {
 }
 
 Results::Results(const Class& cls)
-    : Results(cls.get_realm(), cls.get_table())
+    : Results(cls.get_database(), cls.get_table())
 {
 }
 
 
-Results::Results(SharedRealm r, ConstTableRef table)
-    : m_realm(std::move(r))
+Results::Results(SharedDatabase r, ConstTableRef table)
+    : m_database(std::move(r))
     , m_table(table)
     , m_table_view(m_table)
     , m_mode(Mode::Table)
-    , m_mutex(m_realm && m_realm->is_frozen())
+    , m_mutex(m_database && m_database->is_frozen())
 {
 }
 
-Results::Results(std::shared_ptr<Realm> r, std::shared_ptr<CollectionBase> coll, util::Optional<Query> q,
+Results::Results(std::shared_ptr<Database> r, std::shared_ptr<CollectionBase> coll, util::Optional<Query> q,
                  SortDescriptor s)
-    : m_realm(std::move(r))
+    : m_database(std::move(r))
     , m_table(coll->get_target_table())
     , m_collection(std::move(coll))
     , m_mode(Mode::Collection)
-    , m_mutex(m_realm && m_realm->is_frozen())
+    , m_mutex(m_database && m_database->is_frozen())
 {
     if (q) {
         m_query = std::move(*q);
@@ -86,22 +86,22 @@ Results::Results(std::shared_ptr<Realm> r, std::shared_ptr<CollectionBase> coll,
     m_descriptor_ordering.append_sort(std::move(s));
 }
 
-Results::Results(std::shared_ptr<Realm> r, std::shared_ptr<CollectionBase> coll, DescriptorOrdering o)
-    : m_realm(std::move(r))
+Results::Results(std::shared_ptr<Database> r, std::shared_ptr<CollectionBase> coll, DescriptorOrdering o)
+    : m_database(std::move(r))
     , m_table(coll->get_target_table())
     , m_descriptor_ordering(std::move(o))
     , m_collection(std::move(coll))
     , m_mode(Mode::Collection)
-    , m_mutex(m_realm && m_realm->is_frozen())
+    , m_mutex(m_database && m_database->is_frozen())
 {
 }
 
-Results::Results(std::shared_ptr<Realm> r, TableView tv, DescriptorOrdering o)
-    : m_realm(std::move(r))
+Results::Results(std::shared_ptr<Database> r, TableView tv, DescriptorOrdering o)
+    : m_database(std::move(r))
     , m_table_view(std::move(tv))
     , m_descriptor_ordering(std::move(o))
     , m_mode(Mode::TableView)
-    , m_mutex(m_realm && m_realm->is_frozen())
+    , m_mutex(m_database && m_database->is_frozen())
 {
     m_table = m_table_view.get_parent();
 }
@@ -119,8 +119,8 @@ Results::Mode Results::get_mode() const noexcept
 
 bool Results::is_valid() const
 {
-    if (m_realm) {
-        m_realm->verify_thread();
+    if (m_database) {
+        m_database->verify_thread();
     }
 
     // Here we cannot just use if (m_table) as it combines a check if the
@@ -147,7 +147,7 @@ void Results::validate_read() const
 void Results::validate_write() const
 {
     validate_read();
-    if (!m_realm || !m_realm->is_in_transaction())
+    if (!m_database || !m_database->is_in_transaction())
         throw WrongTransactionState("Must be in a write transaction");
 }
 
@@ -182,9 +182,9 @@ const ObjectSchema& Results::get_object_schema() const
 
     auto object_schema = m_object_schema.load();
     if (!object_schema) {
-        TESSERA_ASSERT(m_realm);
-        auto it = m_realm->schema().find(get_object_type());
-        TESSERA_ASSERT(it != m_realm->schema().end());
+        TESSERA_ASSERT(m_database);
+        auto it = m_database->schema().find(get_object_type());
+        TESSERA_ASSERT(it != m_database->schema().end());
         m_object_schema = object_schema = &*it;
     }
 
@@ -241,7 +241,7 @@ void Results::ensure_up_to_date(EvaluateMode mode)
             // pull the updated one from the notifier, but we can't if it hasn't
             // run yet or if we're currently in a write transaction (as we can't
             // know if any relevant changes have happened so far in the write).
-            if (m_notifier && m_notifier->get_list_indices(m_list_indices) && !m_realm->is_in_transaction())
+            if (m_notifier && m_notifier->get_list_indices(m_list_indices) && !m_database->is_in_transaction())
                 return;
 
             bool needs_update = m_collection->has_changed();
@@ -461,7 +461,7 @@ List Results::get_list(size_t ndx)
     TESSERA_ASSERT(m_mode == Mode::Collection);
     ensure_up_to_date();
     if (size_t actual = actual_index(ndx); actual < m_collection->size()) {
-        return List{m_realm, m_collection->get_list(m_collection->get_path_element(actual))};
+        return List{m_database, m_collection->get_list(m_collection->get_path_element(actual))};
     }
     throw OutOfBounds{"get_list() on Results", ndx, m_collection->size()};
 }
@@ -472,7 +472,7 @@ object_store::Dictionary Results::get_dictionary(size_t ndx)
     TESSERA_ASSERT(m_mode == Mode::Collection);
     ensure_up_to_date();
     if (size_t actual = actual_index(ndx); actual < m_collection->size()) {
-        return object_store::Dictionary{m_realm,
+        return object_store::Dictionary{m_database,
                                         m_collection->get_dictionary(m_collection->get_path_element(actual))};
     }
     throw OutOfBounds{"get_dictionary() on Results", ndx, m_collection->size()};
@@ -916,7 +916,7 @@ Results Results::sort(std::vector<std::pair<std::string, bool>> const& keypaths)
     ascending.reserve(keypaths.size());
 
     for (auto& keypath : keypaths) {
-        column_keys.push_back(parse_keypath(keypath.first, m_realm->schema(), &get_object_schema()));
+        column_keys.push_back(parse_keypath(keypath.first, m_database->schema(), &get_object_schema()));
         ascending.push_back(keypath.second);
     }
     return sort({std::move(column_keys), std::move(ascending)});
@@ -928,15 +928,15 @@ Results Results::sort(SortDescriptor&& sort) const
     DescriptorOrdering new_order = m_descriptor_ordering;
     new_order.append_sort(std::move(sort));
     if (m_mode == Mode::Collection)
-        return Results(m_realm, m_collection, std::move(new_order));
-    return Results(m_realm, do_get_query(), std::move(new_order));
+        return Results(m_database, m_collection, std::move(new_order));
+    return Results(m_database, do_get_query(), std::move(new_order));
 }
 
 Results Results::filter(Query&& q) const
 {
     if (m_descriptor_ordering.will_apply_limit())
         throw IllegalOperation("Filtering a Results with a limit is not yet implemented");
-    return Results(m_realm, get_query().and_query(std::move(q)), m_descriptor_ordering);
+    return Results(m_database, get_query().and_query(std::move(q)), m_descriptor_ordering);
 }
 
 Results Results::limit(size_t max_count) const
@@ -945,8 +945,8 @@ Results Results::limit(size_t max_count) const
     auto new_order = m_descriptor_ordering;
     new_order.append_limit(max_count);
     if (m_mode == Mode::Collection)
-        return Results(m_realm, m_collection, std::move(new_order));
-    return Results(m_realm, do_get_query(), std::move(new_order));
+        return Results(m_database, m_collection, std::move(new_order));
+    return Results(m_database, do_get_query(), std::move(new_order));
 }
 
 Results Results::apply_ordering(DescriptorOrdering&& ordering)
@@ -955,8 +955,8 @@ Results Results::apply_ordering(DescriptorOrdering&& ordering)
     DescriptorOrdering new_order = m_descriptor_ordering;
     new_order.append(std::move(ordering));
     if (m_mode == Mode::Collection)
-        return Results(m_realm, m_collection, std::move(new_order));
-    return Results(m_realm, do_get_query(), std::move(new_order));
+        return Results(m_database, m_collection, std::move(new_order));
+    return Results(m_database, do_get_query(), std::move(new_order));
 }
 
 Results Results::distinct(DistinctDescriptor&& uniqueness) const
@@ -965,8 +965,8 @@ Results Results::distinct(DistinctDescriptor&& uniqueness) const
     new_order.append_distinct(std::move(uniqueness));
     util::CheckedUniqueLock lock(m_mutex);
     if (m_mode == Mode::Collection)
-        return Results(m_realm, m_collection, std::move(new_order));
-    return Results(m_realm, do_get_query(), std::move(new_order));
+        return Results(m_database, m_collection, std::move(new_order));
+    return Results(m_database, do_get_query(), std::move(new_order));
 }
 
 Results Results::distinct(std::vector<std::string> const& keypaths) const
@@ -988,7 +988,7 @@ Results Results::distinct(std::vector<std::string> const& keypaths) const
     std::vector<std::vector<ExtendedColumnKey>> column_keys;
     column_keys.reserve(keypaths.size());
     for (auto& keypath : keypaths)
-        column_keys.push_back(parse_keypath(keypath, m_realm->schema(), &get_object_schema()));
+        column_keys.push_back(parse_keypath(keypath, m_database->schema(), &get_object_schema()));
     return distinct({std::move(column_keys)});
 }
 
@@ -998,8 +998,8 @@ Results Results::filter_by_method(std::function<bool(const Obj&)>&& predicate) c
     new_order.append_filter(FilterDescriptor(std::move(predicate)));
     util::CheckedUniqueLock lock(m_mutex);
     if (m_mode == Mode::Collection)
-        return Results(m_realm, m_collection, std::move(new_order));
-    return Results(m_realm, do_get_query(), std::move(new_order));
+        return Results(m_database, m_collection, std::move(new_order));
+    return Results(m_database, do_get_query(), std::move(new_order));
 }
 
 SectionedResults Results::sectioned_results(SectionedResults::SectionKeyFunc&& section_key_func) REQUIRES(m_mutex)
@@ -1051,10 +1051,10 @@ Results Results::snapshot() &&
 // This function cannot be called on frozen results and so does not require locking
 void Results::prepare_async(ForCallback force) NO_THREAD_SAFETY_ANALYSIS
 {
-    TESSERA_ASSERT(m_realm);
+    TESSERA_ASSERT(m_database);
     if (m_notifier)
         return;
-    if (!m_realm->verify_notifications_available(force))
+    if (!m_database->verify_notifications_available(force))
         return;
     if (m_update_policy == UpdatePolicy::Never) {
         if (force)
@@ -1063,10 +1063,10 @@ void Results::prepare_async(ForCallback force) NO_THREAD_SAFETY_ANALYSIS
         return;
     }
 
-    TESSERA_ASSERT(!force || !m_realm->is_frozen());
+    TESSERA_ASSERT(!force || !m_database->is_frozen());
     if (!force) {
         // Don't do implicit background updates if we can't actually deliver them
-        if (!m_realm->can_deliver_notifications())
+        if (!m_database->can_deliver_notifications())
             return;
         // Don't do implicit background updates if there isn't actually anything
         // that needs to be run.
@@ -1078,7 +1078,7 @@ void Results::prepare_async(ForCallback force) NO_THREAD_SAFETY_ANALYSIS
         m_notifier = std::make_shared<_impl::ListResultsNotifier>(*this);
     else
         m_notifier = std::make_shared<_impl::ResultsNotifier>(*this);
-    _impl::RealmCoordinator::register_notifier(m_notifier);
+    _impl::DatabaseCoordinator::register_notifier(m_notifier);
 }
 
 NotificationToken Results::add_notification_callback(CollectionChangeCallback callback,
@@ -1091,7 +1091,7 @@ NotificationToken Results::add_notification_callback(CollectionChangeCallback ca
 // This function cannot be called on frozen results and so does not require locking
 bool Results::is_in_table_order() const NO_THREAD_SAFETY_ANALYSIS
 {
-    TESSERA_ASSERT(!m_realm || !m_realm->is_frozen());
+    TESSERA_ASSERT(!m_database || !m_database->is_frozen());
     switch (m_mode) {
         case Mode::Empty:
         case Mode::Table:
@@ -1136,7 +1136,7 @@ TESSERA_RESULTS_TYPE(util::Optional<UUID>)
 
 #undef TESSERA_RESULTS_TYPE
 
-Results Results::import_copy_into_realm(std::shared_ptr<Realm> const& realm)
+Results Results::import_copy_into_database(std::shared_ptr<Database> const& database)
 {
     util::CheckedUniqueLock lock(m_mutex);
     if (m_mode == Mode::Empty)
@@ -1146,18 +1146,19 @@ Results Results::import_copy_into_realm(std::shared_ptr<Realm> const& realm)
 
     switch (m_mode) {
         case Mode::Table:
-            return Results(realm, realm->import_copy_of(m_table));
+            return Results(database, database->import_copy_of(m_table));
         case Mode::Collection:
-            if (std::shared_ptr<CollectionBase> collection = realm->import_copy_of(*m_collection)) {
-                return Results(realm, collection, m_descriptor_ordering);
+            if (std::shared_ptr<CollectionBase> collection = database->import_copy_of(*m_collection)) {
+                return Results(database, collection, m_descriptor_ordering);
             }
             // If collection is gone, fallback to empty selection on table.
-            return Results(realm, TableView(realm->import_copy_of(m_table)));
+            return Results(database, TableView(database->import_copy_of(m_table)));
             break;
         case Mode::Query:
-            return Results(realm, *realm->import_copy_of(m_query, PayloadPolicy::Copy), m_descriptor_ordering);
+            return Results(database, *database->import_copy_of(m_query, PayloadPolicy::Copy), m_descriptor_ordering);
         case Mode::TableView: {
-            Results results(realm, *realm->import_copy_of(m_table_view, PayloadPolicy::Copy), m_descriptor_ordering);
+            Results results(database, *database->import_copy_of(m_table_view, PayloadPolicy::Copy),
+                            m_descriptor_ordering);
             results.assert_unlocked();
             results.evaluate_query_if_needed(false);
             return results;
@@ -1167,14 +1168,14 @@ Results Results::import_copy_into_realm(std::shared_ptr<Realm> const& realm)
     }
 }
 
-Results Results::freeze(std::shared_ptr<Realm> const& frozen_realm)
+Results Results::freeze(std::shared_ptr<Database> const& frozen_database)
 {
-    return import_copy_into_realm(frozen_realm);
+    return import_copy_into_database(frozen_database);
 }
 
 bool Results::is_frozen() const
 {
-    return !m_realm || m_realm->is_frozen();
+    return !m_database || m_database->is_frozen();
 }
 
 } // namespace tessera

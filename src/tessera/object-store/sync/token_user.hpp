@@ -77,12 +77,12 @@ public:
     struct FileAction {
         SyncFileAction action;
         std::string original_path;
-        /// Where the file will be copied to. Empty for DeleteRealm.
+        /// Where the file will be copied to. Empty for DeleteDatabase.
         std::string recovery_path;
     };
     std::vector<FileAction> pending_file_actions() const REQUIRES(!m_mutex);
 
-    /// Carry out the pending action for `original_path`, once every Realm open
+    /// Carry out the pending action for `original_path`, once every database open
     /// on it has been closed. Returns false, and leaves the action pending, if
     /// there is no action for that path, the file is still open, or the change
     /// could not be recorded in `file_actions_path`.

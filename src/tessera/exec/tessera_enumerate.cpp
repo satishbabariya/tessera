@@ -1,12 +1,12 @@
 /*
  * Useage: tessera-enumerate [--key crypt_key] [--threshold 0.xx] <database file>
  * Changes string columns which pass the threshold of unique values to enumerated columns
- * and compacts the Realm in place.
+ * and compacts the database in place.
  */
 
 #include <tessera/db.hpp>
 #include <tessera/history.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/sort_descriptor.hpp>
 #include <tessera/table_view.hpp>
 #include <tessera/transaction.hpp>
@@ -14,9 +14,9 @@
 #include <fstream>
 #include <iostream>
 
-static void enumerate_strings(tessera::SharedRealm realm, double threshold)
+static void enumerate_strings(tessera::SharedDatabase database, double threshold)
 {
-    auto& group = realm->read_group();
+    auto& group = database->read_group();
     auto table_keys = group.get_table_keys();
     for (auto table_key : table_keys) {
         tessera::TableRef t = group.get_table(table_key);
@@ -25,12 +25,12 @@ static void enumerate_strings(tessera::SharedRealm realm, double threshold)
         if (table_size == 0)
             continue;
         bool found_str_col = false;
-        auto do_convert = [&realm, &t](tessera::ColKey col) {
+        auto do_convert = [&database, &t](tessera::ColKey col) {
             auto start = std::chrono::steady_clock::now();
             std::cout << "[converting]" << std::flush;
-            realm->begin_transaction();
+            database->begin_transaction();
             t->enumerate_string_column(col);
-            realm->commit_transaction();
+            database->commit_transaction();
             std::chrono::duration<double> diff = std::chrono::steady_clock::now() - start;
             std::cout << " (" << diff.count() << " seconds)" << std::endl;
         };
@@ -96,23 +96,23 @@ int main(int argc, const char* argv[])
                 else {
                     tessera::util::format(std::cout, "File name '%1' for threshold %2%%\n", argv[curr_arg], threshold);
                     auto start = std::chrono::steady_clock::now();
-                    tessera::Realm::Config config;
+                    tessera::Database::Config config;
                     config.path = argv[curr_arg];
                     if (key_ptr) {
                         config.encryption_key.resize(64);
                         memcpy(&config.encryption_key[0], &key_ptr[0], 64);
                     }
-                    tessera::SharedRealm realm;
+                    tessera::SharedDatabase database;
                     try {
-                        realm = tessera::Realm::get_shared_realm(config);
+                        database = tessera::Database::get_shared_database(config);
                     }
                     catch (const tessera::FileAccessError& e) {
-                        std::cout << "trying to open as a sync Realm\n" << e.what() << "\n" << std::endl;
+                        std::cout << "trying to open as a sync database\n" << e.what() << "\n" << std::endl;
                         config.force_sync_history = true;
-                        realm = tessera::Realm::get_shared_realm(config);
+                        database = tessera::Database::get_shared_database(config);
                     }
-                    enumerate_strings(realm, threshold);
-                    realm->compact();
+                    enumerate_strings(database, threshold);
+                    database->compact();
                     std::chrono::duration<double> diff = std::chrono::steady_clock::now() - start;
                     std::cout << "Done in " << diff.count() << " seconds." << std::endl;
                     std::cout << std::endl;

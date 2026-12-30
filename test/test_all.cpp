@@ -93,7 +93,7 @@ const char* file_order[] = {
     //
     "test_self.cpp",
 
-    // realm/util/
+    // tessera/util/
     "test_safe_int_ops.cpp",
     "test_basic_utils.cpp",
     "test_file*.cpp",
@@ -101,18 +101,18 @@ const char* file_order[] = {
     "test_util_network.cpp",
     "test_utf8.cpp",
 
-    // /realm/ (helpers)
+    // /tessera/ (helpers)
     "test_string_data.cpp",
     "test_binary_data.cpp",
 
-    // /realm/impl/ (detail)
+    // /tessera/impl/ (detail)
     "test_alloc*.cpp",
     "test_array*.cpp",
     "test_column*.cpp",
     "test_index*.cpp",
     "test_destroy_guard.cpp",
 
-    // /realm/ (main API)
+    // /tessera/ (main API)
     "test_table*.cpp",
     "test_descriptor*.cpp",
     "test_group*.cpp",
@@ -533,7 +533,7 @@ int test_all(const std::shared_ptr<tessera::util::Logger>& logger)
     // as that would only make a difference if the entire system crashes,
     // e.g. due to power off.
     // NOTE: This is not strictly true. If encryption is enabled, a crash of the testsuite
-    // (not the whole platform) may produce corrupt realm files.
+    // (not the whole platform) may produce corrupt database files.
     char* enable_sync_to_disk = getenv("UNITTEST_ENABLE_SYNC_TO_DISK");
     if (!enable_sync_to_disk)
         disable_sync_to_disk();

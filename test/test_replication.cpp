@@ -254,7 +254,7 @@ TEST(Replication_WriteWithoutHistory)
         ReadTransaction rt(sg);
         rt.get_group().write(path_2, nullptr, rt.get_version(), false);
     }
-    // Make sure the realm can be opened without history
+    // Make sure the database can be opened without history
     DBRef sg_2 = DB::create(path_2);
     {
         WriteTransaction wt(sg_2);
@@ -477,7 +477,7 @@ void expect(DBRef db, RecordingObserver& observer, Fn&& write)
 TEST(Replication_MutationsOnNewlyCreatedObject)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
 
     TableKey tk;
     ColKey col;
@@ -573,7 +573,7 @@ TEST(Replication_MutationsOnNewlyCreatedObject)
 TEST(Replication_MutationsOnNewlyCreatedObject_Link)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
 
     auto target_table = tr->add_table("target table");
@@ -629,7 +629,7 @@ TEST(Replication_MutationsOnNewlyCreatedObject_Link)
 TEST(Replication_MutationsOnNewlyCreatedObject_Collections)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
 
     auto table = tr->add_table("table");
@@ -729,7 +729,7 @@ TEST(Replication_MutationsOnNewlyCreatedObject_Collections)
 TEST(Replication_NoSelectTableOnEmbeddedObjectMutations)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
 
     auto table = tr->add_table("table");
@@ -813,7 +813,7 @@ TEST(Replication_NoSelectTableOnEmbeddedObjectMutations)
 TEST(Replication_EmbeddedListInsertions)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
 
     auto table = tr->add_table("table");
@@ -855,7 +855,7 @@ TEST(Replication_EmbeddedListInsertions)
 TEST(Replication_EmbeddedListInsertionsWithListMutations)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto db = DB::create(make_in_realm_history(), path);
+    auto db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
 
     auto table = tr->add_table("table");

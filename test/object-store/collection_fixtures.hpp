@@ -541,7 +541,7 @@ struct ListOfObjects : public LinkedCollectionBase {
     }
     constexpr static bool allows_storing_nulls = false;
 
-    List get_collection(SharedRealm r, Obj obj)
+    List get_collection(SharedDatabase r, Obj obj)
     {
         return List(r, obj, get_link_col_key(obj.get_table()));
     }
@@ -623,7 +623,7 @@ struct ListOfMixedLinks : public LinkedCollectionBase {
         return num_unresolved;
     }
     constexpr static bool allows_storing_nulls = true;
-    List get_collection(SharedRealm r, Obj obj)
+    List get_collection(SharedDatabase r, Obj obj)
     {
         return List(r, obj, get_link_col_key(obj.get_table()));
     }
@@ -677,7 +677,7 @@ struct SetOfObjects : public LinkedCollectionBase {
     }
     constexpr static bool allows_storing_nulls = false;
 
-    object_store::Set get_collection(SharedRealm r, Obj obj)
+    object_store::Set get_collection(SharedDatabase r, Obj obj)
     {
         return object_store::Set(r, obj, get_link_col_key(obj.get_table()));
     }
@@ -740,7 +740,7 @@ struct SetOfMixedLinks : public LinkedCollectionBase {
     }
     constexpr static bool allows_storing_nulls = true;
 
-    object_store::Set get_collection(SharedRealm r, Obj obj)
+    object_store::Set get_collection(SharedDatabase r, Obj obj)
     {
         return object_store::Set(r, obj, get_link_col_key(obj.get_table()));
     }
@@ -809,7 +809,7 @@ struct DictionaryOfObjects : public LinkedCollectionBase {
     {
         key_counter = 0;
     }
-    object_store::Dictionary get_collection(SharedRealm r, Obj obj)
+    object_store::Dictionary get_collection(SharedDatabase r, Obj obj)
     {
         return object_store::Dictionary(r, obj, get_link_col_key(obj.get_table()));
     }
@@ -888,7 +888,7 @@ struct DictionaryOfMixedLinks : public LinkedCollectionBase {
     size_t key_counter = 0;
     constexpr static bool allows_storing_nulls = true;
 
-    object_store::Dictionary get_collection(SharedRealm r, Obj obj)
+    object_store::Dictionary get_collection(SharedDatabase r, Obj obj)
     {
         return object_store::Dictionary(r, obj, get_link_col_key(obj.get_table()));
     }

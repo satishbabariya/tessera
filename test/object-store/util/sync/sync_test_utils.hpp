@@ -118,10 +118,10 @@ util::Future<T> wait_for_future(util::Future<T>&& input, std::chrono::millisecon
 
 #if TESSERA_ENABLE_SYNC
 
-void wait_for_advance(Realm& realm);
+void wait_for_advance(Database& database);
 
-StatusWith<std::shared_ptr<Realm>> async_open_realm(const Realm::Config& config);
-std::shared_ptr<Realm> successfully_async_open_realm(const Realm::Config& config);
+StatusWith<std::shared_ptr<Database>> async_open_database(const Database::Config& config);
+std::shared_ptr<Database> successfully_async_open_database(const Database::Config& config);
 
 struct SocketProviderError {
     SocketProviderError(sync::HTTPStatus code, std::string message = "")
@@ -204,13 +204,13 @@ struct Partition {
     std::string value;
 };
 
-Obj create_object(Realm& realm, StringData object_type, util::Optional<ObjectId> primary_key = util::none,
+Obj create_object(Database& database, StringData object_type, util::Optional<ObjectId> primary_key = util::none,
                   util::Optional<Partition> partition = util::none);
 
 struct TestClientReset {
-    using Callback = util::UniqueFunction<void(const SharedRealm&)>;
-    using InitialObjectCallback = util::UniqueFunction<ObjectId(const SharedRealm&)>;
-    TestClientReset(const Realm::Config& local_config, const Realm::Config& remote_config);
+    using Callback = util::UniqueFunction<void(const SharedDatabase&)>;
+    using InitialObjectCallback = util::UniqueFunction<ObjectId(const SharedDatabase&)>;
+    TestClientReset(const Database::Config& local_config, const Database::Config& remote_config);
     virtual ~TestClientReset();
     TestClientReset* setup(Callback&& on_setup);
 
@@ -227,8 +227,8 @@ struct TestClientReset {
     virtual void run() = 0;
 
 protected:
-    tessera::Realm::Config m_local_config;
-    tessera::Realm::Config m_remote_config;
+    tessera::Database::Config m_local_config;
+    tessera::Database::Config m_remote_config;
 
     Callback m_on_setup;
     InitialObjectCallback m_populate_initial_object;
@@ -246,8 +246,8 @@ protected:
 
 #endif // TESSERA_ENABLE_SYNC
 
-std::unique_ptr<TestClientReset> make_fake_local_client_reset(const Realm::Config& local_config,
-                                                              const Realm::Config& remote_config);
+std::unique_ptr<TestClientReset> make_fake_local_client_reset(const Database::Config& local_config,
+                                                              const Database::Config& remote_config);
 
 } // namespace reset_utils
 

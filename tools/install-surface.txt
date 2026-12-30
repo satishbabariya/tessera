@@ -116,7 +116,7 @@ tessera/object-store/results.hpp
 tessera/object-store/schema.hpp
 tessera/object-store/sectioned_results.hpp
 tessera/object-store/set.hpp
-tessera/object-store/shared_db.hpp
+tessera/object-store/database.hpp
 tessera/object-store/sync/async_open_task.hpp
 tessera/object-store/sync/sync_client_config.hpp
 tessera/object-store/sync/sync_manager.hpp

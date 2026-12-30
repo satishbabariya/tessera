@@ -68,7 +68,7 @@ ErrorCategory ErrorCodes::error_categories(Error code)
                 .set(ErrorCategory::sync_error);
 
         case DecryptionFailed:
-        case DeleteOnOpenRealm:
+        case DeleteOnOpenDatabase:
         case FileAlreadyExists:
         case FileFormatUpgradeRequired:
         case FileNotFound:
@@ -84,7 +84,7 @@ ErrorCategory ErrorCodes::error_categories(Error code)
             return ErrorCategory().set(ErrorCategory::runtime_error).set(ErrorCategory::system_error);
 
         case BrokenPromise:
-        case ClosedRealm:
+        case ClosedDatabase:
         case CrossTableLinkTarget:
         case IllegalOperation:
         case InvalidSchemaChange:
@@ -164,11 +164,11 @@ static const constexpr MapElem string_to_error_code[] = {
     {"BrokenInvariant", ErrorCodes::BrokenInvariant},
     {"BrokenPromise", ErrorCodes::BrokenPromise},
     {"CallbackFailed", ErrorCodes::CallbackFailed},
-    {"ClosedRealm", ErrorCodes::ClosedRealm},
+    {"ClosedDatabase", ErrorCodes::ClosedDatabase},
     {"ConnectionClosed", ErrorCodes::ConnectionClosed},
     {"CrossTableLinkTarget", ErrorCodes::CrossTableLinkTarget},
     {"DecryptionFailed", ErrorCodes::DecryptionFailed},
-    {"DeleteOnOpenRealm", ErrorCodes::DeleteOnOpenRealm},
+    {"DeleteOnOpenDatabase", ErrorCodes::DeleteOnOpenDatabase},
     {"FileAlreadyExists", ErrorCodes::FileAlreadyExists},
     {"FileFormatUpgradeRequired", ErrorCodes::FileFormatUpgradeRequired},
     {"FileNotFound", ErrorCodes::FileNotFound},

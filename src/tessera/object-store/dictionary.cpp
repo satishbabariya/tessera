@@ -291,8 +291,8 @@ Results Dictionary::snapshot() const
 Results Dictionary::get_keys() const
 {
     verify_attached();
-    return Results(m_realm,
-                   std::make_shared<DictionaryKeyAdapter>(std::dynamic_pointer_cast<tessera::Dictionary>(m_coll_base)));
+    return Results(m_database, std::make_shared<DictionaryKeyAdapter>(
+                                   std::dynamic_pointer_cast<tessera::Dictionary>(m_coll_base)));
 }
 
 Results Dictionary::get_values() const
@@ -366,11 +366,11 @@ NotificationToken Dictionary::add_key_based_notification_callback(CBFunc cb,
     return add_notification_callback(NotificationHandler(dict(), std::move(cb)), std::move(key_path_array));
 }
 
-Dictionary Dictionary::freeze(const std::shared_ptr<Realm>& frozen_realm) const
+Dictionary Dictionary::freeze(const std::shared_ptr<Database>& frozen_database) const
 {
-    auto frozen_dictionary(frozen_realm->import_copy_of(*m_coll_base));
+    auto frozen_dictionary(frozen_database->import_copy_of(*m_coll_base));
     if (frozen_dictionary) {
-        return Dictionary(frozen_realm, std::move(frozen_dictionary));
+        return Dictionary(frozen_database, std::move(frozen_dictionary));
     }
     else {
         return Dictionary{};

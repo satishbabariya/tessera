@@ -57,20 +57,20 @@
     TEST_EX(name, tessera::test_util::unit_test::get_default_test_list(), enabled, false)
 
 #define TEST_EX(name, list, enabled, allow_concur)                                                                   \
-    struct Realm_UnitTest__##name : tessera::test_util::unit_test::TestBase {                                          \
+    struct Database_UnitTest__##name : tessera::test_util::unit_test::TestBase {                                     \
         static bool test_enabled()                                                                                   \
         {                                                                                                            \
             return bool(enabled);                                                                                    \
         }                                                                                                            \
-        Realm_UnitTest__##name(tessera::test_util::unit_test::TestContext& c)                                          \
+        Database_UnitTest__##name(tessera::test_util::unit_test::TestContext& c)                                     \
             : TestBase(c)                                                                                            \
         {                                                                                                            \
         }                                                                                                            \
         void test_run();                                                                                             \
     };                                                                                                               \
-    tessera::test_util::unit_test::RegisterTest<Realm_UnitTest__##name> realm_unit_test_reg__##name(                   \
+    tessera::test_util::unit_test::RegisterTest<Database_UnitTest__##name> database_unit_test_reg__##name(           \
         (list), (allow_concur), "DefaultSuite", #name, __FILE__, __LINE__);                                          \
-    void Realm_UnitTest__##name::test_run()
+    void Database_UnitTest__##name::test_run()
 
 
 #define CHECK(cond) test_context.check(bool(cond), __FILE__, __LINE__, #cond)
@@ -778,14 +778,14 @@ struct SetPrecision<T, true> {
 };
 
 template <typename T>
-constexpr static bool realm_serializable_types =
+constexpr static bool database_serializable_types =
     is_any_v<T, StringData, BinaryData, Timestamp, ObjectId, std::optional<ObjectId>, ObjKey, ObjLink, UUID,
              std::optional<UUID>, bool, float, std::optional<float>, double, std::optional<double>, tessera::null>;
 
 template <class T>
 void to_string(const T& value, std::string& str)
 {
-    if constexpr (realm_serializable_types<T>) {
+    if constexpr (database_serializable_types<T>) {
         str = util::serializer::print_value(value);
     }
     else {
@@ -808,7 +808,7 @@ void to_string(const std::vector<T>& value, std::string& str)
         if (!first) {
             out << ", ";
         }
-        if constexpr (realm_serializable_types<T>) {
+        if constexpr (database_serializable_types<T>) {
             out << util::serializer::print_value(v);
         }
         else {
@@ -823,7 +823,7 @@ void to_string(const std::vector<T>& value, std::string& str)
 template <class T>
 void to_string(const std::optional<T>& value, std::string& str)
 {
-    if constexpr (realm_serializable_types<T>) {
+    if constexpr (database_serializable_types<T>) {
         str = util::serializer::print_value(value);
     }
     else {

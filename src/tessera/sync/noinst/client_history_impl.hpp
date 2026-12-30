@@ -120,14 +120,14 @@ public:
     /// The history must be in a transaction when this function is called.
     std::vector<LocalChange> get_local_changes(version_type current_version) const;
 
-    /// Get the version of the latest snapshot of the associated Realm, as well
+    /// Get the version of the latest snapshot of the associated database, as well
     /// as the client file identifier and the synchronization progress as they
     /// are stored in that snapshot.
     ///
     /// The returned current client version is the version produced by the last
     /// changeset in the history. The type of version returned here, is the one
     /// that identifies an entry in the sync history. Whether this is the same
-    /// as the snapshot number of the Realm file depends on the history
+    /// as the snapshot number of the database file depends on the history
     /// implementation.
     ///
     /// The returned client file identifier is the one that was last stored by
@@ -141,17 +141,17 @@ public:
                     SyncProgress& progress) const;
 
     /// Stores the server assigned client file identifier in the associated
-    /// Realm file, such that it is available via get_status() during future
+    /// database file, such that it is available via get_status() during future
     /// synchronization sessions. It is an error to set this identifier more
-    /// than once per Realm file.
+    /// than once per database file.
     ///
     /// \param client_file_ident The server assigned client-side file
     /// identifier. A client-side file identifier is a non-zero positive integer
     /// strictly less than 2**64. The server guarantees that all client-side
-    /// file identifiers generated on behalf of a particular server Realm are
+    /// file identifiers generated on behalf of a particular server database are
     /// unique with respect to each other. The server is free to generate
     /// identical identifiers for two client files if they are associated with
-    /// different server Realms.
+    /// different server databases.
     ///
     /// \param fix_up_object_ids The object ids that depend on client file ident
     /// will be fixed in both state and history if this parameter is true. If
@@ -164,7 +164,7 @@ public:
     /// when engaging in future synchronization sessions.
     void set_client_file_ident(SaltedFileIdent client_file_ident, bool fix_up_object_ids);
 
-    /// Stores the synchronization progress in the associated Realm file in a
+    /// Stores the synchronization progress in the associated database file in a
     /// way that makes it available via get_status() during future
     /// synchronization sessions. Progress is reported by the server in the
     /// DOWNLOAD message.
@@ -212,11 +212,11 @@ public:
                                     version_type& locked_server_version) const;
 
     /// \brief Integrate a sequence of changesets received from the server using
-    /// a single Realm transaction.
+    /// a single database transaction.
     ///
     /// Each changeset will be transformed as if by a call to
     /// Transformer::transform_remote_changeset(), and then applied to the
-    /// associated Realm.
+    /// associated database.
     ///
     /// As a final step, each changeset will be added to the local history (list
     /// of applied changesets).

@@ -1049,7 +1049,7 @@ TEST_TYPES(StringIndex_Zero_Crash2, std::true_type, std::false_type)
                 // their contents having equal proability of being either random or a duplicate of a previous
                 // string. When it's random, each char must have equal probability of being 0 or non-0e
                 static std::string buf =
-                    "This string is around 90 bytes long, which falls in the long-string type of Realm strings";
+                    "This string is around 90 bytes long, which falls in the long-string type of database strings";
 
                 std::string copy = buf;
 

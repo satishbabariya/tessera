@@ -51,7 +51,7 @@ TEST(ServerDir_CanonicalVirtualPath)
         VirtualPathComponents components = parse_virtual_path(root_path, virt_path);
         CHECK(components.is_valid);
         CHECK_EQUAL(components.virt_path, "/dir/db");
-        CHECK_EQUAL(components.real_realm_path, parse_virtual_path(root_path, "/dir/db").real_realm_path);
+        CHECK_EQUAL(components.real_database_path, parse_virtual_path(root_path, "/dir/db").real_database_path);
     }
     make_dirs(root_path, "/dir/db");
     CHECK(util::File::is_dir(util::File::resolve("dir", root_path)));
@@ -77,7 +77,7 @@ TEST(ServerDir_FullSyncPath)
             VirtualPathComponents components = parse_virtual_path(root_path, virt_path);
             CHECK(components.is_valid);
             const std::string expected_real_path = util::File::resolve(virt_path.substr(1) + ".tess", root_path);
-            CHECK_EQUAL(components.real_realm_path, expected_real_path);
+            CHECK_EQUAL(components.real_database_path, expected_real_path);
         }
     }
 }

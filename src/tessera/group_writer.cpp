@@ -802,7 +802,7 @@ ref_type GroupWriter::write_group()
     // would only have been present in the non-transactional case where there is
     // no version tracking on the free-space chunks.
 
-    // Now, let's update the realm-style freelists, which will later be written to file.
+    // Now, let's update the database-style freelists, which will later be written to file.
     // Function returns index of element holding the space reserved for the free
     // lists in the file.
     size_t reserve_ndx = recreate_freelist(reserve_pos);

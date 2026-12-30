@@ -506,11 +506,11 @@ inline bool Transaction::internal_advance_read(O* observer, VersionID version_id
     // The old read lock must be retained for as long as the change history is
     // accessed (until Group::advance_transact() returns). This ensures that the
     // oldest needed changeset remains in the history, even when the history is
-    // implemented as a separate unversioned entity outside the Realm (i.e., the
+    // implemented as a separate unversioned entity outside the database (i.e., the
     // old implementation and ShortCircuitHistory in
     // test_lang_Bind_helper.cpp). On the other hand, if it had been the case,
     // that the history was always implemented as a versioned entity, that was
-    // part of the Realm state, then it would not have been necessary to retain
+    // part of the database state, then it would not have been necessary to retain
     // the old read lock beyond this point.
     _impl::ChangesetInputStream in(hist, old_version, new_version);
     advance_transact(new_top_ref, &in, writable); // Throws

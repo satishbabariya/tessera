@@ -56,8 +56,8 @@ std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& 
     TESSERA_ASSERT(reset_config.mode != ClientResyncMode::Manual);
     TESSERA_ASSERT(reset_config.fresh_copy);
     logger.debug(util::LogCategory::reset,
-                 "Possibly beginning client reset operation: realm_path = %1, mode = %2, error = %3", db.get_path(),
-                 reset_config.mode, reset_config.error);
+                 "Possibly beginning client reset operation: database_path = %1, mode = %2, error = %3",
+                 db.get_path(), reset_config.mode, reset_config.error);
 
     auto always_try_clean_up = util::make_scope_exit([&]() noexcept {
         std::string path_to_clean = reset_config.fresh_copy->get_path();
@@ -76,11 +76,11 @@ std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& 
     });
 
     // only do the reset if there is data to reset
-    // if there is nothing in this Realm, then there is nothing to reset and
+    // if there is nothing in this database, then there is nothing to reset and
     // sync should be able to continue as normal
     auto latest_version = db.get_version_id_of_latest_snapshot();
-    bool local_realm_exists = latest_version.version > 1;
-    if (!local_realm_exists) {
+    bool local_database_exists = latest_version.version > 1;
+    if (!local_database_exists) {
         logger.debug(util::LogCategory::reset,
                      "Local database file has never been written to, so skipping client reset.");
         return std::nullopt;

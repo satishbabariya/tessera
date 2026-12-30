@@ -29,7 +29,7 @@
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/sectioned_results.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 using namespace tessera;
 
@@ -51,12 +51,12 @@ TEST_CASE("Benchmark results", "[benchmark][results]") {
          }},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto table2 = realm->read_group().get_table("class_object 2");
-    Results r(realm, table);
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto table2 = database->read_group().get_table("class_object 2");
+    Results r(database, table);
 
-    realm->begin_transaction();
+    database->begin_transaction();
     ObjKeys table_keys;
     ObjKeys table2_keys;
     table->create_objects(4, table_keys);
@@ -68,7 +68,7 @@ TEST_CASE("Benchmark results", "[benchmark][results]") {
         table->get_object(table_keys[i]).set_all((i + 2) % 4, bool(i % 2)).set(col_link, table2_keys[3 - i]);
         table2->get_object(table2_keys[i]).set_all((i + 1) % 4).set(col_link2, table_keys[i]);
     }
-    realm->commit_transaction();
+    database->commit_transaction();
     /*
      | index | value | bool | link.value | link.link.value |
      |-------|-------|------|------------|-----------------|
@@ -126,11 +126,11 @@ TEST_CASE("Benchmark results", "[benchmark][results]") {
 
     SECTION("iteration") {
         const int additional_row_count = 10000;
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_objects(additional_row_count, table_keys);
         for (int i = 0; i < additional_row_count; ++i)
             table->get_object(table_keys[i]).set_all((i + 2) % 4, bool(i % 2));
-        realm->commit_transaction();
+        database->commit_transaction();
 
         BENCHMARK("Table forwards") {
             for (size_t i = 0, size = r.size(); i < size; ++i) {
@@ -176,11 +176,11 @@ TEST_CASE("Benchmark results notifier", "[benchmark][results]") {
             schema.push_back(std::move(os));
         }
         config.schema = Schema{schema};
-        auto realm = Realm::get_shared_realm(config);
-        auto table_0 = realm->read_group().get_table("class_table 0");
+        auto database = Database::get_shared_database(config);
+        auto table_0 = database->read_group().get_table("class_table 0");
 
         BENCHMARK("create notifier") {
-            Results r(realm, table_0->where());
+            Results r(database, table_0->where());
             r.evaluate_query_if_needed(true);
         };
     }
@@ -208,15 +208,15 @@ TEST_CASE("Benchmark results notifier", "[benchmark][results]") {
     SECTION("chained tables using links") {
         std::vector<ObjectSchema> schema = make_schema(PropertyType::Object | PropertyType::Nullable);
         config.schema = Schema{schema};
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
 
-        auto& group = realm->read_group();
+        auto& group = database->read_group();
         std::vector<TableRef> tables;
         for (int i = 0; i < table_count; ++i) {
             tables.push_back(group.get_table(util::format("class_table %1", i)));
         }
 
-        realm->begin_transaction();
+        database->begin_transaction();
         for (int i = 0; i < table_count; ++i) {
             for (int j = 0; j < object_count; ++j) {
                 tables[i]->create_object();
@@ -231,40 +231,40 @@ TEST_CASE("Benchmark results notifier", "[benchmark][results]") {
                 }
             }
         }
-        realm->commit_transaction();
+        database->commit_transaction();
 
-        Results r(realm, tables[0]->where());
+        Results r(database, tables[0]->where());
         auto token = r.add_notification_callback([](CollectionChangeSet) {});
-        auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+        auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
         coordinator.on_change();
 
         BENCHMARK("modify at depth 0", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             for (int i = 0; i < object_count; ++i) {
                 tables[0]->get_object(i).set_all(iteration);
             }
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 1", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[1]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 2", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[2]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 3", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[3]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
     }
@@ -272,15 +272,15 @@ TEST_CASE("Benchmark results notifier", "[benchmark][results]") {
     SECTION("chained tables using lists") {
         std::vector<ObjectSchema> schema = make_schema(PropertyType::Object | PropertyType::Array);
         config.schema = Schema{schema};
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
 
-        auto& group = realm->read_group();
+        auto& group = database->read_group();
         std::vector<TableRef> tables;
         for (int i = 0; i < table_count; ++i) {
             tables.push_back(group.get_table(util::format("class_table %1", i)));
         }
 
-        realm->begin_transaction();
+        database->begin_transaction();
         for (int i = 0; i < table_count; ++i) {
             for (int j = 0; j < object_count; ++j) {
                 tables[i]->create_object();
@@ -296,40 +296,40 @@ TEST_CASE("Benchmark results notifier", "[benchmark][results]") {
                 }
             }
         }
-        realm->commit_transaction();
+        database->commit_transaction();
 
-        Results r(realm, tables[0]->where());
+        Results r(database, tables[0]->where());
         auto token = r.add_notification_callback([](CollectionChangeSet) {});
-        auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+        auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
         coordinator.on_change();
 
         BENCHMARK("modify at depth 0", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             for (int i = 0; i < object_count; ++i) {
                 tables[0]->get_object(i).set_all(iteration);
             }
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 1", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[1]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 2", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[2]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
 
         BENCHMARK("modify at depth 3", iteration) {
-            realm->begin_transaction();
+            database->begin_transaction();
             tables[3]->get_object(0).set_all(iteration);
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
         };
     }
@@ -356,12 +356,12 @@ TEST_CASE("aggregates", "[benchmark][aggregate]") {
          }},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto link_table = realm->read_group().get_table("class_link");
-    auto prim_table = realm->read_group().get_table("class_primitive");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto link_table = database->read_group().get_table("class_link");
+    auto prim_table = database->read_group().get_table("class_primitive");
 
-    realm->begin_transaction();
+    database->begin_transaction();
 
     auto link_obj = link_table->create_object();
     auto obj_list = link_obj.get_linklist("list");
@@ -383,12 +383,12 @@ TEST_CASE("aggregates", "[benchmark][aggregate]") {
         int_set.insert(i);
         int_dict.insert(std::to_string(i), 1);
     }
-    realm->commit_transaction();
+    database->commit_transaction();
 
     ColKey col = table->get_column_key("value");
-    Results table_results(realm, table);
-    Results query_results(realm, table->where());
-    Results tv_results(realm, table->where());
+    Results table_results(database, table);
+    Results query_results(database, table->where());
+    Results tv_results(database, table->where());
     tv_results.evaluate_query_if_needed();
 
     BENCHMARK("table") {
@@ -401,22 +401,22 @@ TEST_CASE("aggregates", "[benchmark][aggregate]") {
         return tv_results.sum(col);
     };
     BENCHMARK("object list") {
-        return List(realm, obj_list).sum(col);
+        return List(database, obj_list).sum(col);
     };
     BENCHMARK("object set") {
-        return object_store::Set(realm, obj_set).sum(col);
+        return object_store::Set(database, obj_set).sum(col);
     };
     BENCHMARK("object dictionary") {
-        return object_store::Dictionary(realm, obj_dict).sum(col);
+        return object_store::Dictionary(database, obj_dict).sum(col);
     };
     BENCHMARK("int list") {
-        return List(realm, int_list).sum();
+        return List(database, int_list).sum();
     };
     BENCHMARK("int set") {
-        return object_store::Set(realm, int_set).sum();
+        return object_store::Set(database, int_set).sum();
     };
     BENCHMARK("int dictionary") {
-        return object_store::Dictionary(realm, int_dict).sum();
+        return object_store::Dictionary(database, int_dict).sum();
     };
 }
 
@@ -425,30 +425,30 @@ TEST_CASE("Benchmark sectioned results", "[benchmark][results]") {
     config.automatic_change_notifications = false;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
 
-    auto realm = Realm::get_shared_realm(config);
-    auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
-    auto table = realm->read_group().get_table("class_object");
+    auto database = Database::get_shared_database(config);
+    auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
+    auto table = database->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
-    realm->begin_transaction();
+    database->begin_transaction();
     for (int64_t i = 0; i < 100'000; ++i) {
         table->create_object().set_all(i);
     }
-    realm->commit_transaction();
+    database->commit_transaction();
 
     size_t section_count = GENERATE(1, 10, 1000, 10000);
-    auto key_fn = [&](Mixed value, const std::shared_ptr<Realm>&) -> Mixed {
+    auto key_fn = [&](Mixed value, const std::shared_ptr<Database>&) -> Mixed {
         return table->get_object(value.get_link().get_obj_key()).get<int64_t>(col) % int64_t(section_count);
     };
 
     BENCHMARK("create and get section count") {
-        auto size = Results(realm, table).sectioned_results(key_fn).size();
+        auto size = Results(database, table).sectioned_results(key_fn).size();
         REQUIRE(size == section_count);
     };
 
     BENCHMARK_ADVANCED("iterate directly")(Catch::Benchmark::Chronometer meter)
     {
-        auto results = Results(realm, table).sectioned_results(key_fn);
+        auto results = Results(database, table).sectioned_results(key_fn);
         static_cast<void>(results.size()); // evaluate sections
         meter.measure([&] {
             for (size_t i = 0, size = results.size(); i < size; ++i) {
@@ -462,7 +462,7 @@ TEST_CASE("Benchmark sectioned results", "[benchmark][results]") {
 
     BENCHMARK_ADVANCED("iterate over a snapshot")(Catch::Benchmark::Chronometer meter)
     {
-        auto results = Results(realm, table).sectioned_results(key_fn);
+        auto results = Results(database, table).sectioned_results(key_fn);
         static_cast<void>(results.size()); // evaluate sections
         meter.measure([&] {
             auto snapshot = results.snapshot();
@@ -477,40 +477,40 @@ TEST_CASE("Benchmark sectioned results", "[benchmark][results]") {
 
     BENCHMARK_ADVANCED("change notification")(Catch::Benchmark::Chronometer meter)
     {
-        auto results = Results(realm, table).sectioned_results(key_fn);
+        auto results = Results(database, table).sectioned_results(key_fn);
         auto token = results.add_notification_callback([](auto&&) {});
         coordinator.on_change();
-        realm->notify();
+        database->notify();
 
         auto col = table->get_column_key("value");
         meter.measure([&] {
-            realm->begin_transaction();
+            database->begin_transaction();
             for (auto& obj : *table) {
                 obj.set(col, obj.get<int64_t>(col));
             }
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
-            realm->notify();
+            database->notify();
         });
     };
 
     BENCHMARK_ADVANCED("single section change notification")(Catch::Benchmark::Chronometer meter)
     {
-        auto results = Results(realm, table).sectioned_results(key_fn);
+        auto results = Results(database, table).sectioned_results(key_fn);
         auto section = results[section_count > 5 ? 5 : 0];
         auto token = section.add_notification_callback([](auto&&) {});
         coordinator.on_change();
-        realm->notify();
+        database->notify();
 
         auto col = table->get_column_key("value");
         meter.measure([&] {
-            realm->begin_transaction();
+            database->begin_transaction();
             for (auto& obj : *table) {
                 obj.set(col, obj.get<int64_t>(col));
             }
-            realm->commit_transaction();
+            database->commit_transaction();
             coordinator.on_change();
-            realm->notify();
+            database->notify();
         });
     };
 }

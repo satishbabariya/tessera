@@ -17,7 +17,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include <tessera/object-store/impl/external_commit_helper.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 #include <algorithm>
 
@@ -25,41 +25,41 @@ using namespace tessera;
 using namespace tessera::_impl;
 using namespace tessera::util;
 
-static std::string normalize_realm_path_for_windows_kernel_object_name(std::string realm_path)
+static std::string normalize_database_path_for_windows_kernel_object_name(std::string database_path)
 {
     // windows named objects names should not contain backslash
-    std::replace(realm_path.begin(), realm_path.end(), '\\', '/');
+    std::replace(database_path.begin(), database_path.end(), '\\', '/');
 
     // always use lowercase for the drive letter as a win32 named objects name
-    auto position = realm_path.find(':');
+    auto position = database_path.find(':');
     if (position != std::string::npos && position > 0) {
-        realm_path[position - 1] = tolower(realm_path[position - 1]);
+        database_path[position - 1] = tolower(database_path[position - 1]);
     }
 
-    return realm_path;
+    return database_path;
 }
 
-static std::string create_condvar_sharedmemory_name(std::string realm_path)
+static std::string create_condvar_sharedmemory_name(std::string database_path)
 {
-    realm_path = normalize_realm_path_for_windows_kernel_object_name(realm_path);
+    database_path = normalize_database_path_for_windows_kernel_object_name(database_path);
 
-    std::string name("Local\\Realm_ObjectStore_ExternalCommitHelper_SharedCondVar_");
-    name.append(realm_path);
+    std::string name("Local\\Tessera_ObjectStore_ExternalCommitHelper_SharedCondVar_");
+    name.append(database_path);
     return name;
 }
 
-ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig& config)
+ExternalCommitHelper::ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig& config)
     : m_parent(parent)
     , m_shared_part(create_condvar_sharedmemory_name(config.path))
 {
     auto unneeded = InterprocessMutex::SharedPart();
-    m_mutex.set_shared_part(unneeded, normalize_realm_path_for_windows_kernel_object_name(config.path),
+    m_mutex.set_shared_part(unneeded, normalize_database_path_for_windows_kernel_object_name(config.path),
                             "ExternalCommitHelper_ControlMutex");
 
     m_commit_available.set_shared_part(
-        m_shared_part->cv, normalize_realm_path_for_windows_kernel_object_name(config.path),
+        m_shared_part->cv, normalize_database_path_for_windows_kernel_object_name(config.path),
         "ExternalCommitHelper_CommitCondVar",
-        normalize_realm_path_for_windows_kernel_object_name(std::filesystem::temp_directory_path().string()));
+        normalize_database_path_for_windows_kernel_object_name(std::filesystem::temp_directory_path().string()));
 
     {
         std::lock_guard lock(m_mutex);

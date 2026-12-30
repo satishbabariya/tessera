@@ -407,7 +407,7 @@ public:
     /// Activate the specified session.
     ///
     /// Prior to being activated, no messages will be sent or received on behalf
-    /// of this session, and the associated Realm file will not be accessed,
+    /// of this session, and the associated database file will not be accessed,
     /// i.e., `Session::get_db()` will not be called.
     ///
     /// If activation is successful, the connection keeps the session alive
@@ -430,7 +430,7 @@ public:
     /// remains valid until the application calls
     /// initiate_session_deactivation().
     ///
-    /// After the initiation of the deactivation process, the associated Realm
+    /// After the initiation of the deactivation process, the associated database
     /// file will no longer be accessed, i.e., `get_db()` will not be called
     /// again, and a previously returned reference will also not be accessed
     /// again.
@@ -690,7 +690,7 @@ private:
     std::string m_signed_access_token;
 };
 
-/// A synchronization session between a local and a remote Realm file.
+/// A synchronization session between a local and a remote database file.
 ///
 /// All use of session objects, including construction and destruction, must
 /// occur on the event loop thread of the associated client object.
@@ -709,7 +709,7 @@ public:
     ///
     /// The type of the version specified here is the one that identifies an
     /// entry in the sync history. Whether this is the same as the snapshot
-    /// version of the Realm depends on the history implementation.
+    /// version of the database depends on the history implementation.
     ///
     /// The application is supposed to call this function to inform the client
     /// about a new version produced by a transaction that was not performed on
@@ -792,7 +792,7 @@ public:
     void force_close();
 
 private:
-    /// Fetch a reference to the remote virtual path of the Realm associated
+    /// Fetch a reference to the remote virtual path of the database associated
     /// with this session.
     ///
     /// This function is always called by the event loop thread of the
@@ -802,7 +802,7 @@ private:
     /// not after initiation of deactivation.
     const std::string& get_virt_path() const noexcept;
 
-    const std::string& get_realm_path() const noexcept;
+    const std::string& get_database_path() const noexcept;
 
     // Can only be called if the session is active or being activated
     DBRef get_db() const noexcept;
@@ -811,16 +811,16 @@ private:
 
     // client_reset_config() returns the config for client
     // reset. If it returns none, ordinary sync is used. If it returns a
-    // Config::ClientReset, the session will be initiated with a state Realm
+    // Config::ClientReset, the session will be initiated with a state database
     // transfer from the server.
     util::Optional<ClientReset>& get_client_reset_config() noexcept;
 
     // Get the reason a synchronization session is used for (regular sync or client reset)
-    // - Client reset state means the session is going to be used to download a fresh realm.
+    // - Client reset state means the session is going to be used to download a fresh database.
     SessionReason get_session_reason() noexcept;
 
     // Returns false if this session is not allowed to send UPLOAD messages to the server to
-    // update the cursor info, such as during a client reset fresh realm download
+    // update the cursor info, such as during a client reset fresh database download
     bool upload_messages_allowed() noexcept;
 
     /// \brief Initiate the integration of downloaded changesets.
@@ -855,7 +855,7 @@ private:
     /// on_changesets_integrated() immediately (i.e., from the event loop thread
     /// of the associated client object, and before
     /// initiate_integrate_changesets() returns), and via the history accessor
-    /// made available by access_realm().
+    /// made available by access_database().
     ///
     /// This function is always called by the event loop thread of the
     /// associated client object, and on_changesets_integrated() must always be
@@ -975,8 +975,8 @@ private:
     // history. The changeset that produced this version may, or may not
     // contain changes of local origin.
     //
-    // It is set to the current version of the local Realm at session activation
-    // time (although always zero for the initial empty Realm
+    // It is set to the current version of the local database at session activation
+    // time (although always zero for the initial empty database
     // state). Thereafter, it is updated when the application calls
     // recognize_sync_version(), when changesets are received from the server
     // and integrated locally, and when the uploading process discovers newer

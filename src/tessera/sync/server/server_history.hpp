@@ -262,7 +262,7 @@ public:
 
     ServerHistory(Context&);
 
-    /// Get the current Realm version and server version.
+    /// Get the current database version and server version.
     ///
     /// If this file has been initiated as a partial view, \a partial_file_ident
     /// is set to the file identifier allocated in the reference file for this
@@ -340,7 +340,7 @@ public:
     ///
     /// When, and only when true is returned, \a file_ident_salt is set to the
     /// salt that was assigned to the registered identifier in the context of
-    /// this file, and \a version_info is set to reflect the produced Realm
+    /// this file, and \a version_info is set to reflect the produced database
     /// snapshot.
     ///
     /// This function must be called only on histories with upstream sync
@@ -354,21 +354,21 @@ public:
     /// \param version_info Will be set when this function returns true. Will be
     /// left unmodified when this function returns false.
     ///
-    /// \param backup_whole_realm Will be set to true when a change was made
-    /// that necessitates a full Realm backup (nonincremental). Otherwise it is
+    /// \param backup_whole_database Will be set to true when a change was made
+    /// that necessitates a full database backup (nonincremental). Otherwise it is
     /// left unmodified.
     ///
     /// \param result Updatet to reflect the result of the integration
     /// process. This happens regardless of whether the function returns true or
     /// false.
     ///
-    /// \return True when, and only when a new Realm version (snapshot) was
+    /// \return True when, and only when a new database version (snapshot) was
     /// created.
     bool integrate_client_changesets(const IntegratableChangesets&, sync::VersionInfo& version_info,
-                                     bool& backup_whole_realm, IntegrationResult& result, util::Logger&);
+                                     bool& backup_whole_database, IntegrationResult& result, util::Logger&);
 
     /// EXPLAIN BACKUP incremental
-    auto integrate_backup_idents_and_changeset(version_type expected_realm_version, salt_type server_version_salt,
+    auto integrate_backup_idents_and_changeset(version_type expected_database_version, salt_type server_version_salt,
                                                const FileIdentAllocSlots&, const std::vector<IntegratableChangeset>&,
                                                util::Logger&) -> IntegratedBackup;
 
@@ -426,7 +426,7 @@ public:
     /// To avoid a transaction for each contact, a time is replaced only when it
     /// is more than \a granularity_seconds old.
     ///
-    /// \return True if, and only if a new Realm version (snapshot) was created,
+    /// \return True if, and only if a new database version (snapshot) was created,
     /// in which case \a version_info is set.
     bool record_client_accesses(const std::vector<ClientAccess>&, std::int_fast64_t granularity_seconds,
                                 sync::VersionInfo& version_info);
@@ -445,7 +445,7 @@ public:
     ///
     /// \param state Must be the same object each time for a particular file.
     ///
-    /// \param version_info Set if a new Realm version (snapshot) was created.
+    /// \param version_info Set if a new database version (snapshot) was created.
     /// No new server version is ever created.
     CompactionResult compact_history(CompactionState& state, const CompactionParams&, sync::VersionInfo& version_info,
                                      util::Logger&);
@@ -453,7 +453,7 @@ public:
     /// The application must call this function before using the history as an
     /// upstream client history.
     ///
-    /// This function must be called at most once for each Realm file. Use
+    /// This function must be called at most once for each database file. Use
     /// get_status() to determine whether it has been called already.
     ///
     /// This function throws std::runtime_error if the history is nonempty or if
@@ -505,7 +505,7 @@ public:
         std::uint_fast64_t servers_client_file_ident;
     };
 
-    // The contents of the entire Realm is returned in a HistoryContents object.
+    // The contents of the entire database is returned in a HistoryContents object.
     // This function is used for testing the backup and for debugging.
     HistoryContents get_history_contents() const;
 
@@ -675,9 +675,9 @@ private:
 
     version_type m_version_of_oldest_bound_snapshot = 0;
 
-    // The identifier of the local Realm file. If this file is used on a subtier
+    // The identifier of the local database file. If this file is used on a subtier
     // node of a star topology server cluster, the identifier is allocated in
-    // the context of a different Realm file.
+    // the context of a different database file.
     //
     // In a file on a subtier node of a star topology server cluster, that is
     // not used as a partila view, it will be 1 until a file identifier is
@@ -705,7 +705,7 @@ private:
     // Salt associated with current server version (get_server_version()).
     mutable salt_type m_server_version_salt;
 
-    /// Realm version (snapshot number) on which the changeset associated with
+    /// Database version (snapshot number) on which the changeset associated with
     /// the first entry in the continuous transactions history is based, or if
     /// that history is empty, the version associated with the currently bound
     /// snapshot. In general, the version associated with currently bound
@@ -786,7 +786,7 @@ private:
     /// upstream server. It is an error to specify a client file whose entry in
     /// the "client files" table is expired.
     ///
-    /// \return True if, and only if changes were made to the Realm file (state
+    /// \return True if, and only if changes were made to the database file (state
     /// or history compartment).
     ///
     /// \throw sync::BadChangesetError If parsing of a changeset fails, or if
@@ -903,7 +903,7 @@ bool ServerHistory::transact(H handler, sync::VersionInfo& version_info)
 {
     auto wt = m_db->start_write();                 // Throws
     if (handler(*wt)) {                            // Throws
-        version_info.realm_version = wt->commit(); // Throws
+        version_info.database_version = wt->commit(); // Throws
         version_info.sync_version = get_salted_server_version();
         return true;
     }

@@ -33,14 +33,14 @@
 
 namespace tessera {
 
-static TableRef get_table(Realm& realm, StringData object_type)
+static TableRef get_table(Database& database, StringData object_type)
 {
-    return ObjectStore::table_for_object_type(realm.read_group(), object_type);
+    return ObjectStore::table_for_object_type(database.read_group(), object_type);
 }
 
-static Obj create_object(Realm& realm, StringData object_type, util::Optional<int64_t> primary_key = util::none)
+static Obj create_object(Database& database, StringData object_type, util::Optional<int64_t> primary_key = util::none)
 {
-    auto table = get_table(realm, object_type);
+    auto table = get_table(database, object_type);
     REQUIRE(table);
     static int64_t pk = 0;
     FieldValues values = {};
@@ -48,7 +48,7 @@ static Obj create_object(Realm& realm, StringData object_type, util::Optional<in
 }
 
 struct BenchmarkLocalClientReset : public reset_utils::TestClientReset {
-    BenchmarkLocalClientReset(tessera::Realm::Config local_config, tessera::Realm::Config remote_config)
+    BenchmarkLocalClientReset(tessera::Database::Config local_config, tessera::Database::Config remote_config)
         : reset_utils::TestClientReset(local_config, remote_config)
     {
         TESSERA_ASSERT(m_local_config.sync_config);
@@ -62,7 +62,7 @@ struct BenchmarkLocalClientReset : public reset_utils::TestClientReset {
 
     void prepare()
     {
-        m_local = Realm::get_shared_realm(m_local_config);
+        m_local = Database::get_shared_database(m_local_config);
         m_local->begin_transaction();
         if (m_on_setup) {
             m_on_setup(m_local);
@@ -104,7 +104,7 @@ struct BenchmarkLocalClientReset : public reset_utils::TestClientReset {
         }
 
         m_remote_config.schema = m_local_config.schema;
-        m_remote = Realm::get_shared_realm(m_remote_config);
+        m_remote = Database::get_shared_database(m_remote_config);
         m_remote->begin_transaction();
         if (m_on_setup) {
             m_on_setup(m_remote);
@@ -131,8 +131,8 @@ struct BenchmarkLocalClientReset : public reset_utils::TestClientReset {
     {
         m_did_run = true;
         TESSERA_ASSERT(m_did_setup);
-        auto frozen_local_realm = m_local->freeze();
-        Transaction& frozen_local = (Transaction&)frozen_local_realm->read_group();
+        auto frozen_local_database = m_local->freeze();
+        Transaction& frozen_local = (Transaction&)frozen_local_database->read_group();
         m_local->begin_transaction();
         m_remote->begin_transaction();
         Transaction& wt_remote = (Transaction&)m_remote->read_group();
@@ -157,8 +157,8 @@ struct BenchmarkLocalClientReset : public reset_utils::TestClientReset {
         m_remote->cancel_transaction();
     }
     bool m_did_setup = false;
-    SharedRealm m_local;
-    SharedRealm m_remote;
+    SharedDatabase m_local;
+    SharedDatabase m_remote;
     ClientResyncMode m_mode;
 };
 
@@ -202,8 +202,8 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
     config.sync_config->client_resync_mode = reset_mode;
     SyncTestFile config2(init_sync_manager, "default");
 
-    auto populate_objects = [&](SharedRealm realm, size_t num_objects) {
-        TableRef table = get_table(*realm, "object");
+    auto populate_objects = [&](SharedDatabase database, size_t num_objects) {
+        TableRef table = get_table(*database, "object");
         REQUIRE(table);
         ColKey partition_col_key = table->get_column_key(partition_prop.name);
         ColKey value_col_key = table->get_column_key("value");
@@ -234,9 +234,9 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
         }
     };
 
-    auto populate_source_objects_with_links = [&](SharedRealm realm) {
-        TableRef table = get_table(*realm, "source");
-        TableRef dest = get_table(*realm, "object");
+    auto populate_source_objects_with_links = [&](SharedDatabase database) {
+        TableRef table = get_table(*database, "source");
+        TableRef dest = get_table(*database, "object");
         REQUIRE(table);
         REQUIRE(dest);
         ColKey partition_col_key = table->get_column_key(partition_prop.name);
@@ -285,8 +285,8 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
     }
 
     SECTION(util::format("%1: populated with %2 simple objects", reset_mode, num_objects)) {
-        test_reset.setup([&](SharedRealm realm) {
-            populate_objects(realm, num_objects);
+        test_reset.setup([&](SharedDatabase database) {
+            populate_objects(database, num_objects);
         });
 
         SECTION("no change") {
@@ -296,7 +296,7 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
             };
         }
         SECTION("remote removes half the local data") {
-            test_reset.make_remote_changes([&](SharedRealm remote) {
+            test_reset.make_remote_changes([&](SharedDatabase remote) {
                 remove_odd_objects(get_table(*remote, "object"));
             });
             test_reset.prepare();
@@ -305,7 +305,7 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
             };
         }
         SECTION("local removes half the objects") {
-            test_reset.make_local_changes([&](SharedRealm local) {
+            test_reset.make_local_changes([&](SharedDatabase local) {
                 remove_odd_objects(get_table(*local, "object"));
             });
             test_reset.prepare();
@@ -316,9 +316,9 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
     }
 
     SECTION(util::format("%1: %2 source objects linked to %2 dest objects", reset_mode, num_objects / 2)) {
-        test_reset.setup([&](SharedRealm realm) {
-            populate_objects(realm, num_objects / 2);
-            populate_source_objects_with_links(realm);
+        test_reset.setup([&](SharedDatabase database) {
+            populate_objects(database, num_objects / 2);
+            populate_source_objects_with_links(database);
         });
 
         SECTION("no change") {
@@ -328,7 +328,7 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
             };
         }
         SECTION("remote removes half the local data") {
-            test_reset.make_remote_changes([&](SharedRealm remote) {
+            test_reset.make_remote_changes([&](SharedDatabase remote) {
                 remove_odd_objects(get_table(*remote, "object"));
                 remove_odd_objects(get_table(*remote, "source"));
             });
@@ -338,7 +338,7 @@ TEST_CASE("client reset", "[sync][benchmark][client reset]") {
             };
         }
         SECTION("local removes half the objects") {
-            test_reset.make_local_changes([&](SharedRealm local) {
+            test_reset.make_local_changes([&](SharedDatabase local) {
                 remove_odd_objects(get_table(*local, "object"));
                 remove_odd_objects(get_table(*local, "source"));
             });

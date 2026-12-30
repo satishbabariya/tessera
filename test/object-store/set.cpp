@@ -13,7 +13,7 @@
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <tessera/db.hpp>
@@ -31,13 +31,13 @@ namespace cf = tessera::collection_fixtures;
 template <typename T>
 struct CreateNewSet {
     using Test = T;
-    static auto get_set(const std::shared_ptr<Realm>& r, Obj& obj, ColKey col)
+    static auto get_set(const std::shared_ptr<Database>& r, Obj& obj, ColKey col)
     {
         return [&, col] {
             return object_store::Set{r, obj, col};
         };
     }
-    static auto get_results(const std::shared_ptr<Realm>& r, Obj& obj, ColKey col)
+    static auto get_results(const std::shared_ptr<Database>& r, Obj& obj, ColKey col)
     {
         return [&, col] {
             return object_store::Set{r, obj, col}.as_results();
@@ -49,14 +49,14 @@ struct CreateNewSet {
 template <typename T>
 struct ReuseSet {
     using Test = T;
-    static auto get_set(const std::shared_ptr<Realm>& r, Obj& obj, ColKey col)
+    static auto get_set(const std::shared_ptr<Database>& r, Obj& obj, ColKey col)
     {
         object_store::Set set{r, obj, col};
         return [set]() mutable -> object_store::Set& {
             return set;
         };
     }
-    static auto get_results(const std::shared_ptr<Realm>& r, Obj& obj, ColKey col)
+    static auto get_results(const std::shared_ptr<Database>& r, Obj& obj, ColKey col)
     {
         Results results = object_store::Set{r, obj, col}.as_results();
         return [results]() mutable -> Results& {
@@ -80,7 +80,7 @@ TEMPLATE_PRODUCT_TEST_CASE("set all types", "[set]", (CreateNewSet, ReuseSet),
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"table",
          {{"value_set", PropertyType::Set | Test::property_type},
@@ -333,7 +333,7 @@ TEMPLATE_PRODUCT_TEST_CASE("set of links to all types", "[set]", (CreateNewSet, 
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{"table", {{"link_set", PropertyType::Set | PropertyType::Object, "table2"}}},
                       {"table2", {{"value", Test::property_type}}}});
     auto table = r->read_group().get_table("class_table");
@@ -552,7 +552,7 @@ TEMPLATE_TEST_CASE("set", "[set]", CreateNewSet<void>, ReuseSet<void>)
 {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     r->update_schema({
         {"table",
@@ -1398,7 +1398,7 @@ TEST_CASE("set with mixed links", "[set]") {
         {"target2",
          {{"value2", PropertyType::Int}, {"link2", PropertyType::Object | PropertyType::Nullable, "target2"}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto target1 = r->read_group().get_table("class_target1");

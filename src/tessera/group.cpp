@@ -319,7 +319,7 @@ int Group::get_target_file_format_version_for_session(int current_file_format_ve
 
     // Note: `current_file_format_version` may be zero at this time, which means
     // that the file format it is not yet decided (only possible for empty
-    // Realms where top-ref is zero).
+    // databases where top-ref is zero).
 
     // Please see Group::get_file_format_version() for information about the
     // individual file format versions.
@@ -409,7 +409,7 @@ int Group::read_only_version_check(SlabAlloc& alloc, ref_type top_ref, const std
 
     bool file_format_ok = false;
     // It is not possible to open prior file format versions without an upgrade.
-    // Since a Realm file cannot be upgraded when opened in this mode
+    // Since a database file cannot be upgraded when opened in this mode
     // (we may be unable to write to the file), no earlier versions can be opened.
     // Please see Group::get_file_format_version() for information about the
     // individual file format versions.
@@ -441,7 +441,7 @@ void Group::open(ref_type top_ref, const std::string& file_path)
         set_file_format_version(target_file_format_version);
     }
     else {
-        // From a technical point of view, we could upgrade the Realm file
+        // From a technical point of view, we could upgrade the database file
         // format in memory here, but since upgrading can be expensive, it is
         // currently disallowed.
         TESSERA_ASSERT(target_file_format_version == m_file_format_version);
@@ -1048,7 +1048,7 @@ void Group::write(std::ostream& out, int file_format_version, TableWriter& table
     size_t final_file_size = sizeof streaming_header;
     if (no_top_array) {
         // Accept version number 1 as that number is (unfortunately) also used
-        // to denote the empty initial state of a Realm file.
+        // to denote the empty initial state of a database file.
         TESSERA_ASSERT(version_number == 0 || version_number == 1);
     }
     else {

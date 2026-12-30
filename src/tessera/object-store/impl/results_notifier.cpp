@@ -18,7 +18,7 @@
 
 #include <tessera/object-store/impl/results_notifier.hpp>
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/util/scope_exit.hpp>
 
 #include <numeric>
@@ -27,7 +27,7 @@ using namespace tessera;
 using namespace tessera::_impl;
 
 // Some of the inter-thread synchronization for this class is handled externally
-// by RealmCoordinator using the "notifier lock" which also guards registering
+// by DatabaseCoordinator using the "notifier lock" which also guards registering
 // and unregistering notifiers. This can make it somewhat difficult to tell what
 // can safely be accessed where.
 //
@@ -59,7 +59,7 @@ using namespace tessera::_impl;
 //     - Reads m_results_were_used
 
 ResultsNotifier::ResultsNotifier(Results& target)
-    : ResultsNotifierBase(target.get_realm())
+    : ResultsNotifierBase(target.get_database())
     , m_query(std::make_unique<Query>(target.get_query()))
     , m_descriptor_ordering(target.get_descriptor_ordering())
     , m_target_is_in_table_order(target.is_in_table_order())
@@ -166,7 +166,7 @@ void ResultsNotifier::run()
     {
         auto lock = lock_target();
         // Don't run the query if the results aren't actually going to be used
-        if (!get_realm() || (!have_callbacks() && !m_results_were_used))
+        if (!get_database() || (!have_callbacks() && !m_results_were_used))
             return;
     }
 
@@ -215,8 +215,8 @@ void ResultsNotifier::do_prepare_handover(Transaction& sg)
 bool ResultsNotifier::prepare_to_deliver()
 {
     auto lock = lock_target();
-    auto realm = get_realm();
-    if (!realm) {
+    auto database = get_database();
+    if (!database) {
         m_handover_tv.reset();
         m_delivered_tv.reset();
         return false;
@@ -224,8 +224,8 @@ bool ResultsNotifier::prepare_to_deliver()
     if (!m_handover_tv) {
         bool transaction_is_stale =
             m_delivered_transaction &&
-            (!realm->is_in_read_transaction() ||
-             realm->read_transaction_version() > m_delivered_transaction->get_version_of_current_transaction());
+            (!database->is_in_read_transaction() ||
+             database->read_transaction_version() > m_delivered_transaction->get_version_of_current_transaction());
         if (transaction_is_stale) {
             m_delivered_tv.reset();
             m_delivered_transaction.reset();
@@ -252,7 +252,7 @@ void ResultsNotifier::reattach()
 }
 
 ListResultsNotifier::ListResultsNotifier(Results& target)
-    : ResultsNotifierBase(target.get_realm())
+    : ResultsNotifierBase(target.get_database())
     , m_list(target.get_collection())
 {
     TESSERA_ASSERT(target.get_type() != PropertyType::Object);

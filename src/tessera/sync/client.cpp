@@ -514,7 +514,7 @@ void ClientImpl::actualize_and_finalize_session_wrappers()
     // the lock.
     //
     // Finalization must always happen before actualization because we may be
-    // finalizing and actualizing sessions for the same Realm file, and
+    // finalizing and actualizing sessions for the same database file, and
     // actualizing first would result in overlapping sessions. Because we're
     // releasing the lock new sessions may come in as we're looping, so we need
     // a single loop that checks both fields.
@@ -645,7 +645,7 @@ const std::string& SessionImpl::get_virt_path() const noexcept
     return m_wrapper.m_virt_path;
 }
 
-const std::string& SessionImpl::get_realm_path() const noexcept
+const std::string& SessionImpl::get_database_path() const noexcept
 {
     // Can only be called if the session is active or being activated
     TESSERA_ASSERT_EX(m_state == State::Active || m_state == State::Unactivated, m_state);
@@ -709,7 +709,7 @@ void SessionImpl::initiate_integrate_changesets(std::uint_fast64_t downloadable_
         if (TESSERA_LIKELY(!get_client().is_dry_run())) {
             VersionInfo version_info;
             integrate_changesets(progress, downloadable_bytes, changesets, version_info); // Throws
-            client_version = version_info.realm_version;
+            client_version = version_info.database_version;
         }
         else {
             // Fake it for "dry run" mode
@@ -863,9 +863,9 @@ SessionWrapper::SessionWrapper(ClientImpl& client, DBRef db, Session::Config&& c
     , m_progress_handler(std::move(config.progress_handler))
     , m_connection_state_change_listener(std::move(config.connection_state_change_listener))
     , m_debug_hook(std::move(config.on_sync_client_event_hook))
-    , m_session_reason(m_client_reset_config || config.fresh_realm_download ? SessionReason::ClientReset
-                                                                            : SessionReason::Sync)
-    , m_allow_upload_messages(!config.fresh_realm_download)
+    , m_session_reason(m_client_reset_config || config.fresh_database_download ? SessionReason::ClientReset
+                                                                               : SessionReason::Sync)
+    , m_allow_upload_messages(!config.fresh_database_download)
 {
     TESSERA_ASSERT(m_db);
     TESSERA_ASSERT(m_db->get_replication());
@@ -1153,7 +1153,7 @@ void SessionWrapper::finalize()
 
     m_finalized = true;
 
-    // The Realm file can be closed now, as no access to the Realm file is
+    // The database file can be closed now, as no access to the database file is
     // supposed to happen on behalf of a session after initiation of
     // deactivation.
     m_db->release_sync_agent();

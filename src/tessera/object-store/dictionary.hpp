@@ -114,7 +114,7 @@ public:
     void assign(Context&, T&& value, CreatePolicy = CreatePolicy::SetLink);
 
     Results snapshot() const;
-    Dictionary freeze(const std::shared_ptr<Realm>& realm) const;
+    Dictionary freeze(const std::shared_ptr<Database>& database) const;
     Results get_keys() const;
     Results get_values() const;
 

@@ -57,7 +57,7 @@ scan_scripts() {
 # 1. Code identifiers. A survivor here does not compile, so this scan mostly
 #    guards against reintroduction.
 # ---------------------------------------------------------------------------
-for pat in 'namespace realm' 'realm::' 'REALM_' 'RLM_' 'realm_[a-z_]*errno' '#include <realm/'; do
+for pat in 'namespace realm' 'realm::' 'REALM_' 'RLM_' 'realm_[a-z_]*errno' 'Realm::' 'SharedRealm' 'RealmConfig' '[a-z]_realm\b' '#include <realm/'; do
     HITS=$(scan "$pat")
     if [ -n "$HITS" ]; then
         echo "FAIL: residual '$pat': $(echo "$HITS" | wc -l | tr -d ' ') occurrences"
@@ -77,10 +77,8 @@ done
 #    subprotocol, and TESSERA_PRODUCT_NAME defined as "realm-core", eight
 #    months after the rename was declared complete.
 #
-#    It looks only for the patterns that name the product outward. Prose that
-#    happens to contain the word (\"cannot change primary key when realm is
-#    synchronized\") is not matched: the public class is still called Realm,
-#    and renaming it is a separate, larger decision.
+#    It looks only for the patterns that name the product outward. A comment
+#    may still name Realm where it means the project that Tessera came from.
 # ---------------------------------------------------------------------------
 IDENTITY_PATTERNS=(
     '"realm[-_.]'        # "realm.basic_system", "realm_XXXXXX", "realm-trawler"

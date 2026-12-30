@@ -28,7 +28,7 @@
 #include <tessera/object-store/util/apple/scheduler.hpp>
 #endif
 
-// When building Realm within the VNDK in AOSP, __ANDROID__ is defined.
+// When building Tessera within the VNDK in AOSP, __ANDROID__ is defined.
 // However, access to libandroid is restricted by VNDK policies.
 // As a result, we cannot utilize the built-in ALooper functionality.
 // Instead, we require users to provide their own scheduler implementation.

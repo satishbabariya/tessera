@@ -30,9 +30,9 @@
 
 namespace tessera {
 // BindingContext is the extension point for adding binding-specific behavior to
-// a SharedRealm. It can be used to store additional data associated with the
-// Realm which is needed by the binding, and there are several methods which
-// can be overridden to receive notifications of state changes within the Realm.
+// a SharedDatabase. It can be used to store additional data associated with the
+// database which is needed by the binding, and there are several methods which
+// can be overridden to receive notifications of state changes within the database.
 //
 // A simple implementation which lets the user register functions to be
 // called on refresh could look like the following:
@@ -71,30 +71,30 @@ namespace tessera {
 // private:
 //     std::list<util::UniqueFunction<void ()>> m_registered_notifications;
 // };
-class Realm;
+class Database;
 class Schema;
 class BindingContext {
 public:
     virtual ~BindingContext() = default;
 
-    std::weak_ptr<Realm> realm;
+    std::weak_ptr<Database> database;
 
-    // Called when the Realm is about to send notifications about Realm,
+    // Called when the database is about to send notifications about database,
     // Collection or Object changes. This method will be called even if
     // no notification callbacks have been registered.
     virtual void will_send_notifications() {}
 
-    // Called when the Realm is done sending all change notifications. This method
+    // Called when the database is done sending all change notifications. This method
     // will be called even if no notification callbacks have been registered.
     virtual void did_send_notifications() {}
 
-    // Called by the Realm when refresh called or a notification arrives which
+    // Called by the database when refresh called or a notification arrives which
     // is triggered through write transaction committed by itself or a different
-    // Realm instance.
+    // Database instance.
     virtual void before_notify() {}
 
-    // Called by the Realm when a write transaction is committed to the file by
-    // a different Realm instance (possibly in a different process)
+    // Called by the database when a write transaction is committed to the file by
+    // a different Database instance (possibly in a different process)
     virtual void changes_available() {}
 
     struct ObserverState;
@@ -120,15 +120,15 @@ public:
 
     // Called immediately after the read transaction version is advanced. Unlike
     // will_change(), this is called even if detailed change information was not
-    // requested or if the Realm is not actually in a read transaction, although
+    // requested or if the database is not actually in a read transaction, although
     // both vectors will be empty in that case.
     virtual void did_change(std::vector<ObserverState> const& observers, std::vector<void*> const& invalidated,
                             bool version_changed = true);
 
-    // Called immediately after the corresponding Realm's schema is changed through
-    // update_schema()/set_schema_subset() or the schema is changed by another Realm
+    // Called immediately after the corresponding database's schema is changed through
+    // update_schema()/set_schema_subset() or the schema is changed by another database
     // instance. The parameter is a schema reference which is the same as the return
-    // value of Realm::schema().
+    // value of Database::schema().
     virtual void schema_did_change(Schema const&) {}
 
     // Change information for a single field of a row
@@ -152,7 +152,7 @@ public:
     // Each object which needs detailed change information should have an
     // ObserverState entry in the vector returned from get_observed_rows(), with
     // the initial table and row indexes set (and optionally the info field).
-    // The Realm parses the transaction log, and populates the `changes` vector
+    // The database parses the transaction log, and populates the `changes` vector
     // in each ObserverState with information about what changes were made.
     struct ObserverState {
         // Table and object which is observed

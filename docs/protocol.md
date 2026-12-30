@@ -56,10 +56,10 @@ Example
 
 The following is an illustration of the protocol as it looks in two typical
 cases. On the left, a new session is started ([BIND](#bind)) for a client side
-Realm file that does not already contain a server allocated client file
+database file that does not already contain a server allocated client file
 identifier. In that case the client waits for an [IDENT](#ident-1) message from
 the server before it can continue. On the right, a new session is started for a
-Realm file where the client file identifier is already present, so the client
+database file where the client file identifier is already present, so the client
 can send its [IDENT](#ident) message immediately after the [BIND](#bind) message.
 In both cases, the client can send [UPLOAD](#upload) messages immediately after
 it has sent the [IDENT](#ident) message, and the server can send
@@ -150,19 +150,19 @@ to the application as a connection error.
     body  =  <server path>
 
 The client sends a BIND message to start a new server side session. A session
-binds a client side Realm file to a server side Realm.
+binds a client side database file to a server side database.
 
-If the client side Realm file already contains a server allocated client file
+If the client side database file already contains a server allocated client file
 identifier (`<client file ident>`), the client must set `<need client file
 ident>` to `0` (false), and then proceed to send an [IDENT](#ident) message to
-inform the server of the identity of the client-side Realm file.
+inform the server of the identity of the client-side database file.
 
-If the client side Realm file does not yet contain a server allocated client
+If the client side database file does not yet contain a server allocated client
 file identifier, the client must set `<need client file ident>` to `1`
 (true). This instructs the server to allocate a new file identifier, and send it
 to the client in an [IDENT](#ident-1) message. When the client receives the
 [IDENT](#ident-1) from the server, it must store the new file identifier
-persistently in the client side Realm file, and then proceed to send an
+persistently in the client side database file, and then proceed to send an
 [IDENT](#ident) message to the server. Next time the client wants to initiate
 a synchronization session for this file, it can send the [IDENT](#ident) message
 immediately after sending the BIND message.
@@ -174,7 +174,7 @@ must ensure that different sessions confined to the same network connection use
 different session identifiers.
 
 Param: (`<server path size>`, `<server path>`) is a string specifying the
-virtual path by which the server identifies the Realm. The syntax of the
+virtual path by which the server identifies the database. The syntax of the
 server path is described in docs/server_path.md
 
 It is an error if a client sends a BIND message with a session identifier that
@@ -205,11 +205,11 @@ authorises every BIND and UPLOAD.
     body  =  none
 
 The client sends an IDENT message to inform the server about the identity of the
-client-side Realm file associated with this session, and to inform the server
+client-side database file associated with this session, and to inform the server
 about the state of progress of synchronization. The identity consists of a
 client file identifier (`<client file ident>`) and an associated salt (`<client
 file ident salt>`), which the client must have already obtained, and stored
-persistently in the client side Realm file before it sends this message. See the
+persistently in the client side database file before it sends this message. See the
 description of the [BIND](#bind) message for information about the process by
 which the client must obtain the client file identifier.
 
@@ -228,7 +228,7 @@ message received from the server.
 
 Param: `<download client version>` is zero if `<download server version>` is
 zero, otherwise it is the last client version integrated into the server-side
-Realm in the snapshot referenced by `<download server version>`. This
+database in the snapshot referenced by `<download server version>`. This
 information is conveyed to the client through [DOWNLOAD](#download) messages.
 
 Param: `<latest server version>` and `<latest server version salt>` is supposed
@@ -359,7 +359,7 @@ or is empty. `<progress client version>` must never decrease from one UPLOAD
 message to the next throughout a session.
 
 Param: `<progress server version>` is the last server version integrated into
-the client-side Realm in the snapshot referenced by `<progress client version>`.
+the client-side database in the snapshot referenced by `<progress client version>`.
 
 Param: `<locked server version>` is the highest server version that is less
 than, or equal to the base version of the first changeset in the server-side
@@ -383,9 +383,9 @@ carried in this message.
 Param: `<server version>` is a server version reported by the server to the
 client via a [DOWNLOAD](#upload) message, or zero. Further more, it must be
 greater than or equal to the server version produced by every downloaded changeset
-that was integrated into client-side Realm before `<client version>`, and it must be
+that was integrated into client-side database before `<client version>`, and it must be
 strictly less than the server version produced by every downloaded changeset
-that was not integrated into the client-side Realm before `<client version>`. In
+that was not integrated into the client-side database before `<client version>`. In
 general, the client should specify the latest server version that satisfies
 these criteria.
 
@@ -623,8 +623,8 @@ non-zero.
 
 Param: `<client version>` is the latest client version such that all preceding
 changesets in the client-side history have been integrated into the server-side
-Realm prior to `<server version>`, or zero if no changesets from the bound
-client-side Realm have been integrated prior to `<server version>`.
+database prior to `<server version>`, or zero if no changesets from the bound
+client-side database have been integrated prior to `<server version>`.
 
 Param: `<origin timestamp>` is the point in time where these changes originated,
 on the client that generated the changes, measured as the number of milliseconds

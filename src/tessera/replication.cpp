@@ -31,9 +31,9 @@ const char* Replication::history_type_name(int type)
     switch (type) {
         case hist_None:
             return "None";
-        case hist_OutOfRealm:
+        case hist_OutOfDatabase:
             return "Local out of file";
-        case hist_InRealm:
+        case hist_InDatabase:
             return "Local in-file";
         case hist_SyncClient:
             return "SyncClient";

@@ -151,7 +151,7 @@ private:
         // See https://github.com/realm/realm-java/issues/3945 .
         if (pipe(message_pipe)) {
             int err = errno;
-            LOGE("could not create WeakRealmNotifier ALooper message pipe: %s.", strerror(err));
+            LOGE("could not create WeakDatabaseNotifier ALooper message pipe: %s.", strerror(err));
             return;
         }
         if (fcntl(message_pipe[0], F_SETFL, O_NONBLOCK) == -1 || fcntl(message_pipe[1], F_SETFL, O_NONBLOCK) == -1) {
@@ -162,7 +162,7 @@ private:
 
         if (ALooper_addFd(m_looper, message_pipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, &looper_callback,
                           this) != 1) {
-            LOGE("Error adding WeakRealmNotifier callback to looper.");
+            LOGE("Error adding WeakDatabaseNotifier callback to looper.");
             ::close(message_pipe[0]);
             ::close(message_pipe[1]);
 
@@ -202,7 +202,7 @@ private:
         }
 
         if ((events & ALOOPER_EVENT_ERROR) != 0) {
-            LOGE("Unexpected error on WeakRealmNotifier's ALooper message pipe.");
+            LOGE("Unexpected error on WeakDatabaseNotifier's ALooper message pipe.");
         }
 
         // return 1 to continue receiving events

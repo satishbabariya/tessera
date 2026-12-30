@@ -31,7 +31,7 @@ namespace tessera {
 
 class DB;
 struct SyncConfig;
-struct RealmConfig;
+struct DatabaseConfig;
 class SyncSession;
 
 namespace _impl {
@@ -80,7 +80,7 @@ public:
     std::vector<std::shared_ptr<SyncSession>> get_all_sessions() const REQUIRES(!m_session_mutex);
     std::vector<std::shared_ptr<SyncSession>> get_all_sessions_for(const SyncUser& user) const
         REQUIRES(!m_session_mutex);
-    std::shared_ptr<SyncSession> get_session(std::shared_ptr<DB> db, const RealmConfig& config)
+    std::shared_ptr<SyncSession> get_session(std::shared_ptr<DB> db, const DatabaseConfig& config)
         REQUIRES(!m_mutex, !m_session_mutex);
     std::shared_ptr<SyncSession> get_existing_session(const std::string& path) const REQUIRES(!m_session_mutex);
     std::shared_ptr<SyncSession> get_existing_active_session(const std::string& path) const
@@ -93,7 +93,7 @@ public:
 
     // Blocking call that only return once all sessions have been terminated.
     // Due to the async nature of the SyncClient, even with `SyncSessionStopPolicy::Immediate`, a
-    // session is not guaranteed to stop immediately when a Realm is closed. Using this method
+    // session is not guaranteed to stop immediately when a database is closed. Using this method
     // makes it possible to guarantee that all sessions have, in fact, been closed.
     void wait_for_sessions_to_terminate() REQUIRES(!m_mutex);
 

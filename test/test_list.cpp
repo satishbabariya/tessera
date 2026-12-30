@@ -486,7 +486,7 @@ TEST(List_MixedSwap)
 TEST(List_DecimalMinMax)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto t = sg->start_write();
     auto table = t->add_table("the_table");
@@ -619,7 +619,7 @@ TEST(List_AggOps)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     test_lists_numeric_agg<int64_t>(test_context, sg, type_Int);
@@ -639,7 +639,7 @@ TEST(List_Nested_InMixed)
     std::string message;
     DBOptions options;
     options.logger = test_context.logger;
-    DBRef db = DB::create(make_in_realm_history(), path, options);
+    DBRef db = DB::create(make_in_database_history(), path, options);
     auto tr = db->start_write();
     auto table = tr->add_table_with_primary_key("table", type_Int, "id");
     auto col_any = table->add_column(type_Mixed, "something");
@@ -830,7 +830,7 @@ TEST(List_Nested_InMixed)
 TEST(List_NestedCollection_MoveAndSwap)
 {
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     TableRef table = tr->add_table("table");
     ColKey col = table->add_column(type_Mixed, "any");
@@ -947,7 +947,7 @@ TEST(List_NestedCollection_MoveAndSwap)
 TEST(List_NestedCollection_Links)
 {
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto embedded = tr->add_table("embedded", Table::Type::Embedded);
     auto target = tr->add_table("target");
@@ -1067,7 +1067,7 @@ TEST(List_NestedCollection_ReplaceWithLinks)
 {
     // Replacing a nested collection with another value removes the links in it.
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto target = tr->add_table_with_primary_key("target", type_Int, "id");
     auto origin = tr->add_table("origin");
@@ -1117,7 +1117,7 @@ TEST(List_Mixed_ClearFreesAll)
     // A list has separate arrays for values that are large, and those stay when
     // no element uses them anymore.
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto table = tr->add_table("table");
     auto col = table->add_column_list(type_Mixed, "list");
@@ -1140,7 +1140,7 @@ TEST(List_Mixed_ClearFreesAll)
 TEST(List_NestedCollection_Unresolved)
 {
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto target = tr->add_table_with_primary_key("target", type_String, "_id");
     auto origin = tr->add_table("origin");
@@ -1235,7 +1235,7 @@ TEST(List_NestedList_Path)
 TEST(List_Nested_Replication)
 {
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto table = tr->add_table("table");
     auto col_any = table->add_column(type_Mixed, "something");
@@ -1306,7 +1306,7 @@ static std::ostream& operator<<(std::ostream& os, UpdateStatus status)
 TEST(List_UpdateIfNeeded)
 {
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto table = tr->add_table("table");
     auto col = table->add_column(type_Mixed, "mixed");

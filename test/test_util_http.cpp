@@ -141,7 +141,7 @@ TEST(HTTP_RequestResponse)
                 received_request = std::move(req);
                 HTTPResponse res;
                 res.status = HTTPStatus::Ok;
-                res.headers["X-Realm-Foo "] = "Bar";
+                res.headers["X-database-Foo "] = "Bar";
                 res.headers["Content-Type"] = "\tapplication/json";
                 res.headers["Content-Length"] = "2";
                 res.body = std::string("{}");
@@ -163,7 +163,7 @@ TEST(HTTP_RequestResponse)
             HTTPRequest req;
             req.path = "/hello/world/?http=1";
             req.method = HTTPMethod::Get;
-            req.headers[" X-Realm-Foo"] = "Bar";
+            req.headers[" X-database-Foo"] = "Bar";
             req.headers["Content-Type"] = "application/json";
             http.async_request(req, [&](HTTPResponse res, std::error_code ec) {
                 CHECK(!ec);
@@ -180,13 +180,13 @@ TEST(HTTP_RequestResponse)
     CHECK(received_request->method == HTTPMethod::Get);
     CHECK(!received_request->body);
     CHECK_EQUAL(received_request->path, "/hello/world/?http=1");
-    CHECK_EQUAL(received_request->headers["X-Realm-Foo"], "Bar");
+    CHECK_EQUAL(received_request->headers["X-database-Foo"], "Bar");
     CHECK_EQUAL(received_request->headers["Content-Type"], "application/json");
 
     CHECK(received_response->status == HTTPStatus::Ok);
     CHECK_EQUAL(*received_response->body, "{}");
     CHECK_EQUAL(received_response->headers["Content-Length"], "2");
-    CHECK_EQUAL(received_response->headers["X-Realm-Foo"], "Bar");
+    CHECK_EQUAL(received_response->headers["X-database-Foo"], "Bar");
     CHECK_EQUAL(received_response->headers["Content-Type"], "application/json");
 }
 

@@ -36,6 +36,14 @@ client's file, and are uploaded after the upgrade.
 * `AuditConfig`, `AuditInterface` and `RealmConfig::audit_config` are gone. Setting
   `audit_config` ended the process, because the only implementation was for App Services.
   The constructors of `Object` no longer take the parent that only this used.
+* **The class `tessera::Realm` is `tessera::Database`.** Every name in the API that had
+  `Realm` or `realm` in it has `Database` or `database` now: `SharedDatabase`,
+  `DatabaseConfig`, `Database::get_shared_database()`, `make_in_database_history()`,
+  `ErrorCodes::ClosedDatabase`, `LogCategory::database`. Replacing `Realm` with `Database`
+  and `realm` with `database` in your code is all there is to do, except for the header:
+  `object-store/shared_db.hpp` is `object-store/database.hpp`. The default directory for the
+  copies that a client reset makes is `recovered-databases`, and `tessera-apply-to-state`
+  takes `--database` (`-d`).
 * The constants in `tessera/error_codes.h` start with `TESSERA_`: `RLM_ERR_RUNTIME` is
   `TESSERA_ERR_RUNTIME`, and `realm_errno_e` is `tessera_errno_e`. The names for
   WebSocket errors have underscores between the words, and

@@ -21,12 +21,12 @@
 #endif
 
 #include <tessera/object-store/impl/external_commit_helper.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 using namespace tessera;
 using namespace tessera::_impl;
 
-ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig&)
+ExternalCommitHelper::ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig&)
     : m_parent(parent)
 {
 }

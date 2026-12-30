@@ -81,51 +81,51 @@ void timed_sleeping_wait_for(util::FunctionRef<bool()> condition, std::chrono::m
 
 #if TESSERA_ENABLE_SYNC
 
-void wait_for_advance(Realm& realm)
+void wait_for_advance(Database& database)
 {
     struct Context : BindingContext {
-        Realm& realm;
+        Database& database;
         DB::version_type target_version;
         bool& done;
-        Context(Realm& realm, bool& done)
-            : realm(realm)
-            , target_version(*realm.latest_snapshot_version())
+        Context(Database& database, bool& done)
+            : database(database)
+            , target_version(*database.latest_snapshot_version())
             , done(done)
         {
             // Are we already there...
-            if (realm.read_transaction_version().version >= target_version) {
+            if (database.read_transaction_version().version >= target_version) {
                 done = true;
             }
         }
 
         void did_change(std::vector<ObserverState> const&, std::vector<void*> const&, bool) override
         {
-            if (realm.read_transaction_version().version >= target_version) {
+            if (database.read_transaction_version().version >= target_version) {
                 done = true;
             }
         }
     };
 
     bool done = false;
-    realm.m_binding_context = std::make_unique<Context>(realm, done);
+    database.m_binding_context = std::make_unique<Context>(database, done);
     timed_wait_for([&] {
         return done;
     });
-    realm.m_binding_context = nullptr;
+    database.m_binding_context = nullptr;
 }
 
-StatusWith<std::shared_ptr<Realm>> async_open_realm(const Realm::Config& config)
+StatusWith<std::shared_ptr<Database>> async_open_database(const Database::Config& config)
 {
-    auto task = Realm::get_synchronized_realm(config);
+    auto task = Database::get_synchronized_database(config);
     auto sw = task->start().get_no_throw();
     if (sw.is_ok())
-        return Realm::get_shared_realm(std::move(sw.get_value()));
+        return Database::get_shared_database(std::move(sw.get_value()));
     return sw.get_status();
 }
 
-std::shared_ptr<Realm> successfully_async_open_realm(const Realm::Config& config)
+std::shared_ptr<Database> successfully_async_open_database(const Database::Config& config)
 {
-    auto status = async_open_realm(config);
+    auto status = async_open_database(config);
     REQUIRE(status.is_ok());
     return status.get_value();
 }
@@ -134,18 +134,18 @@ std::shared_ptr<Realm> successfully_async_open_realm(const Realm::Config& config
 
 class TestHelper {
 public:
-    static DBRef& get_db(SharedRealm const& shared_realm)
+    static DBRef& get_db(SharedDatabase const& shared_database)
     {
-        return Realm::Internal::get_db(*shared_realm);
+        return Database::Internal::get_db(*shared_database);
     }
 };
 
 namespace reset_utils {
 
-Obj create_object(Realm& realm, StringData object_type, util::Optional<ObjectId> primary_key,
+Obj create_object(Database& database, StringData object_type, util::Optional<ObjectId> primary_key,
                   util::Optional<Partition> partition)
 {
-    auto table = tessera::ObjectStore::table_for_object_type(realm.read_group(), object_type);
+    auto table = tessera::ObjectStore::table_for_object_type(database.read_group(), object_type);
     REQUIRE(table);
     FieldValues values = {};
     if (partition) {
@@ -158,15 +158,15 @@ Obj create_object(Realm& realm, StringData object_type, util::Optional<ObjectId>
 
 namespace {
 
-TableRef get_table(Realm& realm, StringData object_type)
+TableRef get_table(Database& database, StringData object_type)
 {
-    return tessera::ObjectStore::table_for_object_type(realm.read_group(), object_type);
+    return tessera::ObjectStore::table_for_object_type(database.read_group(), object_type);
 }
 
 // Run through the client reset steps manually without involving a sync server.
 // Useful for speed and when integration testing is not available on a platform.
 struct FakeLocalClientReset : public TestClientReset {
-    FakeLocalClientReset(const Realm::Config& local_config, const Realm::Config& remote_config)
+    FakeLocalClientReset(const Database::Config& local_config, const Database::Config& remote_config)
         : TestClientReset(local_config, remote_config)
     {
         TESSERA_ASSERT(m_local_config.sync_config);
@@ -186,16 +186,16 @@ struct FakeLocalClientReset : public TestClientReset {
     void run() override
     {
         m_did_run = true;
-        auto local_realm = Realm::get_shared_realm(m_local_config);
+        auto local_database = Database::get_shared_database(m_local_config);
         if (m_on_setup) {
-            local_realm->begin_transaction();
-            m_on_setup(local_realm);
-            local_realm->commit_transaction();
+            local_database->begin_transaction();
+            m_on_setup(local_database);
+            local_database->commit_transaction();
 
             // Update the sync history to mark this initial setup state as if it
             // has been uploaded so that it doesn't replay during recovery.
-            auto history_local =
-                dynamic_cast<sync::ClientHistory*>(local_realm->read_group().get_replication()->_get_history_write());
+            auto history_local = dynamic_cast<sync::ClientHistory*>(
+                local_database->read_group().get_replication()->_get_history_write());
             TESSERA_ASSERT(history_local);
             sync::version_type current_version;
             sync::SaltedFileIdent file_ident;
@@ -207,58 +207,58 @@ struct FakeLocalClientReset : public TestClientReset {
             history_local->set_sync_progress(progress, 0, info_out);
         }
         {
-            local_realm->begin_transaction();
-            auto obj = create_object(*local_realm, "object", m_pk_driving_reset);
+            local_database->begin_transaction();
+            auto obj = create_object(*local_database, "object", m_pk_driving_reset);
             auto col = obj.get_table()->get_column_key("value");
             obj.set(col, 1);
             obj.set(col, 2);
             obj.set(col, 3);
-            local_realm->commit_transaction();
+            local_database->commit_transaction();
 
-            local_realm->begin_transaction();
+            local_database->begin_transaction();
             obj.set(col, 4);
             if (m_make_local_changes) {
-                m_make_local_changes(local_realm);
+                m_make_local_changes(local_database);
             }
-            local_realm->commit_transaction();
+            local_database->commit_transaction();
             if (m_on_post_local) {
-                m_on_post_local(local_realm);
+                m_on_post_local(local_database);
             }
         }
 
         {
-            auto remote_realm = Realm::get_shared_realm(m_remote_config);
-            remote_realm->begin_transaction();
+            auto remote_database = Database::get_shared_database(m_remote_config);
+            remote_database->begin_transaction();
             if (m_on_setup) {
-                m_on_setup(remote_realm);
+                m_on_setup(remote_database);
             }
 
             // fake a sync by creating an object with the same pk
-            create_object(*remote_realm, "object", m_pk_driving_reset);
+            create_object(*remote_database, "object", m_pk_driving_reset);
 
             for (int i = 0; i < 2; ++i) {
-                auto table = get_table(*remote_realm, "object");
+                auto table = get_table(*remote_database, "object");
                 auto col = table->get_column_key("value");
                 table->begin()->set(col, i + 5);
             }
 
             if (m_make_remote_changes) {
-                m_make_remote_changes(remote_realm);
+                m_make_remote_changes(remote_database);
             }
-            remote_realm->commit_transaction();
+            remote_database->commit_transaction();
 
-            auto local_db = TestHelper::get_db(local_realm);
+            auto local_db = TestHelper::get_db(local_database);
             auto logger = util::Logger::get_default_logger();
             sync::ClientReset reset_config{m_mode,
-                                           TestHelper::get_db(remote_realm),
+                                           TestHelper::get_db(remote_database),
                                            {ErrorCodes::SyncClientResetRequired, "Bad client file ident"}};
 
             using _impl::client_reset::perform_client_reset_diff;
             perform_client_reset_diff(*local_db, reset_config, *logger);
 
-            remote_realm->close();
+            remote_database->close();
             if (m_on_post_reset) {
-                m_on_post_reset(local_realm);
+                m_on_post_reset(local_database);
             }
         }
     }
@@ -274,7 +274,7 @@ private:
 #endif // TESSERA_ENABLE_SYNC
 
 
-TestClientReset::TestClientReset(const Realm::Config& local_config, const Realm::Config& remote_config)
+TestClientReset::TestClientReset(const Database::Config& local_config, const Database::Config& remote_config)
     : m_local_config(local_config)
     , m_remote_config(remote_config)
 {
@@ -336,8 +336,8 @@ void TestClientReset::disable_wait_for_reset_completion()
     m_wait_for_reset_completion = false;
 }
 
-std::unique_ptr<TestClientReset> make_fake_local_client_reset(const Realm::Config& local_config,
-                                                              const Realm::Config& remote_config)
+std::unique_ptr<TestClientReset> make_fake_local_client_reset(const Database::Config& local_config,
+                                                              const Database::Config& remote_config)
 {
     return std::make_unique<FakeLocalClientReset>(local_config, remote_config);
 }

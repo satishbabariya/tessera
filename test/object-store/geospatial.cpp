@@ -29,7 +29,7 @@
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/object.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
@@ -114,13 +114,13 @@ TEST_CASE("geospatial", "[geospatial]") {
     config.schema_mode = SchemaMode::Automatic;
     config.schema = schema;
 
-    auto realm = Realm::get_shared_realm(config);
-    CppContext ctx(realm);
+    auto database = Database::get_shared_database(config);
+    CppContext ctx(database);
 
     auto create = [&](std::any&& value, CreatePolicy policy = CreatePolicy::UpdateAll) {
-        realm->begin_transaction();
-        auto obj = Object::create(ctx, realm, *realm->schema().find("restaurant"), value, policy);
-        realm->commit_transaction();
+        database->begin_transaction();
+        auto obj = Object::create(ctx, database, *database->schema().find("restaurant"), value, policy);
+        database->commit_transaction();
         return obj;
     };
 
@@ -160,9 +160,9 @@ TEST_CASE("geospatial", "[geospatial]") {
 
         {
             Geospatial geo{GeoPoint{4.4, 5.5, 6.6}};
-            realm->begin_transaction();
+            database->begin_transaction();
             obj.set_property_value(ctx, "location", std::any{geo});
-            realm->commit_transaction();
+            database->commit_transaction();
             Geospatial fetched = Geospatial::from_link(
                 util::any_cast<Object>(obj.get_property_value<std::any>(ctx, "location")).get_obj());
             REQUIRE(geo == fetched);

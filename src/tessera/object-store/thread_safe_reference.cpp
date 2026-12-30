@@ -24,9 +24,9 @@
 #include <tessera/object-store/object.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/results.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
-#include "impl/realm_coordinator.hpp"
+#include "impl/database_coordinator.hpp"
 
 #include <tessera/db.hpp>
 #include <tessera/keys.hpp>
@@ -38,42 +38,42 @@ using OsDict = object_store::Dictionary;
 class ThreadSafeReference::Payload {
 public:
     virtual ~Payload() = default;
-    Payload(Realm& realm)
-        : m_source_version(realm.current_transaction_version())
-        , m_created_in_write_transaction(realm.is_in_transaction())
+    Payload(Database& database)
+        : m_source_version(database.current_transaction_version())
+        , m_created_in_write_transaction(database.is_in_transaction())
     {
     }
 
-    void refresh_target_realm(Realm&);
+    void refresh_target_database(Database&);
 
 private:
     const util::Optional<VersionID> m_source_version;
     const bool m_created_in_write_transaction;
 };
 
-void ThreadSafeReference::Payload::refresh_target_realm(Realm& realm)
+void ThreadSafeReference::Payload::refresh_target_database(Database& database)
 {
     if (!m_source_version)
         return;
-    if (!realm.is_in_read_transaction()) {
+    if (!database.is_in_read_transaction()) {
         try {
             // If the TSR was created in a write transaction then we want to
             // resolve it at the version created by committing that transaction.
             // That's not possible, so we just use latest.
             if (!m_created_in_write_transaction) {
-                Realm::Internal::begin_read(realm, *m_source_version);
+                Database::Internal::begin_read(database, *m_source_version);
                 return;
             }
         }
         catch (const DB::BadVersion&) {
             // The TSR's source version was cleaned up, so just use the latest
         }
-        realm.read_group();
+        database.read_group();
     }
     else {
-        auto version = realm.read_transaction_version();
+        auto version = database.read_transaction_version();
         if (version < m_source_version || (version == m_source_version && m_created_in_write_transaction))
-            realm.refresh();
+            database.refresh();
     }
 }
 
@@ -81,14 +81,14 @@ template <typename Collection>
 class ThreadSafeReference::CollectionPayload : public ThreadSafeReference::Payload {
 public:
     CollectionPayload(object_store::Collection const& collection)
-        : Payload(*collection.get_realm())
+        : Payload(*collection.get_database())
         , m_key(collection.get_parent_object_key())
         , m_table_key(collection.get_parent_table_key())
         , m_col_key(collection.get_parent_column_key())
     {
     }
 
-    Collection import_into(std::shared_ptr<Realm> const& r)
+    Collection import_into(std::shared_ptr<Database> const& r)
     {
         Obj obj = r->read_group().get_table(m_table_key)->get_object(m_key);
         return Collection(r, obj, m_col_key);
@@ -123,13 +123,13 @@ template <>
 class ThreadSafeReference::PayloadImpl<Object> : public ThreadSafeReference::Payload {
 public:
     PayloadImpl(Object const& object)
-        : Payload(*object.get_realm())
+        : Payload(*object.get_database())
         , m_key(object.get_obj().get_key())
         , m_object_schema_name(object.get_object_schema().name)
     {
     }
 
-    Object import_into(std::shared_ptr<Realm> const& r)
+    Object import_into(std::shared_ptr<Database> const& r)
     {
         return Object(r, m_object_schema_name, m_key);
     }
@@ -143,8 +143,8 @@ template <>
 class ThreadSafeReference::PayloadImpl<Results> : public ThreadSafeReference::Payload {
 public:
     PayloadImpl(Results const& r)
-        : Payload(*r.get_realm())
-        , m_coordinator(Realm::Internal::get_coordinator(*r.get_realm()).shared_from_this())
+        : Payload(*r.get_database())
+        , m_coordinator(Database::Internal::get_coordinator(*r.get_database()).shared_from_this())
         , m_ordering(r.get_descriptor_ordering())
     {
         if (r.get_type() != PropertyType::Object) {
@@ -157,7 +157,7 @@ public:
         }
         else {
             Query q(r.get_query());
-            m_transaction = r.get_realm()->duplicate();
+            m_transaction = r.get_database()->duplicate();
             m_query = m_transaction->import_copy_of(q, PayloadPolicy::Stay);
             // If the Query is derived from a collection which was created in
             // the current write transaction then the collection cannot be
@@ -170,7 +170,7 @@ public:
         }
     }
 
-    Results import_into(std::shared_ptr<Realm> const& r)
+    Results import_into(std::shared_ptr<Database> const& r)
     {
         if (m_key) {
             CollectionBasePtr collection;
@@ -204,7 +204,7 @@ public:
     }
 
 private:
-    const std::shared_ptr<_impl::RealmCoordinator> m_coordinator;
+    const std::shared_ptr<_impl::DatabaseCoordinator> m_coordinator;
     TransactionRef m_transaction;
     DescriptorOrdering m_ordering;
     std::unique_ptr<Query> m_query;
@@ -214,21 +214,21 @@ private:
 };
 
 template <>
-class ThreadSafeReference::PayloadImpl<std::shared_ptr<Realm>> : public ThreadSafeReference::Payload {
+class ThreadSafeReference::PayloadImpl<std::shared_ptr<Database>> : public ThreadSafeReference::Payload {
 public:
-    PayloadImpl(std::shared_ptr<Realm> const& realm)
-        : Payload(*realm)
-        , m_realm(realm)
+    PayloadImpl(std::shared_ptr<Database> const& database)
+        : Payload(*database)
+        , m_database(database)
     {
     }
 
-    std::shared_ptr<Realm> get_realm()
+    std::shared_ptr<Database> get_database()
     {
-        return std::move(m_realm);
+        return std::move(m_database);
     }
 
 private:
-    std::shared_ptr<Realm> m_realm;
+    std::shared_ptr<Database> m_database;
 };
 
 ThreadSafeReference::ThreadSafeReference() noexcept = default;
@@ -239,15 +239,15 @@ ThreadSafeReference& ThreadSafeReference::operator=(ThreadSafeReference&&) noexc
 template <typename T>
 ThreadSafeReference::ThreadSafeReference(T const& value)
 {
-    auto realm = value.get_realm();
-    realm->verify_thread();
+    auto database = value.get_database();
+    database->verify_thread();
     m_payload.reset(new PayloadImpl<T>(value));
 }
 
 template <>
-ThreadSafeReference::ThreadSafeReference(std::shared_ptr<Realm> const& value)
+ThreadSafeReference::ThreadSafeReference(std::shared_ptr<Database> const& value)
 {
-    m_payload.reset(new PayloadImpl<std::shared_ptr<Realm>>(value));
+    m_payload.reset(new PayloadImpl<std::shared_ptr<Database>>(value));
 }
 
 template ThreadSafeReference::ThreadSafeReference(List const&);
@@ -257,18 +257,18 @@ template ThreadSafeReference::ThreadSafeReference(Results const&);
 template ThreadSafeReference::ThreadSafeReference(Object const&);
 
 template <typename T>
-T ThreadSafeReference::resolve(std::shared_ptr<Realm> const& realm)
+T ThreadSafeReference::resolve(std::shared_ptr<Database> const& database)
 {
-    TESSERA_ASSERT(realm);
-    realm->verify_thread();
+    TESSERA_ASSERT(database);
+    database->verify_thread();
 
     TESSERA_ASSERT(m_payload);
     auto& payload = static_cast<PayloadImpl<T>&>(*m_payload);
     TESSERA_ASSERT(typeid(payload) == typeid(PayloadImpl<T>));
 
-    m_payload->refresh_target_realm(*realm);
+    m_payload->refresh_target_database(*database);
     try {
-        return payload.import_into(realm);
+        return payload.import_into(database);
     }
     catch (KeyNotFound const&) {
         // Object was deleted in a version after when the TSR was created
@@ -277,13 +277,13 @@ T ThreadSafeReference::resolve(std::shared_ptr<Realm> const& realm)
 }
 
 template <>
-std::shared_ptr<Realm> ThreadSafeReference::resolve<std::shared_ptr<Realm>>(std::shared_ptr<Realm> const&)
+std::shared_ptr<Database> ThreadSafeReference::resolve<std::shared_ptr<Database>>(std::shared_ptr<Database> const&)
 {
     TESSERA_ASSERT(m_payload);
-    auto& payload = static_cast<PayloadImpl<std::shared_ptr<Realm>>&>(*m_payload);
-    TESSERA_ASSERT(typeid(payload) == typeid(PayloadImpl<std::shared_ptr<Realm>>));
+    auto& payload = static_cast<PayloadImpl<std::shared_ptr<Database>>&>(*m_payload);
+    TESSERA_ASSERT(typeid(payload) == typeid(PayloadImpl<std::shared_ptr<Database>>));
 
-    return payload.get_realm();
+    return payload.get_database();
 }
 
 template <typename T>
@@ -292,13 +292,13 @@ bool ThreadSafeReference::is() const
     return dynamic_cast<PayloadImpl<T>*>(m_payload.get()) != nullptr;
 }
 
-template Results ThreadSafeReference::resolve<Results>(std::shared_ptr<Realm> const&);
-template List ThreadSafeReference::resolve<List>(std::shared_ptr<Realm> const&);
-template object_store::Set ThreadSafeReference::resolve<object_store::Set>(std::shared_ptr<Realm> const&);
-template OsDict ThreadSafeReference::resolve<OsDict>(std::shared_ptr<Realm> const&);
-template Object ThreadSafeReference::resolve<Object>(std::shared_ptr<Realm> const&);
+template Results ThreadSafeReference::resolve<Results>(std::shared_ptr<Database> const&);
+template List ThreadSafeReference::resolve<List>(std::shared_ptr<Database> const&);
+template object_store::Set ThreadSafeReference::resolve<object_store::Set>(std::shared_ptr<Database> const&);
+template OsDict ThreadSafeReference::resolve<OsDict>(std::shared_ptr<Database> const&);
+template Object ThreadSafeReference::resolve<Object>(std::shared_ptr<Database> const&);
 
-template bool ThreadSafeReference::is<std::shared_ptr<Realm>>() const;
+template bool ThreadSafeReference::is<std::shared_ptr<Database>>() const;
 template bool ThreadSafeReference::is<Results>() const;
 template bool ThreadSafeReference::is<List>() const;
 template bool ThreadSafeReference::is<object_store::Set>() const;

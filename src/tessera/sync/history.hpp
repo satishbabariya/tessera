@@ -12,13 +12,13 @@ namespace tessera {
 namespace sync {
 
 struct VersionInfo {
-    /// Realm snapshot version.
-    version_type realm_version = 0;
+    /// Database snapshot version.
+    version_type database_version = 0;
 
-    /// The synchronization version corresponding to `realm_version`.
+    /// The synchronization version corresponding to `database_version`.
     ///
     /// In the context of the client-side history type `sync_version.version`
-    /// will currently always be equal to `realm_version` and
+    /// will currently always be equal to `database_version` and
     /// `sync_version.salt` will always be zero.
     SaltedVersion sync_version = {0, 0};
 };

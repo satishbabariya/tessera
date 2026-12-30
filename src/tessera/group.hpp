@@ -63,7 +63,7 @@ public:
     /// written back to the same file. Tt is an error if the specified
     /// file does not already exist in the file system.
     ///
-    /// The file must contain a valid Realm database. In many cases invalidity
+    /// The file must contain a valid database. In many cases invalidity
     /// will be detected and cause the InvalidDatabase exception to be thrown,
     /// but you should not rely on it.
     ///
@@ -72,7 +72,7 @@ public:
     /// change the association between the Group instance and the file
     /// that was specified in the call to open().
     ///
-    /// A Realm file that contains a history (see Replication::HistoryType) may
+    /// A database file that contains a history (see Replication::HistoryType) may
     /// be opened via Group::open(), as long as the application can ensure that
     /// there is no concurrent access to the file (see below for more on
     /// concurrency).
@@ -85,7 +85,7 @@ public:
     /// Calling open() on a Group instance that is already in the
     /// attached state has undefined behavior.
     ///
-    /// Accessing a Realm database file through manual construction
+    /// Accessing a database file through manual construction
     /// of a Group object does not offer any level of thread safety or
     /// transaction safety. When any of those kinds of safety are a
     /// concern, consider using a DB instead. When accessing
@@ -107,7 +107,7 @@ public:
     /// read/write mode (mode_ReadWrite) was requested, and the file
     /// did not already exist.
     ///
-    /// \param file File system path to a Realm database file.
+    /// \param file File system path to a database file.
     ///
     /// \param encryption_key 32-byte key used to encrypt and decrypt
     /// the database file, or nullptr to disable encryption.
@@ -354,7 +354,7 @@ public:
     /// or nullptr to disable encryption.
     ///
     /// \param version If different from 0, the new file will be a full fledged
-    /// realm file with free list and history info. The version of the commit
+    /// database file with free list and history info. The version of the commit
     /// will be set to the value given here.
     ///
     /// \param write_history Indicates if you want the Sync Client History to
@@ -500,7 +500,7 @@ public:
     /// identical, the numbers will of course be equal.
     size_t get_used_space() const noexcept;
 
-    /// check that an already attached realm file is valid for read only access.
+    /// check that an already attached database file is valid for read only access.
     /// if not detach the file and throw a FileFormatUpgradeRequired.
     /// return the file format version.
     static int read_only_version_check(SlabAlloc& alloc, ref_type top_ref, const std::string& path);
@@ -544,7 +544,7 @@ private:
     SlabAlloc& m_alloc;
 
     int m_file_format_version;
-    /// `m_top` is the root node (or top array) of the Realm, and has the
+    /// `m_top` is the root node (or top array) of the database, and has the
     /// following layout:
     ///
     /// <pre>
@@ -682,7 +682,7 @@ private:
     void flush_accessors_for_commit();
 
     /// \brief The version of the format of the node structure (in file or in
-    /// memory) in use by Realm objects associated with this group.
+    /// memory) in use by Tessera objects associated with this group.
     ///
     /// Every group contains a file format version field, which is returned
     /// by this function. The file format version field is set to the file format
@@ -691,18 +691,18 @@ private:
     /// upgrade is required.
     ///
     /// A value of zero means that the file format is not yet decided. This is
-    /// only possible for empty Realms where top-ref is zero. (When group is created
+    /// only possible for empty databases where top-ref is zero. (When group is created
     /// with the unattached_tag). The version number will then be determined in the
     /// subsequent call to Group::open.
     ///
-    /// In shared mode (when a Realm file is opened via a DB instance)
+    /// In shared mode (when a database file is opened via a DB instance)
     /// it can happen that the file format is upgraded asyncronously (via
     /// another DB instance), and in that case the file format version
     /// field can get out of date, but only for a short while. It is always
     /// guaranteed to be, and remain up to date after the opening process completes
     /// (when DB::do_open() returns).
     ///
-    /// An empty Realm file (one whose top-ref is zero) may specify a file
+    /// An empty database file (one whose top-ref is zero) may specify a file
     /// format version of zero to indicate that the format is not yet
     /// decided. In that case the file format version must be changed to a proper
     /// before the opening process completes (Group::open() or DB::open()).
@@ -719,7 +719,7 @@ private:
     ///     string. Bumped to 3 because of null support of String columns and
     ///     because of new format of index.
     ///
-    ///   4 Introduction of optional in-Realm history of changes (additional
+    ///   4 Introduction of optional in-database history of changes (additional
     ///     entries in Group::m_top). Since this change is not forward
     ///     compatible, the file format version had to be bumped. This change is
     ///     implemented in a way that achieves backwards compatibility with
@@ -730,7 +730,7 @@ private:
     ///     automatically upgraded Timestamp columns.
     ///
     ///   6 Introduced a new structure for the StringIndex. Moved the commit
-    ///     logs into the Realm file. Changes to the transaction log format
+    ///     logs into the database file. Changes to the transaction log format
     ///     including reshuffling instructions. This is the format used in
     ///     milestone 2.0.0.
     ///

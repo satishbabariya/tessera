@@ -23,52 +23,52 @@
 #include <thread>
 
 namespace tessera {
-class Realm;
+class Database;
 
 namespace util {
 class Scheduler;
 }
 
 namespace _impl {
-// WeakRealmNotifier stores a weak reference to a Realm instance, along with all of
-// the information about a Realm that needs to be accessed from other threads.
-// This is needed to avoid forming strong references to the Realm instances on
+// WeakDatabaseNotifier stores a weak reference to a Database instance, along with all of
+// the information about a database that needs to be accessed from other threads.
+// This is needed to avoid forming strong references to the Database instances on
 // other threads, which can produce deadlocks when the last strong reference to
-// a Realm instance is released from within a function holding the cache lock.
-class WeakRealmNotifier {
+// a Database instance is released from within a function holding the cache lock.
+class WeakDatabaseNotifier {
 public:
-    WeakRealmNotifier(const std::shared_ptr<Realm>& realm, bool cache);
-    ~WeakRealmNotifier();
+    WeakDatabaseNotifier(const std::shared_ptr<Database>& database, bool cache);
+    ~WeakDatabaseNotifier();
 
-    // Get a strong reference to the cached realm
-    std::shared_ptr<Realm> realm() const
+    // Get a strong reference to the cached database
+    std::shared_ptr<Database> database() const
     {
-        return m_realm.lock();
+        return m_database.lock();
     }
 
-    // Has the Realm instance been destroyed?
+    // Has the Database instance been destroyed?
     bool expired() const
     {
-        return m_realm.expired();
+        return m_database.expired();
     }
 
-    // Is this a WeakRealmNotifier for the given Realm instance?
-    bool is_for_realm(Realm* realm) const
+    // Is this a WeakDatabaseNotifier for the given Database instance?
+    bool is_for_database(Database* database) const
     {
-        return realm == m_realm_key;
+        return database == m_database_key;
     }
     bool is_cached_for_scheduler(std::shared_ptr<util::Scheduler> scheduler) const;
     bool scheduler_is_on_thread() const;
 
-    // Invoke m_realm.notify() on the Realm's thread via the scheduler.
+    // Invoke m_database.notify() on the database's thread via the scheduler.
     void notify();
 
-    // Bind this notifier to the Realm's scheduler.
+    // Bind this notifier to the database's scheduler.
     void bind_to_scheduler();
 
 private:
-    std::weak_ptr<Realm> m_realm;
-    void* m_realm_key;
+    std::weak_ptr<Database> m_database;
+    void* m_database_key;
     bool m_cache = false;
     std::shared_ptr<util::Scheduler> m_scheduler;
 };

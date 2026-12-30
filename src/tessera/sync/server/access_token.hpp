@@ -15,7 +15,7 @@ namespace sync {
 using UserIdent = std::string;
 using AppIdent = std::string;
 using SyncLabel = std::string;
-using RealmFileIdent = std::string; // path
+using DatabaseFileIdent = std::string; // path
 
 struct AccessToken {
     class Verifier;
@@ -45,7 +45,7 @@ struct AccessToken {
     /// If the access token is missing a 'path' field, the permissions encoded
     /// therein are presumed to be valid for ALL paths! I.e. the user is an
     /// admin or global listener.
-    util::Optional<RealmFileIdent> path;
+    util::Optional<DatabaseFileIdent> path;
 
     /// The number of seconds since Jan 1 00:00:00 UTC 1970 (UNIX epoch)
     /// according to the Gregorian calendar, and while not taking leap seconds

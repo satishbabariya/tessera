@@ -19,7 +19,7 @@
 #include <tessera/object-store/object.hpp>
 
 #include <tessera/object-store/impl/object_notifier.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
 
@@ -34,14 +34,14 @@ CreatePolicy CreatePolicy::UpdateAll = {/*.create =*/true, /*.copy =*/true, /*.u
 CreatePolicy CreatePolicy::UpdateModified = {/*.create =*/true, /*.copy =*/true, /*.update =*/true, /*.diff =*/true};
 CreatePolicy CreatePolicy::SetLink = {/*.create =*/true, /*.copy =*/false, /*.update =*/false, /*.diff =*/false};
 
-Object Object::freeze(std::shared_ptr<Realm> frozen_realm) const
+Object Object::freeze(std::shared_ptr<Database> frozen_database) const
 {
-    return Object(frozen_realm, frozen_realm->import_copy_of(m_obj));
+    return Object(frozen_database, frozen_database->import_copy_of(m_obj));
 }
 
 bool Object::is_frozen() const noexcept
 {
-    return m_realm->is_frozen();
+    return m_database->is_frozen();
 }
 
 InvalidatedObjectException::InvalidatedObjectException(const std::string& object_type)
@@ -91,59 +91,59 @@ ModifyPrimaryKeyException::ModifyPrimaryKeyException(const std::string& object_t
 }
 
 template <typename Key>
-static const ObjectSchema* find_object_schema(Realm& realm, Key key)
+static const ObjectSchema* find_object_schema(Database& database, Key key)
 {
-    auto object_schema = realm.schema().find(key);
-    TESSERA_ASSERT(object_schema != realm.schema().end());
+    auto object_schema = database.schema().find(key);
+    TESSERA_ASSERT(object_schema != database.schema().end());
     return &*object_schema;
 }
 
-static const ObjectSchema* find_object_schema(Realm& realm, Obj const& o)
+static const ObjectSchema* find_object_schema(Database& database, Obj const& o)
 {
     auto table = o.get_table();
     if (!table) {
         return nullptr;
     }
-    TESSERA_ASSERT(&realm.read_group() == _impl::TableFriend::get_parent_group(*table));
-    auto object_schema = realm.schema().find(ObjectStore::object_type_for_table_name(table->get_name()));
-    TESSERA_ASSERT(object_schema != realm.schema().end());
+    TESSERA_ASSERT(&database.read_group() == _impl::TableFriend::get_parent_group(*table));
+    auto object_schema = database.schema().find(ObjectStore::object_type_for_table_name(table->get_name()));
+    TESSERA_ASSERT(object_schema != database.schema().end());
     return &*object_schema;
 }
 
-Object::Object(std::shared_ptr<Realm> r, const ObjectSchema* s, Obj const& o)
-    : m_realm(std::move(r))
+Object::Object(std::shared_ptr<Database> r, const ObjectSchema* s, Obj const& o)
+    : m_database(std::move(r))
     , m_obj(o)
     , m_object_schema(s)
 {
 }
 
-Object::Object(const std::shared_ptr<Realm>& r, ObjectSchema const& s, Obj const& o)
+Object::Object(const std::shared_ptr<Database>& r, ObjectSchema const& s, Obj const& o)
     : Object(r, &s, o)
 {
 }
 
-Object::Object(const std::shared_ptr<Realm>& r, Obj const& o)
+Object::Object(const std::shared_ptr<Database>& r, Obj const& o)
     : Object(r, find_object_schema(*r, o), o)
 {
 }
 
 template <typename Key>
-Object::Object(const std::shared_ptr<Realm>& r, const ObjectSchema* s, Key key)
+Object::Object(const std::shared_ptr<Database>& r, const ObjectSchema* s, Key key)
     : Object(r, s, r->read_group().get_table(s->table_key)->get_object(key))
 {
 }
 
-Object::Object(const std::shared_ptr<Realm>& r, StringData object_type, ObjKey key)
+Object::Object(const std::shared_ptr<Database>& r, StringData object_type, ObjKey key)
     : Object(r, find_object_schema(*r, object_type), key)
 {
 }
 
-Object::Object(const std::shared_ptr<Realm>& r, StringData object_type, size_t index)
+Object::Object(const std::shared_ptr<Database>& r, StringData object_type, size_t index)
     : Object(r, find_object_schema(*r, object_type), index)
 {
 }
 
-Object::Object(const std::shared_ptr<Realm>& r, ObjLink link)
+Object::Object(const std::shared_ptr<Database>& r, ObjLink link)
     : Object(r, find_object_schema(*r, link.get_table_key()), r->read_group().get_object(link))
 {
 }
@@ -159,17 +159,17 @@ NotificationToken Object::add_notification_callback(CollectionChangeCallback cal
                                                     std::optional<KeyPathArray> key_path_array) &
 {
     verify_attached();
-    m_realm->verify_notifications_available();
+    m_database->verify_notifications_available();
     if (!m_notifier) {
-        m_notifier = std::make_shared<_impl::ObjectNotifier>(m_realm, m_obj);
-        _impl::RealmCoordinator::register_notifier(m_notifier);
+        m_notifier = std::make_shared<_impl::ObjectNotifier>(m_database, m_obj);
+        _impl::DatabaseCoordinator::register_notifier(m_notifier);
     }
     return {m_notifier, m_notifier->add_callback(std::move(callback), std::move(key_path_array))};
 }
 
 void Object::verify_attached() const
 {
-    m_realm->verify_thread();
+    m_database->verify_thread();
     if (!m_obj.is_valid()) {
         throw InvalidatedObjectException(m_object_schema->name);
     }
@@ -187,13 +187,13 @@ Property const& Object::property_for_name(StringData prop_name) const
 void Object::validate_property_for_setter(Property const& property) const
 {
     verify_attached();
-    m_realm->verify_in_write();
+    m_database->verify_in_write();
 
     // Modifying primary keys is allowed in migrations to make it possible to
     // add a new primary key to a type (or change the property type), but it
     // is otherwise considered the immutable identity of the row
     if (property.is_primary) {
-        if (!m_realm->is_in_migration())
+        if (!m_database->is_in_migration())
             throw ModifyPrimaryKeyException(m_object_schema->name, property.name);
         // Modifying the PK property while it's the PK will corrupt the table,
         // so remove it and then restore it at the end of the migration (which will rebuild the table)

@@ -294,7 +294,7 @@ TEST(Dictionary_Clear)
 TEST(Dictionary_Transaction)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     ObjKey k0, k2;
     ColKey col_dict;
@@ -357,7 +357,7 @@ TEST(Dictionary_Transaction)
 TEST(Dictionary_Aggregate)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     auto tr = db->start_write();
     auto foo = tr->add_table("foo");
@@ -666,7 +666,7 @@ NONCONCURRENT_TEST(Dictionary_HashRandomOpsTransaction)
 {
     ModelDict model;
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     auto tr = db->start_write();
     ColKey col_dict;
@@ -719,7 +719,7 @@ static void do_Dictionary_HashCollisionTransaction(tessera::test_util::unit_test
                                                    int64_t nb_entries)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
 
     {

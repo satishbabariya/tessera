@@ -63,8 +63,8 @@ struct IncompatibleLockFile : FileAccessError {
 };
 
 /// Thrown by DB::create() if the type of history
-/// (Replication::HistoryType) in the opened Realm file is incompatible with the
-/// mode in which the Realm file is opened. For example, if there is a mismatch
+/// (Replication::HistoryType) in the opened database file is incompatible with the
+/// mode in which the database file is opened. For example, if there is a mismatch
 /// between the history type in the file, and the history type associated with
 /// the replication plugin passed to DB::create().
 ///
@@ -74,7 +74,7 @@ struct IncompatibleLockFile : FileAccessError {
 struct IncompatibleHistories : FileAccessError {
     IncompatibleHistories(const std::string& msg, const std::string& path)
         : FileAccessError(ErrorCodes::IncompatibleHistories,
-                          msg + " Synchronized Realms cannot be opened in non-sync mode, and vice versa.", path)
+                          msg + " Synchronized databases cannot be opened in non-sync mode, and vice versa.", path)
     {
     }
 };
@@ -85,7 +85,7 @@ struct IncompatibleHistories : FileAccessError {
 /// want automatic upgrades to be performed. This exception indicates that until
 /// an upgrade of the file format is performed, the database will be unavailable
 /// for read or write operations.
-/// It will also be thrown if a realm which requires upgrade is opened in read-only
+/// It will also be thrown if a database which requires upgrade is opened in read-only
 /// mode (Group::open).
 struct FileFormatUpgradeRequired : FileAccessError {
     FileFormatUpgradeRequired(const std::string& path)
@@ -102,7 +102,7 @@ struct FileFormatUpgradeRequired : FileAccessError {
 /// use, you only need a single DB object per file. Methods on the DB
 /// object are thread-safe.
 ///
-/// Realm has 3 types of Transactions:
+/// Tessera has 3 types of Transactions:
 /// * A frozen transaction allows read only access
 /// * A read transaction allows read only access but can be promoted
 ///   to a write transaction.
@@ -134,8 +134,8 @@ public:
                         const DBOptions& options = DBOptions());
     static DBRef create(BinaryData, bool take_ownership = true);
     static DBRef create(std::unique_ptr<Replication> repl, const DBOptions& options = DBOptions());
-    // file is used to set the `db_path` used to register and associate a users's SyncSession with the Realm path (see
-    // SyncUser::register_session) SyncSession::path() relies on the registered `m_db->get_path`
+    // file is used to set the `db_path` used to register and associate a users's SyncSession with the database path
+    // (see SyncUser::register_session) SyncSession::path() relies on the registered `m_db->get_path`
     static DBRef create_in_memory(std::unique_ptr<Replication> repl, const std::string& file,
                                   const DBOptions& options = DBOptions());
 
@@ -390,15 +390,15 @@ public:
     /// import takes ownership of all other accessors (if any) being created as
     /// part of the import.
 
-    // Try to grab an exclusive lock of the given realm path's lock file. If the lock
+    // Try to grab an exclusive lock of the given database path's lock file. If the lock
     // can be acquired, the callback will be executed with the lock and then return true.
     // Otherwise false will be returned directly.
     // The lock taken precludes races with other threads or processes accessing the
     // files through a DB.
-    // It is safe to delete/replace realm files inside the callback.
+    // It is safe to delete/replace database files inside the callback.
     // WARNING: It is not safe to delete the lock file in the callback.
-    using CallbackWithLock = util::FunctionRef<void(const std::string& realm_path)>;
-    static bool call_with_lock(const std::string& realm_path, CallbackWithLock&& callback);
+    using CallbackWithLock = util::FunctionRef<void(const std::string& database_path)>;
+    static bool call_with_lock(const std::string& database_path, CallbackWithLock&& callback);
 
     enum CoreFileType : uint8_t {
         Lock,
@@ -408,25 +408,25 @@ public:
         Log,
     };
 
-    /// Get the path for the given type of file for a base Realm file path.
-    /// \param realm_path The path for the main Realm file.
+    /// Get the path for the given type of file for a base database file path.
+    /// \param database_path The path for the main database file.
     /// \param type The type of associated file to get the path for.
     /// \return The base path with the appropriate type-specific suffix appended to it.
-    static std::string get_core_file(const std::string& realm_path, CoreFileType type);
+    static std::string get_core_file(const std::string& database_path, CoreFileType type);
 
-    /// Delete a Realm file and all associated control files.
+    /// Delete a database file and all associated control files.
     ///
     /// This function does not perform any locking and requires external
     /// synchronization to ensure that it is safe to call. If called within
     /// call_with_lock(), \p delete_lockfile must be false as the lockfile is not
     /// safe to delete while it is in use.
     ///
-    /// \param base_path The Realm file to delete, which auxiliary file paths will be derived from.
-    /// \param[out] did_delete_realm If non-null, will be set to true if the Realm file was deleted (even if a
+    /// \param base_path The database file to delete, which auxiliary file paths will be derived from.
+    /// \param[out] did_delete_database If non-null, will be set to true if the database file was deleted (even if a
     ///             subsequent deletion failed)
     /// \param delete_lockfile By default the lock file is not deleted as it is unsafe to
     ///        do so. If this is true, the lock file is deleted along with the other files.
-    static void delete_files(const std::string& base_path, bool* did_delete_realm = nullptr,
+    static void delete_files(const std::string& base_path, bool* did_delete_database = nullptr,
                              bool delete_lockfile = false);
 
     /// Mark this DB as the sync agent for the file.
@@ -514,7 +514,7 @@ private:
     bool m_is_sync_agent = false;
     // Id for this DB to be used in logging. We will just use some bits from the pointer.
     // The path cannot be used as this would not allow us to distinguish between two DBs opening
-    // the same realm.
+    // the same database.
     unsigned m_log_id;
 
     /// Attach this DB instance to the specified database file.
@@ -528,7 +528,7 @@ private:
     /// specify the same durability level, otherwise an exception will be
     /// thrown.
     ///
-    /// \param file Filesystem path to a Realm database file.
+    /// \param file Filesystem path to a database file.
     ///
     /// \param options See DBOptions for details of each option.
     /// Sensible defaults are provided if this parameter is left out.
@@ -543,7 +543,7 @@ private:
     ///
     /// \throw LogicError if both DBOptions::allow_upgrade and is_immutable is true.
     /// \throw UnsupportedFileFormatVersion if the file format version or
-    /// history schema version is one which this version of Realm does not know
+    /// history schema version is one which this version of Tessera does not know
     /// how to migrate from.
     void open(const std::string& file, const DBOptions& options = DBOptions()) REQUIRES(!m_mutex);
     void open(BinaryData, bool take_ownership = true) REQUIRES(!m_mutex);

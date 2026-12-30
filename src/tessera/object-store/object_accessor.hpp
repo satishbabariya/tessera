@@ -30,7 +30,7 @@
 #include <tessera/object-store/object_store.hpp>
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/util/assert.hpp>
 #include <tessera/util/optional.hpp>
@@ -145,7 +145,7 @@ void Object::set_property_value_impl(ContextType& ctx, const Property& property,
             throw ReadOnlyPropertyException(m_object_schema->name, property.name);
 
         ContextType child_ctx(ctx, m_obj, property);
-        List list(m_realm, m_obj, col);
+        List list(m_database, m_obj, col);
         list.assign(child_ctx, value, policy);
         ctx.did_change();
         return;
@@ -153,7 +153,7 @@ void Object::set_property_value_impl(ContextType& ctx, const Property& property,
 
     if (is_dictionary(property.type)) {
         ContextType child_ctx(ctx, m_obj, property);
-        object_store::Dictionary dict(m_realm, m_obj, col);
+        object_store::Dictionary dict(m_database, m_obj, col);
         dict.assign(child_ctx, value, policy);
         ctx.did_change();
         return;
@@ -164,7 +164,7 @@ void Object::set_property_value_impl(ContextType& ctx, const Property& property,
             throw ReadOnlyPropertyException(m_object_schema->name, property.name);
 
         ContextType child_ctx(ctx, m_obj, property);
-        object_store::Set set(m_realm, m_obj, col);
+        object_store::Set set(m_database, m_obj, col);
         set.assign(child_ctx, value, policy);
         ctx.did_change();
         return;
@@ -175,7 +175,7 @@ void Object::set_property_value_impl(ContextType& ctx, const Property& property,
         if (new_val.is_type(type_Dictionary)) {
             ContextType child_ctx(ctx, m_obj, property);
             m_obj.set_collection(col, CollectionType::Dictionary);
-            object_store::Dictionary dict(m_realm, m_obj, col);
+            object_store::Dictionary dict(m_database, m_obj, col);
             dict.assign(child_ctx, value, policy);
             ctx.did_change();
             return;
@@ -183,7 +183,7 @@ void Object::set_property_value_impl(ContextType& ctx, const Property& property,
         if (new_val.is_type(type_List)) {
             ContextType child_ctx(ctx, m_obj, property);
             m_obj.set_collection(col, CollectionType::List);
-            List list(m_realm, m_obj, col);
+            List list(m_database, m_obj, col);
             list.assign(child_ctx, value, policy);
             ctx.did_change();
             return;
@@ -214,11 +214,11 @@ ValueType Object::get_property_value_impl(ContextType& ctx, const Property& prop
     if (is_nullable(property.type) && m_obj.is_null(column))
         return ctx.null_value();
     if (is_array(property.type) && property.type != PropertyType::LinkingObjects)
-        return ctx.box(List(m_realm, m_obj, column));
+        return ctx.box(List(m_database, m_obj, column));
     if (is_set(property.type) && property.type != PropertyType::LinkingObjects)
-        return ctx.box(object_store::Set(m_realm, m_obj, column));
+        return ctx.box(object_store::Set(m_database, m_obj, column));
     if (is_dictionary(property.type))
-        return ctx.box(object_store::Dictionary(m_realm, m_obj, column));
+        return ctx.box(object_store::Dictionary(m_database, m_obj, column));
 
     switch (property.type & ~PropertyType::Flags) {
         case PropertyType::Bool:
@@ -247,22 +247,22 @@ ValueType Object::get_property_value_impl(ContextType& ctx, const Property& prop
         case PropertyType::Mixed: {
             Mixed value = m_obj.get<Mixed>(column);
             if (value.is_type(type_Dictionary)) {
-                return ctx.box(object_store::Dictionary(m_realm, m_obj, column));
+                return ctx.box(object_store::Dictionary(m_database, m_obj, column));
             }
             if (value.is_type(type_List)) {
-                return ctx.box(List(m_realm, m_obj, column));
+                return ctx.box(List(m_database, m_obj, column));
             }
             return ctx.box(value);
         }
         case PropertyType::Object: {
-            auto linkObjectSchema = m_realm->schema().find(property.object_type);
+            auto linkObjectSchema = m_database->schema().find(property.object_type);
             auto linked = const_cast<Obj&>(m_obj).get_linked_object(column);
-            return ctx.box(Object(m_realm, *linkObjectSchema, linked));
+            return ctx.box(Object(m_database, *linkObjectSchema, linked));
         }
         case PropertyType::LinkingObjects: {
-            auto target_object_schema = m_realm->schema().find(property.object_type);
+            auto target_object_schema = m_database->schema().find(property.object_type);
             auto link_property = target_object_schema->property_for_name(property.link_origin_property_name);
-            return ctx.box(Results(m_realm, m_obj, target_object_schema->table_key, link_property->column_key));
+            return ctx.box(Results(m_database, m_obj, target_object_schema->table_key, link_property->column_key));
         }
         default:
             TESSERA_UNREACHABLE();
@@ -270,12 +270,12 @@ ValueType Object::get_property_value_impl(ContextType& ctx, const Property& prop
 }
 
 template <typename ValueType, typename ContextType>
-Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, StringData object_type, ValueType value,
-                      CreatePolicy policy, ObjKey current_obj, Obj* out_row)
+Object Object::create(ContextType& ctx, std::shared_ptr<Database> const& database, StringData object_type,
+                      ValueType value, CreatePolicy policy, ObjKey current_obj, Obj* out_row)
 {
-    auto object_schema = realm->schema().find(object_type);
-    TESSERA_ASSERT(object_schema != realm->schema().end());
-    return create(ctx, realm, *object_schema, value, policy, current_obj, out_row);
+    auto object_schema = database->schema().find(object_type);
+    TESSERA_ASSERT(object_schema != database->schema().end());
+    return create(ctx, database, *object_schema, value, policy, current_obj, out_row);
 }
 
 template <typename ValueType, typename ContextType>
@@ -289,10 +289,10 @@ Mixed as_mixed(ContextType& ctx, ValueType& value, PropertyType type)
 }
 
 template <typename ValueType, typename ContextType>
-Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, ObjectSchema const& object_schema,
+Object Object::create(ContextType& ctx, std::shared_ptr<Database> const& database, ObjectSchema const& object_schema,
                       ValueType value, CreatePolicy policy, ObjKey current_obj, Obj* out_row)
 {
-    realm->verify_in_write();
+    database->verify_in_write();
 
     // When setting each property, we normally want to skip over the primary key
     // as that's set as part of object creation. However, during migrations the
@@ -305,7 +305,7 @@ Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, Obj
     bool created = false;
 
     Obj obj;
-    auto table = realm->read_group().get_table(object_schema.table_key);
+    auto table = database->read_group().get_table(object_schema.table_key);
 
     // Asymmetric objects cannot be updated through Object::create.
     if (object_schema.table_type == ObjectSchema::ObjectType::TopLevelAsymmetric) {
@@ -330,7 +330,7 @@ Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, Obj
         // create_object_with_primary_key(), and creating duplicate primary keys is allowed as
         // long as they're unique by the end of the migration.
         if (table->get_primary_key_column() == ColKey{}) {
-            TESSERA_ASSERT(realm->is_in_migration());
+            TESSERA_ASSERT(database->is_in_migration());
             if (policy.update) {
                 if (auto key = get_for_primary_key_in_migration(ctx, *table, *primary_prop, *primary_value))
                     obj = table->get_object(key);
@@ -341,7 +341,7 @@ Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, Obj
         else {
             obj = table->create_object_with_primary_key(as_mixed(ctx, primary_value, primary_prop->type), &created);
             if (!created && !policy.update) {
-                if (!realm->is_in_migration()) {
+                if (!database->is_in_migration()) {
                     auto pk_val = primary_value ? ctx.print(*primary_value) : "null";
                     throw ObjectAlreadyExists(object_schema.name, pk_val);
                 }
@@ -366,7 +366,7 @@ Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, Obj
         created = !policy.diff || !current_obj;
     }
 
-    Object object(realm, object_schema, obj);
+    Object object(database, object_schema, obj);
     // KVO in Cocoa requires that the obj ivar on the wrapper object be set
     // *before* we start setting the properties, so it passes in a pointer to
     // that.
@@ -404,16 +404,16 @@ Object Object::create(ContextType& ctx, std::shared_ptr<Realm> const& realm, Obj
 }
 
 template <typename ValueType, typename ContextType>
-Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> const& realm, StringData object_type,
-                                   ValueType primary_value)
+Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Database> const& database,
+                                   StringData object_type, ValueType primary_value)
 {
-    auto object_schema = realm->schema().find(object_type);
-    TESSERA_ASSERT(object_schema != realm->schema().end());
-    return get_for_primary_key(ctx, realm, *object_schema, primary_value);
+    auto object_schema = database->schema().find(object_type);
+    TESSERA_ASSERT(object_schema != database->schema().end());
+    return get_for_primary_key(ctx, database, *object_schema, primary_value);
 }
 
 template <typename ValueType, typename ContextType>
-Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> const& realm,
+Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Database> const& database,
                                    const ObjectSchema& object_schema, ValueType primary_value)
 {
     auto primary_prop = object_schema.primary_key_property();
@@ -423,9 +423,9 @@ Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> cons
 
     TableRef table;
     if (object_schema.table_key)
-        table = realm->read_group().get_table(object_schema.table_key);
+        table = database->read_group().get_table(object_schema.table_key);
     if (!table)
-        return Object(realm, object_schema, Obj());
+        return Object(database, object_schema, Obj());
     if (ctx.is_null(primary_value) && !is_nullable(primary_prop->type))
         throw NotNullable(util::format("Invalid null value for non-nullable primary key '%1.%2'.", object_schema.name,
                                        primary_prop->name));
@@ -434,7 +434,7 @@ Object Object::get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> cons
         return Mixed(ctx.template unbox<NonObjTypeT<decltype(*t)>>(primary_value));
     });
     auto key = table->find_primary_key(primary_key_value);
-    return Object(realm, object_schema, key ? table->get_object(key) : Obj{});
+    return Object(database, object_schema, key ? table->get_object(key) : Obj{});
 }
 
 template <typename ValueType, typename ContextType>

@@ -46,7 +46,7 @@ std::string format(const char* fmt, Args&&... args);
 
 class ObjectStore {
 public:
-    // Schema version used for uninitialized Realms
+    // Schema version used for uninitialized databases
     static constexpr uint64_t NotVersioned = std::numeric_limits<uint64_t>::max();
 
     // get the last set schema version
@@ -79,7 +79,7 @@ public:
     // check if changes is empty, and throw an exception if not
     static void verify_no_changes_required(std::vector<SchemaChange> const& changes);
 
-    // updates a Realm from old_schema to the given target schema, creating and updating tables as needed
+    // updates a database from old_schema to the given target schema, creating and updating tables as needed
     // passed in target schema is updated with the correct column mapping
     // optionally runs migration function if schema is out of date
     // NOTE: must be performed within a write transaction

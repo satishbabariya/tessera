@@ -35,7 +35,7 @@
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/class.hpp>
 #include <tessera/object-store/thread_safe_reference.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/util/event_loop_dispatcher.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
@@ -66,14 +66,14 @@
 namespace tessera {
 class TestHelper {
 public:
-    static DBRef& get_db(SharedRealm const& shared_realm)
+    static DBRef& get_db(SharedDatabase const& shared_database)
     {
-        return Realm::Internal::get_db(*shared_realm);
+        return Database::Internal::get_db(*shared_database);
     }
 
-    static void begin_read(SharedRealm const& shared_realm, VersionID version)
+    static void begin_read(SharedDatabase const& shared_database, VersionID version)
     {
-        Realm::Internal::begin_read(*shared_realm, version);
+        Database::Internal::begin_read(*shared_database, version);
     }
 };
 
@@ -117,7 +117,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("Shareddatabase: get_shared_realm()") {
+TEST_CASE("SharedDatabase: get_shared_database()") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{
@@ -126,77 +126,77 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
 
     SECTION("should return the same instance when caching is enabled") {
         config.cache = true;
-        auto realm1 = Realm::get_shared_realm(config);
-        auto realm2 = Realm::get_shared_realm(config);
-        REQUIRE(realm1.get() == realm2.get());
+        auto database1 = Database::get_shared_database(config);
+        auto database2 = Database::get_shared_database(config);
+        REQUIRE(database1.get() == database2.get());
     }
 
     SECTION("should return different instances when caching is disabled") {
         config.cache = false;
-        auto realm1 = Realm::get_shared_realm(config);
-        auto realm2 = Realm::get_shared_realm(config);
-        REQUIRE(realm1.get() != realm2.get());
+        auto database1 = Database::get_shared_database(config);
+        auto database2 = Database::get_shared_database(config);
+        REQUIRE(database1.get() != database2.get());
     }
 
     SECTION("should validate that the config is sensible") {
         SECTION("bad encryption key") {
             config.encryption_key = std::vector<char>(2, 0);
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), InvalidEncryptionKey,
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), InvalidEncryptionKey,
                               "Encryption key must be 64 bytes.");
         }
 
         SECTION("schema without schema version") {
             config.schema_version = ObjectStore::NotVersioned;
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
                               "A schema version must be specified when the schema is specified");
         }
 
         SECTION("migration function for immutable") {
             config.schema_mode = SchemaMode::Immutable;
             config.migration_function = [](auto, auto, auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in immutable mode do not use a migration function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in immutable mode do not use a migration function");
         }
 
         SECTION("migration function for read-only") {
             config.schema_mode = SchemaMode::ReadOnly;
             config.migration_function = [](auto, auto, auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in read-only mode do not use a migration function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in read-only mode do not use a migration function");
         }
 
         SECTION("migration function for additive discovered") {
             config.schema_mode = SchemaMode::AdditiveDiscovered;
             config.migration_function = [](auto, auto, auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in Additive-only schema mode do not use a migration function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in Additive-only schema mode do not use a migration function");
         }
 
         SECTION("migration function for additive explicit") {
             config.schema_mode = SchemaMode::AdditiveExplicit;
             config.migration_function = [](auto, auto, auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in Additive-only schema mode do not use a migration function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in Additive-only schema mode do not use a migration function");
         }
 
         SECTION("initialization function for immutable") {
             config.schema_mode = SchemaMode::Immutable;
             config.initialization_function = [](auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in immutable mode do not use an initialization function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in immutable mode do not use an initialization function");
         }
 
         SECTION("initialization function for read-only") {
             config.schema_mode = SchemaMode::ReadOnly;
             config.initialization_function = [](auto) {};
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Realms opened in read-only mode do not use an initialization function");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Databases opened in read-only mode do not use an initialization function");
         }
-        SECTION("in-memory encrypted realms are rejected") {
+        SECTION("in-memory encrypted databases are rejected") {
             config.in_memory = true;
             config.encryption_key = make_test_encryption_key();
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalCombination,
-                              "Encryption is not supported for in-memory realms");
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalCombination,
+                              "Encryption is not supported for in-memory databases");
         }
     }
 
@@ -204,40 +204,40 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         config.encryption_key.clear(); // may be set already when encrypting all
 
         SECTION("schema version") {
-            auto realm = Realm::get_shared_realm(config);
+            auto database = Database::get_shared_database(config);
             config.schema_version = 2;
             REQUIRE_EXCEPTION(
-                Realm::get_shared_realm(config), MismatchedConfig,
+                Database::get_shared_database(config), MismatchedConfig,
                 Catch::Matchers::Matches("database at path '.*' already opened with different schema version."));
 
             config.schema = util::none;
             config.schema_version = ObjectStore::NotVersioned;
-            REQUIRE_NOTHROW(Realm::get_shared_realm(config));
+            REQUIRE_NOTHROW(Database::get_shared_database(config));
         }
 
         SECTION("schema mode") {
-            auto realm = Realm::get_shared_realm(config);
+            auto database = Database::get_shared_database(config);
             config.schema_mode = SchemaMode::Manual;
             REQUIRE_EXCEPTION(
-                Realm::get_shared_realm(config), MismatchedConfig,
+                Database::get_shared_database(config), MismatchedConfig,
                 Catch::Matchers::Matches("database at path '.*' already opened with a different schema mode."));
         }
 
         SECTION("durability") {
-            auto realm = Realm::get_shared_realm(config);
+            auto database = Database::get_shared_database(config);
             config.in_memory = true;
             REQUIRE_EXCEPTION(
-                Realm::get_shared_realm(config), MismatchedConfig,
+                Database::get_shared_database(config), MismatchedConfig,
                 Catch::Matchers::Matches("database at path '.*' already opened with different inMemory settings."));
         }
 
         SECTION("schema") {
-            auto realm = Realm::get_shared_realm(config);
+            auto database = Database::get_shared_database(config);
             config.schema = Schema{
                 {"object", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}},
             };
             REQUIRE_EXCEPTION(
-                Realm::get_shared_realm(config), SchemaMismatch,
+                Database::get_shared_database(config), SchemaMismatch,
                 Catch::Matchers::ContainsSubstring("Migration is required due to the following errors:"));
         }
     }
@@ -255,7 +255,7 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         };
 
         tessera::util::make_dir(config.path + ".note");
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         auto fallback_file = util::format("%1tessera_%2.note", fallback_dir,
                                           std::hash<std::string>()(config.path)); // Mirror internal implementation
         REQUIRE(util::File::exists(fallback_file));
@@ -274,7 +274,7 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         };
 
         tessera::util::make_dir(config.path + ".note");
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         auto fallback_file = util::format("%1/tessera_%2.note", fallback_dir,
                                           std::hash<std::string>()(config.path)); // Mirror internal implementation
         REQUIRE(util::File::exists(fallback_file));
@@ -288,11 +288,11 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
             Schema{{"object",
                     {{"value", PropertyType::Int}},
                     {{"invalid backlink", PropertyType::LinkingObjects | PropertyType::Array, "object", "value"}}}};
-        REQUIRE_THROWS_CONTAINING(Realm::get_shared_realm(config), "origin of linking objects property");
+        REQUIRE_THROWS_CONTAINING(Database::get_shared_database(config), "origin of linking objects property");
     }
 
     SECTION("should apply the schema if one is supplied") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         {
             Group g(config.path, config.encryption_key.data());
@@ -307,47 +307,51 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
             {"object", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}},
         };
         bool migration_called = false;
-        config.migration_function = [&](SharedRealm old_realm, SharedRealm new_realm, Schema&) {
+        config.migration_function = [&](SharedDatabase old_database, SharedDatabase new_database, Schema&) {
             migration_called = true;
-            REQUIRE_FALSE(old_realm->auto_refresh());
-            REQUIRE(ObjectStore::table_for_object_type(old_realm->read_group(), "object")->get_column_count() == 1);
-            REQUIRE(ObjectStore::table_for_object_type(new_realm->read_group(), "object")->get_column_count() == 2);
+            REQUIRE_FALSE(old_database->auto_refresh());
+            REQUIRE(ObjectStore::table_for_object_type(old_database->read_group(), "object")->get_column_count() ==
+                    1);
+            REQUIRE(ObjectStore::table_for_object_type(new_database->read_group(), "object")->get_column_count() ==
+                    2);
         };
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
         REQUIRE(migration_called);
     }
 
     SECTION("should properly roll back from migration errors") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema_version = 2;
         config.schema = Schema{
             {"object", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}},
         };
         bool migration_called = false;
-        config.migration_function = [&](SharedRealm old_realm, SharedRealm new_realm, Schema&) {
-            REQUIRE_FALSE(old_realm->auto_refresh());
-            REQUIRE(ObjectStore::table_for_object_type(old_realm->read_group(), "object")->get_column_count() == 1);
-            REQUIRE(ObjectStore::table_for_object_type(new_realm->read_group(), "object")->get_column_count() == 2);
+        config.migration_function = [&](SharedDatabase old_database, SharedDatabase new_database, Schema&) {
+            REQUIRE_FALSE(old_database->auto_refresh());
+            REQUIRE(ObjectStore::table_for_object_type(old_database->read_group(), "object")->get_column_count() ==
+                    1);
+            REQUIRE(ObjectStore::table_for_object_type(new_database->read_group(), "object")->get_column_count() ==
+                    2);
             if (!migration_called) {
                 migration_called = true;
                 throw "error";
             }
         };
-        REQUIRE_THROWS_WITH(Realm::get_shared_realm(config), "error");
+        REQUIRE_THROWS_WITH(Database::get_shared_database(config), "error");
         REQUIRE(migration_called);
-        REQUIRE_NOTHROW(Realm::get_shared_realm(config));
+        REQUIRE_NOTHROW(Database::get_shared_database(config));
     }
 
     SECTION("should read the schema from the file if none is supplied") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema = util::none;
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().size() == 1);
-        auto it = realm->schema().find("object");
-        auto table = realm->read_group().get_table("class_object");
-        REQUIRE(it != realm->schema().end());
+        auto database = Database::get_shared_database(config);
+        REQUIRE(database->schema().size() == 1);
+        auto it = database->schema().find("object");
+        auto table = database->read_group().get_table("class_object");
+        REQUIRE(it != database->schema().end());
         REQUIRE(it->table_key == table->get_key());
         REQUIRE(it->persisted_properties.size() == 1);
         REQUIRE(it->persisted_properties[0].name == "value");
@@ -355,34 +359,34 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
     }
 
     SECTION("should read the proper schema from the file if a custom version is supplied") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema = util::none;
         config.schema_mode = SchemaMode::AdditiveExplicit;
         config.schema_version = 0;
 
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().size() == 1);
+        auto database = Database::get_shared_database(config);
+        REQUIRE(database->schema().size() == 1);
 
-        auto& db = TestHelper::get_db(realm);
+        auto& db = TestHelper::get_db(database);
         auto rt = db->start_read();
         VersionID old_version = rt->get_version_of_current_transaction();
-        realm->close();
+        database->close();
 
         config.schema = Schema{
             {"object", {{"value", PropertyType::Int}}},
             {"object1", {{"value", PropertyType::Int}}},
         };
         config.schema_version = 1;
-        realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().size() == 2);
+        database = Database::get_shared_database(config);
+        REQUIRE(database->schema().size() == 2);
 
         config.schema = util::none;
-        auto old_realm = Realm::get_shared_realm(config);
+        auto old_database = Database::get_shared_database(config);
         // must retain 'rt' until after opening for reading at that version
-        TestHelper::begin_read(old_realm, old_version);
+        TestHelper::begin_read(old_database, old_version);
         rt = nullptr;
-        REQUIRE(old_realm->schema().size() == 1);
+        REQUIRE(old_database->schema().size() == 1);
     }
 
     SECTION("should sensibly handle opening an uninitialized file without a schema specified") {
@@ -392,67 +396,67 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         util::File(config.path, util::File::mode_Write);
 
         // open the empty file, but don't initialize the schema
-        Realm::Config config_without_schema = config;
+        Database::Config config_without_schema = config;
         config_without_schema.schema = util::none;
         config_without_schema.schema_version = ObjectStore::NotVersioned;
-        auto realm = Realm::get_shared_realm(config_without_schema);
-        REQUIRE(realm->schema().empty());
-        REQUIRE(realm->schema_version() == ObjectStore::NotVersioned);
-        // verify that we can get another Realm instance
-        REQUIRE_NOTHROW(Realm::get_shared_realm(config_without_schema));
+        auto database = Database::get_shared_database(config_without_schema);
+        REQUIRE(database->schema().empty());
+        REQUIRE(database->schema_version() == ObjectStore::NotVersioned);
+        // verify that we can get another Database instance
+        REQUIRE_NOTHROW(Database::get_shared_database(config_without_schema));
 
         // verify that we can also still open the file with a proper schema
-        auto realm2 = Realm::get_shared_realm(config);
-        REQUIRE_FALSE(realm2->schema().empty());
-        REQUIRE(realm2->schema_version() == 1);
+        auto database2 = Database::get_shared_database(config);
+        REQUIRE_FALSE(database2->schema().empty());
+        REQUIRE(database2->schema_version() == 1);
     }
 
     SECTION("should populate the table columns in the schema when opening as immutable") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema_mode = SchemaMode::Immutable;
-        auto realm = Realm::get_shared_realm(config);
-        auto it = realm->schema().find("object");
-        auto table = realm->read_group().get_table("class_object");
-        REQUIRE(it != realm->schema().end());
+        auto database = Database::get_shared_database(config);
+        auto it = database->schema().find("object");
+        auto table = database->read_group().get_table("class_object");
+        REQUIRE(it != database->schema().end());
         REQUIRE(it->table_key == table->get_key());
         REQUIRE(it->persisted_properties.size() == 1);
         REQUIRE(it->persisted_properties[0].name == "value");
         REQUIRE(it->persisted_properties[0].column_key == table->get_column_key("value"));
 
         SECTION("refreshing an immutable database throws") {
-            REQUIRE_THROWS_WITH(realm->refresh(), "Can't refresh an immutable database.");
+            REQUIRE_THROWS_WITH(database->refresh(), "Can't refresh an immutable database.");
         }
     }
 
     SECTION("should support using different table subsets on different threads") {
-        auto realm1 = Realm::get_shared_realm(config);
+        auto database1 = Database::get_shared_database(config);
 
         config.schema = Schema{
             {"object 2", {{"value", PropertyType::Int}}},
         };
-        auto realm2 = Realm::get_shared_realm(config);
+        auto database2 = Database::get_shared_database(config);
 
         config.schema = util::none;
-        auto realm3 = Realm::get_shared_realm(config);
+        auto database3 = Database::get_shared_database(config);
 
         config.schema = Schema{
             {"object", {{"value", PropertyType::Int}}},
         };
-        auto realm4 = Realm::get_shared_realm(config);
+        auto database4 = Database::get_shared_database(config);
 
-        realm1->refresh();
-        realm2->refresh();
+        database1->refresh();
+        database2->refresh();
 
-        REQUIRE(realm1->schema().size() == 1);
-        REQUIRE(realm1->schema().find("object") != realm1->schema().end());
-        REQUIRE(realm2->schema().size() == 1);
-        REQUIRE(realm2->schema().find("object 2") != realm2->schema().end());
-        REQUIRE(realm3->schema().size() == 2);
-        REQUIRE(realm3->schema().find("object") != realm3->schema().end());
-        REQUIRE(realm3->schema().find("object 2") != realm3->schema().end());
-        REQUIRE(realm4->schema().size() == 1);
-        REQUIRE(realm4->schema().find("object") != realm4->schema().end());
+        REQUIRE(database1->schema().size() == 1);
+        REQUIRE(database1->schema().find("object") != database1->schema().end());
+        REQUIRE(database2->schema().size() == 1);
+        REQUIRE(database2->schema().find("object 2") != database2->schema().end());
+        REQUIRE(database3->schema().size() == 2);
+        REQUIRE(database3->schema().find("object") != database3->schema().end());
+        REQUIRE(database3->schema().find("object 2") != database3->schema().end());
+        REQUIRE(database4->schema().size() == 1);
+        REQUIRE(database4->schema().find("object") != database4->schema().end());
     }
 
 #ifndef _WIN32
@@ -466,7 +470,7 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
             REQUIRE(util::try_make_dir(expected_path));
         }
         REQUIRE_EXCEPTION(
-            Realm::get_shared_realm(config), FileAlreadyExists,
+            Database::get_shared_database(config), FileAlreadyExists,
             util::format("Cannot create fifo at path '%1': a non-fifo entry already exists at that path.",
                          expected_path));
         util::remove_dir(config.path + ".note");
@@ -477,18 +481,18 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
 #if !TESSERA_USE_UV && !TEST_SCHEDULER_UV // uv scheduler does not support background threads
     SECTION("should get different instances on different threads") {
         config.cache = true;
-        auto realm1 = Realm::get_shared_realm(config);
+        auto database1 = Database::get_shared_database(config);
         JoiningThread([&] {
-            auto realm2 = Realm::get_shared_realm(config);
-            REQUIRE(realm1 != realm2);
+            auto database2 = Database::get_shared_database(config);
+            REQUIRE(database1 != database2);
         });
     }
 #endif
 
     SECTION("should detect use of database on incorrect thread") {
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         JoiningThread([&] {
-            REQUIRE_THROWS_MATCHES(realm->verify_thread(), LogicError,
+            REQUIRE_THROWS_MATCHES(database->verify_thread(), LogicError,
                                    Catch::Matchers::Message("database accessed from incorrect thread."));
         });
     }
@@ -524,85 +528,85 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
     SECTION("should get different instances for different explicitly different schedulers") {
         config.cache = true;
         config.scheduler = std::make_shared<SimpleScheduler>(1);
-        auto realm1 = Realm::get_shared_realm(config);
+        auto database1 = Database::get_shared_database(config);
         config.scheduler = std::make_shared<SimpleScheduler>(2);
-        auto realm2 = Realm::get_shared_realm(config);
-        REQUIRE(realm1 != realm2);
+        auto database2 = Database::get_shared_database(config);
+        REQUIRE(database1 != database2);
 
         config.scheduler = nullptr;
-        auto realm3 = Realm::get_shared_realm(config);
-        REQUIRE(realm1 != realm3);
-        REQUIRE(realm2 != realm3);
+        auto database3 = Database::get_shared_database(config);
+        REQUIRE(database1 != database3);
+        REQUIRE(database2 != database3);
     }
 
     SECTION("can use database with explicit scheduler on different thread") {
         config.cache = true;
         config.scheduler = std::make_shared<SimpleScheduler>(1);
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         JoiningThread([&] {
-            REQUIRE_NOTHROW(realm->verify_thread());
+            REQUIRE_NOTHROW(database->verify_thread());
         });
     }
 
     SECTION("should get same instance for same explicit execution context on different thread") {
         config.cache = true;
         config.scheduler = std::make_shared<SimpleScheduler>(1);
-        auto realm1 = Realm::get_shared_realm(config);
+        auto database1 = Database::get_shared_database(config);
         JoiningThread([&] {
-            auto realm2 = Realm::get_shared_realm(config);
-            REQUIRE(realm1 == realm2);
+            auto database2 = Database::get_shared_database(config);
+            REQUIRE(database1 == database2);
         });
     }
 
     SECTION("should not modify the schema when fetching from the cache") {
         config.cache = true;
-        auto realm = Realm::get_shared_realm(config);
-        auto object_schema = &*realm->schema().find("object");
-        Realm::get_shared_realm(config);
-        REQUIRE(object_schema == &*realm->schema().find("object"));
+        auto database = Database::get_shared_database(config);
+        auto object_schema = &*database->schema().find("object");
+        Database::get_shared_database(config);
+        REQUIRE(object_schema == &*database->schema().find("object"));
     }
 
     SECTION("should reuse cached frozen database if versions match") {
         config.cache = true;
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto frozen = realm->freeze();
+        auto database = Database::get_shared_database(config);
+        database->read_group();
+        auto frozen = database->freeze();
         frozen->read_group();
 
-        REQUIRE(frozen != realm);
-        REQUIRE(realm->read_transaction_version() == frozen->read_transaction_version());
+        REQUIRE(frozen != database);
+        REQUIRE(database->read_transaction_version() == frozen->read_transaction_version());
 
-        REQUIRE(realm->freeze() == frozen);
-        REQUIRE(Realm::get_frozen_realm(config, realm->read_transaction_version()) == frozen);
+        REQUIRE(database->freeze() == frozen);
+        REQUIRE(Database::get_frozen_database(config, database->read_transaction_version()) == frozen);
     }
 
     SECTION("should not use cached frozen database if versions don't match") {
         config.cache = true;
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto frozen1 = realm->freeze();
+        auto database = Database::get_shared_database(config);
+        database->read_group();
+        auto frozen1 = database->freeze();
         frozen1->read_group();
 
-        REQUIRE(frozen1 != realm);
-        REQUIRE(realm->read_transaction_version() == frozen1->read_transaction_version());
+        REQUIRE(frozen1 != database);
+        REQUIRE(database->read_transaction_version() == frozen1->read_transaction_version());
 
-        auto table = realm->read_group().get_table("class_object");
-        realm->begin_transaction();
+        auto table = database->read_group().get_table("class_object");
+        database->begin_transaction();
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
 
-        REQUIRE(realm->read_transaction_version() > frozen1->read_transaction_version());
+        REQUIRE(database->read_transaction_version() > frozen1->read_transaction_version());
 
-        auto frozen2 = realm->freeze();
+        auto frozen2 = database->freeze();
         frozen2->read_group();
 
         REQUIRE(frozen2 != frozen1);
-        REQUIRE(frozen2 != realm);
-        REQUIRE(realm->read_transaction_version() == frozen2->read_transaction_version());
+        REQUIRE(frozen2 != database);
+        REQUIRE(database->read_transaction_version() == frozen2->read_transaction_version());
         REQUIRE(frozen2->read_transaction_version() > frozen1->read_transaction_version());
     }
 
-    SECTION("frozen realm should have the same schema as originating realm") {
+    SECTION("frozen database should have the same schema as originating database") {
         auto full_schema = Schema{
             {"object1", {{"value", PropertyType::Int}}},
             {"object2", {{"value", PropertyType::Int}}},
@@ -614,22 +618,22 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
 
         config.schema = full_schema;
 
-        auto realm = Realm::get_shared_realm(config);
-        realm->close();
+        auto database = Database::get_shared_database(config);
+        database->close();
 
         config.schema = subset_schema;
 
-        realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto frozen_realm = realm->freeze();
-        auto frozen_schema = frozen_realm->schema();
+        database = Database::get_shared_database(config);
+        database->read_group();
+        auto frozen_database = database->freeze();
+        auto frozen_schema = frozen_database->schema();
 
         REQUIRE(full_schema != subset_schema);
-        REQUIRE(realm->schema() == subset_schema);
+        REQUIRE(database->schema() == subset_schema);
         REQUIRE(frozen_schema == subset_schema);
     }
 
-    SECTION("frozen realm should have the correct schema even if more properties are added later") {
+    SECTION("frozen database should have the correct schema even if more properties are added later") {
         config.schema_mode = SchemaMode::AdditiveExplicit;
         auto full_schema = Schema{
             {"object", {{"value1", PropertyType::Int}, {"value2", PropertyType::Int}}},
@@ -640,17 +644,17 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         };
 
         config.schema = subset_schema;
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
+        auto database = Database::get_shared_database(config);
+        database->read_group();
 
         config.schema = full_schema;
-        auto realm2 = Realm::get_shared_realm(config);
-        realm2->read_group();
+        auto database2 = Database::get_shared_database(config);
+        database2->read_group();
 
-        auto frozen_realm = realm->freeze();
-        REQUIRE(realm->schema() == subset_schema);
-        REQUIRE(realm2->schema() == full_schema);
-        REQUIRE(frozen_realm->schema() == subset_schema);
+        auto frozen_database = database->freeze();
+        REQUIRE(database->schema() == subset_schema);
+        REQUIRE(database2->schema() == full_schema);
+        REQUIRE(frozen_database->schema() == subset_schema);
     }
 
     SECTION("freeze with orphaned embedded tables") {
@@ -660,14 +664,14 @@ TEST_CASE("Shareddatabase: get_shared_realm()") {
         };
         config.schema = schema;
         config.schema_mode = SchemaMode::AdditiveDiscovered;
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto frozen_realm = realm->freeze();
-        REQUIRE(frozen_realm->schema() == schema);
+        auto database = Database::get_shared_database(config);
+        database->read_group();
+        auto frozen_database = database->freeze();
+        REQUIRE(frozen_database->schema() == schema);
     }
 }
 
-TEST_CASE("Shareddatabase: schema_subset_mode") {
+TEST_CASE("SharedDatabase: schema_subset_mode") {
     TestFile config;
     config.schema_mode = SchemaMode::AdditiveExplicit;
     config.schema_version = 1;
@@ -675,7 +679,7 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
     config.encryption_key.clear();
 
     // Use a DB directly to simulate changes made by another process
-    auto db = DB::create(make_in_realm_history(), config.path);
+    auto db = DB::create(make_in_database_history(), config.path);
 
     // Changing the schema version results in update_schema() hitting a very
     // different code path for Additive modes, so test both with the schema version
@@ -706,8 +710,8 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
                                     {"col 1", PropertyType::Int},
                                 }}};
 
-        auto realm = Realm::get_shared_realm(config);
-        auto& properties = realm->schema().find("object")->persisted_properties;
+        auto database = Database::get_shared_database(config);
+        auto& properties = database->schema().find("object")->persisted_properties;
         REQUIRE(properties.size() == 5);
         REQUIRE(properties[0].name == "col 2");
         REQUIRE(properties[1].name == "col 3");
@@ -720,8 +724,8 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         config.schema_subset_mode.include_properties = false;
-        realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().find("object")->persisted_properties.size() == 3);
+        database = Database::get_shared_database(config);
+        REQUIRE(database->schema().find("object")->persisted_properties.size() == 3);
     }
 
     SECTION("additional tables are added in sorted order") {
@@ -743,23 +747,23 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
             {"E", {{"value", PropertyType::Int}}},
             {"D", {{"value", PropertyType::Int}}},
         };
-        auto realm = Realm::get_shared_realm(config);
-        auto& schema = realm->schema();
+        auto database = Database::get_shared_database(config);
+        auto& schema = database->schema();
         REQUIRE(schema.size() == 6);
         REQUIRE(std::is_sorted(schema.begin(), schema.end(), [](auto& a, auto& b) {
             return a.name < b.name;
         }));
 
         config.schema_subset_mode.include_types = false;
-        realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().size() == 3);
+        database = Database::get_shared_database(config);
+        REQUIRE(database->schema().size() == 3);
     }
 
     SECTION("schema is updated when refreshing over a schema change") {
         config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-        auto realm = Realm::get_shared_realm(config);
-        realm->read_group();
-        auto& schema = realm->schema();
+        auto database = Database::get_shared_database(config);
+        database->read_group();
+        auto& schema = database->schema();
 
         {
             auto tr = db->start_write();
@@ -768,7 +772,7 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         REQUIRE(schema.find("object")->persisted_properties.size() == 1);
-        realm->refresh();
+        database->refresh();
         REQUIRE(schema.find("object")->persisted_properties.size() == 2);
 
         {
@@ -778,14 +782,14 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         REQUIRE(schema.size() == 1);
-        realm->refresh();
+        database->refresh();
         REQUIRE(schema.size() == 2);
     }
 
     SECTION("schema is updated when schema is modified while not in a read transaction") {
         config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-        auto realm = Realm::get_shared_realm(config);
-        auto& schema = realm->schema();
+        auto database = Database::get_shared_database(config);
+        auto& schema = database->schema();
 
         {
             auto tr = db->start_write();
@@ -794,9 +798,9 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         REQUIRE(schema.find("object")->persisted_properties.size() == 1);
-        realm->read_group();
+        database->read_group();
         REQUIRE(schema.find("object")->persisted_properties.size() == 2);
-        realm->invalidate();
+        database->invalidate();
 
         {
             auto tr = db->start_write();
@@ -805,16 +809,16 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         REQUIRE(schema.size() == 1);
-        realm->read_group();
+        database->read_group();
         REQUIRE(schema.size() == 2);
     }
 
     SECTION("frozen database sees the correct schema for each version") {
         config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-        std::vector<std::shared_ptr<Realm>> realms;
+        std::vector<std::shared_ptr<Database>> databases;
         for (int i = 0; i < 10; ++i) {
-            realms.push_back(Realm::get_shared_realm(config));
-            realms.back()->read_group();
+            databases.push_back(Database::get_shared_database(config));
+            databases.back()->read_group();
             auto tr = db->start_write();
             tr->add_table(util::format("class_object %1", i))->add_column(type_Int, "value");
             tr->commit();
@@ -826,12 +830,12 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         }
 
         for (size_t i = 0; i < 10; ++i) {
-            auto& r = *realms[i];
+            auto& r = *databases[i];
             REQUIRE(r.schema().size() == i + 1);
             auto frozen = r.freeze();
             REQUIRE(frozen->schema().size() == i + 1);
             REQUIRE(frozen->schema_version() == config.schema_version);
-            frozen = Realm::get_frozen_realm(config, r.read_transaction_version());
+            frozen = Database::get_frozen_database(config, r.read_transaction_version());
             REQUIRE(frozen->schema().size() == i + 1);
             REQUIRE(frozen->schema_version() == config.schema_version);
         }
@@ -839,24 +843,25 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
         SECTION("schema not set in config") {
             config.schema = std::nullopt;
             for (size_t i = 0; i < 10; ++i) {
-                auto& r = *realms[i];
+                auto& r = *databases[i];
                 REQUIRE(r.schema().size() == i + 1);
                 REQUIRE(r.freeze()->schema().size() == i + 1);
-                REQUIRE(Realm::get_frozen_realm(config, r.read_transaction_version())->schema().size() == i + 1);
+                REQUIRE(Database::get_frozen_database(config, r.read_transaction_version())->schema().size() ==
+                        i + 1);
             }
         }
     }
 
-    SECTION("obtaining a frozen realm with an incompatible schema throws") {
+    SECTION("obtaining a frozen database with an incompatible schema throws") {
         config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-        auto old_realm = Realm::get_shared_realm(config);
+        auto old_database = Database::get_shared_database(config);
         {
             auto tr = db->start_write();
             auto table = tr->get_table("class_object");
             table->create_object();
             tr->commit();
         }
-        old_realm->read_group();
+        old_database->read_group();
 
         {
             auto tr = db->start_write();
@@ -870,30 +875,32 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
             {"object", {{"value", PropertyType::Int}}},
             {"object 2", {{"value", PropertyType::Int}}},
         };
-        auto new_realm = Realm::get_shared_realm(config);
-        new_realm->read_group();
+        auto new_database = Database::get_shared_database(config);
+        new_database->read_group();
 
-        REQUIRE(old_realm->freeze()->schema().size() == 1);
-        REQUIRE(new_realm->freeze()->schema().size() == 2);
-        REQUIRE(Realm::get_frozen_realm(config, new_realm->read_transaction_version())->schema().size() == 2);
+        REQUIRE(old_database->freeze()->schema().size() == 1);
+        REQUIRE(new_database->freeze()->schema().size() == 2);
+        REQUIRE(Database::get_frozen_database(config, new_database->read_transaction_version())->schema().size() ==
+                2);
         // An additive change is allowed, the unknown table is empty
-        REQUIRE(Realm::get_frozen_realm(config, old_realm->read_transaction_version())->schema().size() == 2);
+        REQUIRE(Database::get_frozen_database(config, old_database->read_transaction_version())->schema().size() ==
+                2);
 
         config.schema = Schema{{"object", {{"value", PropertyType::String}}}}; // int -> string
         // Fails because the schema has an invalid breaking change
-        REQUIRE_THROWS_AS(Realm::get_frozen_realm(config, new_realm->read_transaction_version()),
+        REQUIRE_THROWS_AS(Database::get_frozen_database(config, new_database->read_transaction_version()),
                           InvalidReadOnlySchemaChangeException);
-        REQUIRE_THROWS_AS(Realm::get_frozen_realm(config, old_realm->read_transaction_version()),
+        REQUIRE_THROWS_AS(Database::get_frozen_database(config, old_database->read_transaction_version()),
                           InvalidReadOnlySchemaChangeException);
         config.schema = Schema{
             {"object", {{"value", PropertyType::Int}}},
             {"object 2", {{"value", PropertyType::String}}}, // int -> string
         };
         // fails due to invalid change on object 2 type
-        REQUIRE_THROWS_AS(Realm::get_frozen_realm(config, new_realm->read_transaction_version()),
+        REQUIRE_THROWS_AS(Database::get_frozen_database(config, new_database->read_transaction_version()),
                           InvalidReadOnlySchemaChangeException);
         // opening the old state does not fail because the schema is an additive change
-        auto frozen_old = Realm::get_frozen_realm(config, old_realm->read_transaction_version());
+        auto frozen_old = Database::get_frozen_database(config, old_database->read_transaction_version());
         REQUIRE(frozen_old->schema().size() == 2);
         {
             TableRef table = frozen_old->read_group().get_table("class_object");
@@ -912,9 +919,9 @@ TEST_CASE("Shareddatabase: schema_subset_mode") {
             {"object", {{"value", PropertyType::Int}, {"value 2", PropertyType::String}}}, // add property
         };
         // fails due to additional property on object
-        REQUIRE_THROWS_AS(Realm::get_frozen_realm(config, old_realm->read_transaction_version()),
+        REQUIRE_THROWS_AS(Database::get_frozen_database(config, old_database->read_transaction_version()),
                           InvalidReadOnlySchemaChangeException);
-        REQUIRE_THROWS_AS(Realm::get_frozen_realm(config, new_realm->read_transaction_version()),
+        REQUIRE_THROWS_AS(Database::get_frozen_database(config, new_database->read_transaction_version()),
                           InvalidReadOnlySchemaChangeException);
     }
 }
@@ -937,37 +944,37 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
 
     std::mutex mutex;
 
-    SECTION("can open synced Realms that don't already exist") {
-        auto realm = successfully_async_open_realm(config);
-        REQUIRE(realm->read_group().get_table("class_object"));
+    SECTION("can open synced databases that don't already exist") {
+        auto database = successfully_async_open_database(config);
+        REQUIRE(database->read_group().get_table("class_object"));
     }
 
-    SECTION("can write a realm file without client file id") {
-        ThreadSafeReference realm_ref;
+    SECTION("can write a database file without client file id") {
+        ThreadSafeReference database_ref;
         SyncTestFile config3(tsm, "default");
         config3.schema = config.schema;
         uint64_t client_file_id;
 
         // Create some content
-        auto origin = Realm::get_shared_realm(config);
+        auto origin = Database::get_shared_database(config);
         origin->begin_transaction();
         Class cls = origin->get_class("object");
         cls.create_object(0);
         origin->commit_transaction();
         wait_for_upload(*origin);
 
-        // Create realm file without client file id
+        // Create database file without client file id
         {
-            auto realm = successfully_async_open_realm(config);
+            auto database = successfully_async_open_database(config);
             // Write some data
-            realm->begin_transaction();
-            realm->get_class("object").create_object(2);
-            realm->commit_transaction();
-            wait_for_upload(*realm);
-            wait_for_download(*realm);
-            client_file_id = realm->read_group().get_sync_file_id();
+            database->begin_transaction();
+            database->get_class("object").create_object(2);
+            database->commit_transaction();
+            wait_for_upload(*database);
+            wait_for_download(*database);
+            client_file_id = database->read_group().get_sync_file_id();
 
-            realm->convert(config3);
+            database->convert(config3);
         }
 
         // Create some more content on the server
@@ -976,39 +983,39 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
         origin->commit_transaction();
         wait_for_upload(*origin);
 
-        // Now open a realm based on the realm file created above
-        auto realm = Realm::get_shared_realm(config3);
-        Class cls2 = realm->get_class("object");
-        wait_for_download(*realm);
-        wait_for_upload(*realm);
+        // Now open a database based on the database file created above
+        auto database = Database::get_shared_database(config3);
+        Class cls2 = database->get_class("object");
+        wait_for_download(*database);
+        wait_for_upload(*database);
 
         // Make sure we have got a new client file id
-        REQUIRE(realm->read_group().get_sync_file_id() != client_file_id);
+        REQUIRE(database->read_group().get_sync_file_id() != client_file_id);
         REQUIRE(cls.num_objects() == 3);
 
-        // Check that we can continue committing to this realm
-        realm->begin_transaction();
+        // Check that we can continue committing to this database
+        database->begin_transaction();
         cls2.create_object(5);
-        realm->commit_transaction();
-        wait_for_upload(*realm);
+        database->commit_transaction();
+        wait_for_upload(*database);
 
-        // Check that this change is now in the original realm
+        // Check that this change is now in the original database
         wait_for_download(*origin);
         origin->refresh();
         REQUIRE(cls.num_objects() == 4);
     }
 
-    SECTION("downloads Realms which exist on the server") {
+    SECTION("downloads databases which exist on the server") {
         {
-            auto realm = Realm::get_shared_realm(config2);
-            realm->begin_transaction();
-            realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            realm->commit_transaction();
-            wait_for_upload(*realm);
+            auto database = Database::get_shared_database(config2);
+            database->begin_transaction();
+            database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            database->commit_transaction();
+            wait_for_upload(*database);
         }
 
-        auto realm = successfully_async_open_realm(config);
-        REQUIRE(realm->read_group().get_table("class_object"));
+        auto database = successfully_async_open_database(config);
+        REQUIRE(database->read_group().get_table("class_object"));
     }
 
     SECTION("progress notifiers of a task are cancelled if the task is cancelled") {
@@ -1017,11 +1024,11 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
         bool progress_notifier2_called = false;
         bool task2_completed = false;
         {
-            auto realm = Realm::get_shared_realm(config2);
-            realm->begin_transaction();
-            realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            realm->commit_transaction();
-            wait_for_upload(*realm);
+            auto database = Database::get_shared_database(config2);
+            database->begin_transaction();
+            database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            database->commit_transaction();
+            wait_for_upload(*database);
         }
 
         DBOptions options;
@@ -1029,8 +1036,8 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
         auto db = DB::create(sync::make_client_replication(), config.path, options);
         auto write = db->start_write(); // block sync from writing until we cancel
 
-        std::shared_ptr<AsyncOpenTask> task = Realm::get_synchronized_realm(config);
-        std::shared_ptr<AsyncOpenTask> task2 = Realm::get_synchronized_realm(config);
+        std::shared_ptr<AsyncOpenTask> task = Database::get_synchronized_database(config);
+        std::shared_ptr<AsyncOpenTask> task2 = Database::get_synchronized_database(config);
         REQUIRE(task);
         REQUIRE(task2);
         task->register_download_progress_notifier([&](uint64_t, uint64_t, double) {
@@ -1043,19 +1050,19 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
             REQUIRE(!task2_completed);
             progress_notifier2_called = true;
         });
-        task->start([&](ThreadSafeReference realm_ref, std::exception_ptr err) {
+        task->start([&](ThreadSafeReference database_ref, std::exception_ptr err) {
             std::lock_guard<std::mutex> guard(mutex);
             REQUIRE(!err);
-            REQUIRE(realm_ref);
+            REQUIRE(database_ref);
             task1_completed = true;
         });
         task->cancel();
         ThreadSafeReference rref;
-        task2->start([&](ThreadSafeReference realm_ref, std::exception_ptr err) {
+        task2->start([&](ThreadSafeReference database_ref, std::exception_ptr err) {
             std::lock_guard<std::mutex> guard(mutex);
             REQUIRE(!err);
-            REQUIRE(realm_ref);
-            rref = std::move(realm_ref);
+            REQUIRE(database_ref);
+            rref = std::move(database_ref);
             task2_completed = true;
         });
         write = nullptr; // unblock sync
@@ -1068,36 +1075,36 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
         REQUIRE(!task1_completed);
         REQUIRE(progress_notifier2_called);
         REQUIRE(task2_completed);
-        SharedRealm realm = Realm::get_shared_realm(std::move(rref));
-        REQUIRE(realm);
+        SharedDatabase database = Database::get_shared_database(std::move(rref));
+        REQUIRE(database);
     }
 
-    SECTION("downloads latest state for Realms which already exist locally") {
-        wait_for_upload(*Realm::get_shared_realm(config));
+    SECTION("downloads latest state for databases which already exist locally") {
+        wait_for_upload(*Database::get_shared_database(config));
 
         {
-            auto realm = Realm::get_shared_realm(config2);
-            realm->begin_transaction();
-            realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            realm->commit_transaction();
-            wait_for_upload(*realm);
+            auto database = Database::get_shared_database(config2);
+            database->begin_transaction();
+            database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            database->commit_transaction();
+            wait_for_upload(*database);
         }
 
-        auto realm = successfully_async_open_realm(config);
-        REQUIRE(realm->read_group().get_table("class_object")->size() == 1);
+        auto database = successfully_async_open_database(config);
+        REQUIRE(database->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("can download multiple Realms at a time") {
-        SyncTestFile config1(tsm, "realm1");
-        SyncTestFile config2(tsm, "realm2");
-        SyncTestFile config3(tsm, "realm3");
-        SyncTestFile config4(tsm, "realm4");
+    SECTION("can download multiple databases at a time") {
+        SyncTestFile config1(tsm, "database1");
+        SyncTestFile config2(tsm, "database2");
+        SyncTestFile config3(tsm, "database3");
+        SyncTestFile config4(tsm, "database4");
 
         std::vector<std::shared_ptr<AsyncOpenTask>> tasks = {
-            Realm::get_synchronized_realm(config1),
-            Realm::get_synchronized_realm(config2),
-            Realm::get_synchronized_realm(config3),
-            Realm::get_synchronized_realm(config4),
+            Database::get_synchronized_database(config1),
+            Database::get_synchronized_database(config2),
+            Database::get_synchronized_database(config3),
+            Database::get_synchronized_database(config4),
         };
 
         std::atomic<int> completed{0};
@@ -1126,14 +1133,14 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                 return !stored_completion;
             }
         };
-        auto user = std::make_shared<User>("realm", tsm.sync_manager());
-        SyncTestFile config(user, "realm");
+        auto user = std::make_shared<User>("database", tsm.sync_manager());
+        SyncTestFile config(user, "database");
         auto valid_token = user->access_token();
         user->m_access_token = expired_token;
 
         REQUIRE_FALSE(user->stored_completion);
         std::atomic<bool> called{false};
-        auto task = Realm::get_synchronized_realm(config);
+        auto task = Database::get_synchronized_database(config);
         task->start([&](auto ref, auto error) {
             std::lock_guard<std::mutex> lock(mutex);
             REQUIRE(ref);
@@ -1164,17 +1171,17 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                 return true;
             }
         };
-        auto user = std::make_shared<User>("realm", tsm.sync_manager());
+        auto user = std::make_shared<User>("database", tsm.sync_manager());
         user->m_access_token = expired_token;
         user->m_refresh_token = expired_token;
-        SyncTestFile config(user, "realm");
+        SyncTestFile config(user, "database");
 
         bool got_error = false;
         config.sync_config->error_handler = [&](std::shared_ptr<SyncSession>, SyncError) {
             got_error = true;
         };
         std::atomic<bool> called{false};
-        auto task = Realm::get_synchronized_realm(config);
+        auto task = Database::get_synchronized_database(config);
         task->start([&](auto ref, auto error) {
             std::lock_guard<std::mutex> lock(mutex);
             REQUIRE(error);
@@ -1194,14 +1201,14 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
 
     SECTION("read-only mode sets the schema version") {
         {
-            SharedRealm realm = Realm::get_shared_realm(config);
-            wait_for_upload(*realm);
-            realm->close();
+            SharedDatabase database = Database::get_shared_database(config);
+            wait_for_upload(*database);
+            database->close();
         }
 
         config2.schema_mode = SchemaMode::ReadOnly;
-        auto realm = successfully_async_open_realm(config2);
-        REQUIRE(realm->schema_version() == 1);
+        auto database = successfully_async_open_database(config2);
+        REQUIRE(database->schema_version() == 1);
     }
 
     Schema with_added_object = Schema{object_schema,
@@ -1212,38 +1219,38 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
 
     SECTION("read-only mode applies remote schema changes") {
         // Create the local file without "added"
-        Realm::get_shared_realm(config2);
+        Database::get_shared_database(config2);
 
         // Add the table server-side
         config.schema = with_added_object;
         config2.schema = with_added_object;
         {
-            SharedRealm realm = Realm::get_shared_realm(config);
-            wait_for_upload(*realm);
-            realm->close();
+            SharedDatabase database = Database::get_shared_database(config);
+            wait_for_upload(*database);
+            database->close();
         }
 
         // Verify that the table gets added when reopening
         config2.schema_mode = SchemaMode::ReadOnly;
-        auto realm = successfully_async_open_realm(config2);
-        REQUIRE(realm->schema().find("added") != realm->schema().end());
-        REQUIRE(realm->read_group().get_table("class_added"));
+        auto database = successfully_async_open_database(config2);
+        REQUIRE(database->schema().find("added") != database->schema().end());
+        REQUIRE(database->read_group().get_table("class_added"));
     }
 
     SECTION("read-only mode does not create tables not present on the server") {
         // Create the local file without "added"
-        Realm::get_shared_realm(config2);
+        Database::get_shared_database(config2);
 
         config2.schema = with_added_object;
         config2.schema_mode = SchemaMode::ReadOnly;
-        auto realm = successfully_async_open_realm(config2);
-        REQUIRE(realm->schema().find("added") != realm->schema().end());
-        REQUIRE_FALSE(realm->read_group().get_table("class_added"));
+        auto database = successfully_async_open_database(config2);
+        REQUIRE(database->schema().find("added") != database->schema().end());
+        REQUIRE_FALSE(database->read_group().get_table("class_added"));
     }
 
     SECTION("adding a property to a newly downloaded read-only database reports an error") {
-        // Create the Realm on the server
-        wait_for_upload(*Realm::get_shared_realm(config2));
+        // Create the database on the server
+        wait_for_upload(*Database::get_shared_database(config2));
 
         config.schema_mode = SchemaMode::ReadOnly;
         config.schema = Schema{{"object",
@@ -1253,14 +1260,14 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                                     {"value2", PropertyType::Int},
                                 }}};
 
-        auto status = async_open_realm(config);
+        auto status = async_open_database(config);
         REQUIRE_FALSE(status.is_ok());
         REQUIRE_THAT(status.get_status().reason(),
                      Catch::Matchers::ContainsSubstring("Property 'object.value2' has been added."));
     }
 
     SECTION("adding a property to an existing read-only database reports an error") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema_mode = SchemaMode::ReadOnly;
         config.schema = Schema{{"object",
@@ -1269,17 +1276,17 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                                     {"value", PropertyType::Int},
                                     {"value2", PropertyType::Int},
                                 }}};
-        REQUIRE_THROWS_CONTAINING(Realm::get_shared_realm(config), "Property 'object.value2' has been added.");
+        REQUIRE_THROWS_CONTAINING(Database::get_shared_database(config), "Property 'object.value2' has been added.");
 
-        auto status = async_open_realm(config);
+        auto status = async_open_database(config);
         REQUIRE_FALSE(status.is_ok());
         REQUIRE_THAT(status.get_status().reason(),
                      Catch::Matchers::ContainsSubstring("Property 'object.value2' has been added."));
     }
 
     SECTION("removing a property from a newly downloaded read-only database leaves the column in place") {
-        // Create the Realm on the server
-        wait_for_upload(*Realm::get_shared_realm(config2));
+        // Create the database on the server
+        wait_for_upload(*Database::get_shared_database(config2));
 
         // Remove the "value" property from the schema
         config.schema_mode = SchemaMode::ReadOnly;
@@ -1288,12 +1295,12 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                                     {"_id", PropertyType::Int, Property::IsPrimary{true}},
                                 }}};
 
-        auto realm = successfully_async_open_realm(config);
-        REQUIRE(realm->read_group().get_table("class_object")->get_column_key("value") != ColKey{});
+        auto database = successfully_async_open_database(config);
+        REQUIRE(database->read_group().get_table("class_object")->get_column_key("value") != ColKey{});
     }
 
     SECTION("removing a property from a existing read-only database leaves the column in place") {
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         // Remove the "value" property from the schema
         config.schema_mode = SchemaMode::ReadOnly;
@@ -1302,18 +1309,18 @@ TEST_CASE("Get database using Async Open", "[sync][async open]") {
                                     {"_id", PropertyType::Int, Property::IsPrimary{true}},
                                 }}};
 
-        auto realm = successfully_async_open_realm(config);
-        REQUIRE(realm->read_group().get_table("class_object")->get_column_key("value") != ColKey{});
+        auto database = successfully_async_open_database(config);
+        REQUIRE(database->read_group().get_table("class_object")->get_column_key("value") != ColKey{});
     }
 
     // A task calls the callback on the thread of the sync client, and keeps the
     // coordinator until the callback has returned. Wait for that.
     tsm.sync_manager()->wait_for_sessions_to_terminate();
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 }
 
 
-TEST_CASE("Shareddatabase: convert", "[sync][convert]") {
+TEST_CASE("SharedDatabase: convert", "[sync][convert]") {
     TestSyncManager tsm;
     ObjectSchema object_schema = {"object",
                                   {
@@ -1328,125 +1335,125 @@ TEST_CASE("Shareddatabase: convert", "[sync][convert]") {
     local_config1.schema = schema;
     local_config1.schema_version = sync_config1.schema_version;
 
-    SECTION("can copy a synced realm to a synced realm") {
-        auto sync_realm1 = Realm::get_shared_realm(sync_config1);
-        sync_realm1->begin_transaction();
-        sync_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        sync_realm1->commit_transaction();
-        wait_for_upload(*sync_realm1);
-        wait_for_download(*sync_realm1);
+    SECTION("can copy a synced database to a synced database") {
+        auto sync_database1 = Database::get_shared_database(sync_config1);
+        sync_database1->begin_transaction();
+        sync_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        sync_database1->commit_transaction();
+        wait_for_upload(*sync_database1);
+        wait_for_download(*sync_database1);
 
         // Copy to a new sync config
         SyncTestFile sync_config2(tsm, "default");
         sync_config2.schema = schema;
 
-        sync_realm1->convert(sync_config2);
+        sync_database1->convert(sync_config2);
 
-        auto sync_realm2 = Realm::get_shared_realm(sync_config2);
+        auto sync_database2 = Database::get_shared_database(sync_config2);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(sync_realm2->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(sync_database2->read_group().get_table("class_object")->size() == 1);
 
         // Verify that sync works and objects created in the new copy will get
         // synchronized to the old copy
-        sync_realm2->begin_transaction();
-        sync_realm2->read_group().get_table("class_object")->create_object_with_primary_key(1);
-        sync_realm2->commit_transaction();
-        wait_for_upload(*sync_realm2);
-        wait_for_download(*sync_realm1);
+        sync_database2->begin_transaction();
+        sync_database2->read_group().get_table("class_object")->create_object_with_primary_key(1);
+        sync_database2->commit_transaction();
+        wait_for_upload(*sync_database2);
+        wait_for_download(*sync_database1);
 
-        sync_realm1->refresh();
-        REQUIRE(sync_realm1->read_group().get_table("class_object")->size() == 2);
+        sync_database1->refresh();
+        REQUIRE(sync_database1->read_group().get_table("class_object")->size() == 2);
     }
 
-    SECTION("can convert a synced realm to a local realm") {
-        auto sync_realm = Realm::get_shared_realm(sync_config1);
-        sync_realm->begin_transaction();
-        sync_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        sync_realm->commit_transaction();
-        wait_for_upload(*sync_realm);
-        wait_for_download(*sync_realm);
+    SECTION("can convert a synced database to a local database") {
+        auto sync_database = Database::get_shared_database(sync_config1);
+        sync_database->begin_transaction();
+        sync_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        sync_database->commit_transaction();
+        wait_for_upload(*sync_database);
+        wait_for_download(*sync_database);
 
-        sync_realm->convert(local_config1);
+        sync_database->convert(local_config1);
 
-        auto local_realm = Realm::get_shared_realm(local_config1);
+        auto local_database = Database::get_shared_database(local_config1);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(local_realm->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(local_database->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("can convert a local realm to a synced realm") {
-        auto local_realm = Realm::get_shared_realm(local_config1);
-        local_realm->begin_transaction();
-        local_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        local_realm->commit_transaction();
+    SECTION("can convert a local database to a synced database") {
+        auto local_database = Database::get_shared_database(local_config1);
+        local_database->begin_transaction();
+        local_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        local_database->commit_transaction();
 
         // Copy to a new sync config
-        local_realm->convert(sync_config1);
+        local_database->convert(sync_config1);
 
-        auto sync_realm = Realm::get_shared_realm(sync_config1);
+        auto sync_database = Database::get_shared_database(sync_config1);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(sync_realm->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(sync_database->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("can copy a local realm to a local realm") {
-        auto local_realm1 = Realm::get_shared_realm(local_config1);
-        local_realm1->begin_transaction();
-        local_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        local_realm1->commit_transaction();
+    SECTION("can copy a local database to a local database") {
+        auto local_database1 = Database::get_shared_database(local_config1);
+        local_database1->begin_transaction();
+        local_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        local_database1->commit_transaction();
 
         // Copy to a new local config
         TestFile local_config2;
         local_config2.schema = schema;
         local_config2.schema_version = local_config1.schema_version;
-        local_realm1->convert(local_config2);
+        local_database1->convert(local_config2);
 
-        auto local_realm2 = Realm::get_shared_realm(local_config2);
+        auto local_database2 = Database::get_shared_database(local_config2);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(local_realm2->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(local_database2->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("synced realm must be fully uploaded") {
-        auto realm = Realm::get_shared_realm(sync_config1);
-        realm->sync_session()->pause();
-        realm->begin_transaction();
-        realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        realm->commit_transaction();
+    SECTION("synced database must be fully uploaded") {
+        auto database = Database::get_shared_database(sync_config1);
+        database->sync_session()->pause();
+        database->begin_transaction();
+        database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        database->commit_transaction();
 
         SyncTestFile sync_config2(tsm, "default");
         sync_config2.schema = schema;
-        REQUIRE_EXCEPTION(realm->convert(sync_config2), IllegalOperation,
+        REQUIRE_EXCEPTION(database->convert(sync_config2), IllegalOperation,
                           "All client changes must be integrated in server before writing copy");
 
-        realm->sync_session()->resume();
-        wait_for_upload(*realm);
-        REQUIRE_NOTHROW(realm->convert(sync_config2));
+        database->sync_session()->resume();
+        wait_for_upload(*database);
+        REQUIRE_NOTHROW(database->convert(sync_config2));
     }
 
-    SECTION("can convert synced realm from within upload complete callback") {
-        auto realm = Realm::get_shared_realm(sync_config1);
-        realm->sync_session()->pause();
-        realm->begin_transaction();
-        realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-        realm->commit_transaction();
+    SECTION("can convert synced database from within upload complete callback") {
+        auto database = Database::get_shared_database(sync_config1);
+        database->sync_session()->pause();
+        database->begin_transaction();
+        database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+        database->commit_transaction();
 
         SyncTestFile sync_config2(tsm, "default");
         sync_config2.schema = schema;
         auto pf = util::make_promise_future();
-        realm->sync_session()->wait_for_upload_completion([&](Status) {
+        database->sync_session()->wait_for_upload_completion([&](Status) {
             sync_config1.scheduler = util::Scheduler::make_dummy();
-            auto realm = Realm::get_shared_realm(sync_config1);
-            REQUIRE_NOTHROW(realm->convert(sync_config2));
+            auto database = Database::get_shared_database(sync_config1);
+            REQUIRE_NOTHROW(database->convert(sync_config2));
             pf.promise.emplace_value();
         });
-        realm->sync_session()->resume();
+        database->sync_session()->resume();
         pf.future.get();
     }
 }
 
-TEST_CASE("Shareddatabase: convert - embedded objects", "[sync][convert][embedded objects]") {
+TEST_CASE("SharedDatabase: convert - embedded objects", "[sync][convert][embedded objects]") {
     TestSyncManager tsm;
     ObjectSchema object_schema = {"object",
                                   {
@@ -1467,130 +1474,130 @@ TEST_CASE("Shareddatabase: convert - embedded objects", "[sync][convert][embedde
     local_config1.schema = schema;
     local_config1.schema_version = sync_config1.schema_version;
 
-    SECTION("can copy a synced realm to a synced realm") {
-        auto sync_realm1 = Realm::get_shared_realm(sync_config1);
-        sync_realm1->begin_transaction();
+    SECTION("can copy a synced database to a synced database") {
+        auto sync_database1 = Database::get_shared_database(sync_config1);
+        sync_database1->begin_transaction();
 
         SECTION("null embedded object") {
-            sync_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            sync_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
         }
 
         SECTION("embedded object") {
-            auto obj = sync_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            auto col_key = sync_realm1->read_group().get_table("class_object")->get_column_key("embedded_link");
+            auto obj = sync_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            auto col_key = sync_database1->read_group().get_table("class_object")->get_column_key("embedded_link");
             obj.create_and_set_linked_object(col_key);
         }
 
-        sync_realm1->commit_transaction();
-        wait_for_upload(*sync_realm1);
-        wait_for_download(*sync_realm1);
+        sync_database1->commit_transaction();
+        wait_for_upload(*sync_database1);
+        wait_for_download(*sync_database1);
 
         // Copy to a new sync config
         SyncTestFile sync_config2(tsm, "default");
         sync_config2.schema = schema;
 
-        sync_realm1->convert(sync_config2);
+        sync_database1->convert(sync_config2);
 
-        auto sync_realm2 = Realm::get_shared_realm(sync_config2);
+        auto sync_database2 = Database::get_shared_database(sync_config2);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(sync_realm2->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(sync_database2->read_group().get_table("class_object")->size() == 1);
 
         // Verify that sync works and objects created in the new copy will get
         // synchronized to the old copy
-        sync_realm2->begin_transaction();
-        sync_realm2->read_group().get_table("class_object")->create_object_with_primary_key(1);
-        sync_realm2->commit_transaction();
-        wait_for_upload(*sync_realm2);
-        wait_for_download(*sync_realm1);
+        sync_database2->begin_transaction();
+        sync_database2->read_group().get_table("class_object")->create_object_with_primary_key(1);
+        sync_database2->commit_transaction();
+        wait_for_upload(*sync_database2);
+        wait_for_download(*sync_database1);
 
-        sync_realm1->refresh();
-        REQUIRE(sync_realm1->read_group().get_table("class_object")->size() == 2);
+        sync_database1->refresh();
+        REQUIRE(sync_database1->read_group().get_table("class_object")->size() == 2);
     }
 
-    SECTION("can convert a synced realm to a local realm") {
-        auto sync_realm = Realm::get_shared_realm(sync_config1);
-        sync_realm->begin_transaction();
+    SECTION("can convert a synced database to a local database") {
+        auto sync_database = Database::get_shared_database(sync_config1);
+        sync_database->begin_transaction();
 
         SECTION("null embedded object") {
-            sync_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            sync_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
         }
 
         SECTION("embedded object") {
-            auto obj = sync_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            auto col_key = sync_realm->read_group().get_table("class_object")->get_column_key("embedded_link");
+            auto obj = sync_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            auto col_key = sync_database->read_group().get_table("class_object")->get_column_key("embedded_link");
             obj.create_and_set_linked_object(col_key);
         }
 
-        sync_realm->commit_transaction();
-        wait_for_upload(*sync_realm);
-        wait_for_download(*sync_realm);
+        sync_database->commit_transaction();
+        wait_for_upload(*sync_database);
+        wait_for_download(*sync_database);
 
-        sync_realm->convert(local_config1);
+        sync_database->convert(local_config1);
 
-        auto local_realm = Realm::get_shared_realm(local_config1);
+        auto local_database = Database::get_shared_database(local_config1);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(local_realm->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(local_database->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("can convert a local realm to a synced realm") {
-        auto local_realm = Realm::get_shared_realm(local_config1);
-        local_realm->begin_transaction();
+    SECTION("can convert a local database to a synced database") {
+        auto local_database = Database::get_shared_database(local_config1);
+        local_database->begin_transaction();
 
         SECTION("null embedded object") {
-            local_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            local_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
         }
 
         SECTION("embedded object") {
-            auto obj = local_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            auto col_key = local_realm->read_group().get_table("class_object")->get_column_key("embedded_link");
+            auto obj = local_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            auto col_key = local_database->read_group().get_table("class_object")->get_column_key("embedded_link");
             obj.create_and_set_linked_object(col_key);
         }
 
-        local_realm->commit_transaction();
+        local_database->commit_transaction();
 
         // Copy to a new sync config
-        local_realm->convert(sync_config1);
+        local_database->convert(sync_config1);
 
-        auto sync_realm = Realm::get_shared_realm(sync_config1);
+        auto sync_database = Database::get_shared_database(sync_config1);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(sync_realm->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(sync_database->read_group().get_table("class_object")->size() == 1);
     }
 
-    SECTION("can copy a local realm to a local realm") {
-        auto local_realm1 = Realm::get_shared_realm(local_config1);
-        local_realm1->begin_transaction();
+    SECTION("can copy a local database to a local database") {
+        auto local_database1 = Database::get_shared_database(local_config1);
+        local_database1->begin_transaction();
 
         SECTION("null embedded object") {
-            local_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            local_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
         }
 
         SECTION("embedded object") {
-            auto obj = local_realm1->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            auto col_key = local_realm1->read_group().get_table("class_object")->get_column_key("embedded_link");
+            auto obj = local_database1->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            auto col_key = local_database1->read_group().get_table("class_object")->get_column_key("embedded_link");
             obj.create_and_set_linked_object(col_key);
         }
 
-        local_realm1->commit_transaction();
+        local_database1->commit_transaction();
 
         // Copy to a new local config
         TestFile local_config2;
         local_config2.schema = schema;
         local_config2.schema_version = local_config1.schema_version;
-        local_realm1->convert(local_config2);
+        local_database1->convert(local_config2);
 
-        auto local_realm2 = Realm::get_shared_realm(local_config2);
+        auto local_database2 = Database::get_shared_database(local_config2);
 
-        // Check that the data also exists in the new realm
-        REQUIRE(local_realm2->read_group().get_table("class_object")->size() == 1);
+        // Check that the data also exists in the new database
+        REQUIRE(local_database2->read_group().get_table("class_object")->size() == 1);
     }
 }
 #endif // TESSERA_ENABLE_SYNC
 
-TEST_CASE("Shareddatabase: async writes") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+TEST_CASE("SharedDatabase: async writes") {
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     if (!util::EventLoop::has_implementation())
         return;
 
@@ -1606,8 +1613,8 @@ TEST_CASE("Shareddatabase: async writes") {
          }},
     };
     bool done = false;
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
     int write_nr = 0;
     int commit_nr = 0;
@@ -1620,22 +1627,22 @@ TEST_CASE("Shareddatabase: async writes") {
     };
 
     SECTION("async commit transaction") {
-        realm->async_begin_transaction([&]() {
+        database->async_begin_transaction([&]() {
             REQUIRE(write_nr == 0);
             ++write_nr;
             table->create_object().set(col, 45);
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 REQUIRE(commit_nr == 0);
                 ++commit_nr;
             });
         });
         for (int expected = 1; expected < 1000; ++expected) {
-            realm->async_begin_transaction([&, expected]() {
+            database->async_begin_transaction([&, expected]() {
                 REQUIRE(write_nr == expected);
                 ++write_nr;
                 auto o = table->get_object(0);
                 o.set(col, o.get<int64_t>(col) + 37);
-                realm->async_commit_transaction(
+                database->async_commit_transaction(
                     [&](auto) {
                         ++commit_nr;
                         done = commit_nr == 1000;
@@ -1647,17 +1654,17 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 
     auto verify_persisted_count = [&](size_t expected) {
-        if (realm)
-            realm->close();
-        _impl::RealmCoordinator::assert_no_open_realms();
+        if (database)
+            database->close();
+        _impl::DatabaseCoordinator::assert_no_open_databases();
 
-        auto new_realm = Realm::get_shared_realm(config);
-        auto table = new_realm->read_group().get_table("class_object");
+        auto new_database = Database::get_shared_database(config);
+        auto table = new_database->read_group().get_table("class_object");
         REQUIRE(table->size() == expected);
     };
 
-    using RealmCloseFunction = void (Realm::*)();
-    static RealmCloseFunction close_functions[] = {&Realm::close, &Realm::invalidate};
+    using DatabaseCloseFunction = void (Database::*)();
+    static DatabaseCloseFunction close_functions[] = {&Database::close, &Database::invalidate};
     static const char* close_function_names[] = {"close()", "invalidate()"};
     for (int i = 0; i < 2; ++i) {
         SECTION(close_function_names[i]) {
@@ -1669,7 +1676,7 @@ TEST_CASE("Shareddatabase: async writes") {
                 // be stuck in the Requesting stage
                 tessera::test_util::BowlOfStonesSemaphore sema;
                 JoiningThread thread([&] {
-                    auto db = DB::create(make_in_realm_history(), config.path, options);
+                    auto db = DB::create(make_in_database_history(), config.path, options);
                     auto write = db->start_write();
                     sema.add_stone();
 
@@ -1683,18 +1690,18 @@ TEST_CASE("Shareddatabase: async writes") {
                 // Wait for the background thread to have acquired the lock
                 sema.get_stone();
 
-                auto scheduler = realm->scheduler();
-                realm->async_begin_transaction([&] {
-                    // We should never get here as the realm is closed
+                auto scheduler = database->scheduler();
+                database->async_begin_transaction([&] {
+                    // We should never get here as the database is closed
                     FAIL();
                 });
 
                 // close() should block until we can acquire the write lock
-                std::invoke(close_functions[i], *realm);
+                std::invoke(close_functions[i], *database);
 
                 {
                     // Verify that we released the write lock
-                    auto db = DB::create(make_in_realm_history(), config.path, options);
+                    auto db = DB::create(make_in_database_history(), config.path, options);
                     REQUIRE(db->start_write(/* nonblocking */ true));
                 }
 
@@ -1705,12 +1712,12 @@ TEST_CASE("Shareddatabase: async writes") {
                 wait_for_done();
             }
             SECTION("before async_begin_transaction() callback") {
-                auto scheduler = realm->scheduler();
-                realm->async_begin_transaction([&] {
-                    // We should never get here as the realm is closed
+                auto scheduler = database->scheduler();
+                database->async_begin_transaction([&] {
+                    // We should never get here as the database is closed
                     FAIL();
                 });
-                std::invoke(close_functions[i], *realm);
+                std::invoke(close_functions[i], *database);
                 scheduler->invoke([&] {
                     done = true;
                 });
@@ -1718,31 +1725,31 @@ TEST_CASE("Shareddatabase: async writes") {
                 verify_persisted_count(0);
             }
             SECTION("inside async_begin_transaction() callback before commit") {
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    std::invoke(close_functions[i], *realm);
+                    std::invoke(close_functions[i], *database);
                     done = true;
                 });
                 wait_for_done();
                 verify_persisted_count(0);
             }
             SECTION("inside async_begin_transaction() callback after sync commit") {
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->commit_transaction();
-                    std::invoke(close_functions[i], *realm);
+                    database->commit_transaction();
+                    std::invoke(close_functions[i], *database);
                     done = true;
                 });
                 wait_for_done();
                 verify_persisted_count(1);
             }
             SECTION("inside async_begin_transaction() callback after async commit") {
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         persisted = true;
                     });
-                    std::invoke(close_functions[i], *realm);
+                    std::invoke(close_functions[i], *database);
                     REQUIRE(persisted);
                     done = true;
                 });
@@ -1750,48 +1757,48 @@ TEST_CASE("Shareddatabase: async writes") {
                 verify_persisted_count(1);
             }
             SECTION("inside async commit completion") {
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         done = true;
-                        std::invoke(close_functions[i], *realm);
+                        std::invoke(close_functions[i], *database);
                     });
                 });
                 wait_for_done();
                 verify_persisted_count(1);
             }
             SECTION("between commit and sync") {
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         persisted = true;
                     });
                     done = true;
                 });
                 wait_for_done();
-                std::invoke(close_functions[i], *realm);
+                std::invoke(close_functions[i], *database);
                 REQUIRE(persisted);
                 verify_persisted_count(1);
             }
             SECTION("with multiple pending commits") {
                 int complete_count = 0;
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         ++complete_count;
                     });
                 });
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction(
+                    database->async_commit_transaction(
                         [&](auto) {
                             ++complete_count;
                         },
                         true);
                 });
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction(
+                    database->async_commit_transaction(
                         [&](auto) {
                             ++complete_count;
                         },
@@ -1800,27 +1807,27 @@ TEST_CASE("Shareddatabase: async writes") {
                 });
 
                 wait_for_done();
-                std::invoke(close_functions[i], *realm);
+                std::invoke(close_functions[i], *database);
                 REQUIRE(complete_count == 3);
                 verify_persisted_count(3);
             }
             SECTION("inside async_begin_transaction() with pending commits") {
                 int complete_count = 0;
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         ++complete_count;
                     });
                 });
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     // This create should be discarded
                     table->create_object().set(col, 45);
-                    std::invoke(close_functions[i], *realm);
+                    std::invoke(close_functions[i], *database);
                     done = true;
                 });
 
                 wait_for_done();
-                std::invoke(close_functions[i], *realm);
+                std::invoke(close_functions[i], *database);
                 REQUIRE(complete_count == 1);
                 verify_persisted_count(1);
             }
@@ -1833,15 +1840,15 @@ TEST_CASE("Shareddatabase: async writes") {
                     }
                     void did_change(std::vector<ObserverState> const&, std::vector<void*> const&, bool) override
                     {
-                        std::invoke(close_functions[i], *realm.lock());
+                        std::invoke(close_functions[i], *database.lock());
                     }
                 };
-                realm->m_binding_context.reset(new Context(i));
-                realm->m_binding_context->realm = realm;
+                database->m_binding_context.reset(new Context(i));
+                database->m_binding_context->database = database;
 
-                realm->async_begin_transaction([&] {
+                database->async_begin_transaction([&] {
                     table->create_object().set(col, 45);
-                    realm->async_commit_transaction([&](std::exception_ptr) {
+                    database->async_commit_transaction([&](std::exception_ptr) {
                         done = true;
                     });
                 });
@@ -1853,53 +1860,53 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 
     SECTION("notify only with no further actions") {
-        realm->async_begin_transaction(
+        database->async_begin_transaction(
             [&] {
                 done = true;
             },
             true);
         wait_for_done();
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
     SECTION("notify only with synchronous commit") {
-        realm->async_begin_transaction(
+        database->async_begin_transaction(
             [&] {
                 done = true;
             },
             true);
         wait_for_done();
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
     }
     SECTION("schedule async commits after notify only") {
-        realm->async_begin_transaction(
+        database->async_begin_transaction(
             [&] {
                 done = true;
             },
             true);
         wait_for_done();
         done = false;
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             table->create_object();
             done = true;
-            realm->commit_transaction();
+            database->commit_transaction();
         });
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
         REQUIRE(table->size() == 1);
         wait_for_done();
         REQUIRE(table->size() == 2);
     }
     SECTION("exception thrown during transaction with error handler") {
-        Realm::AsyncHandle h = 7;
+        Database::AsyncHandle h = 7;
         bool called = false;
-        realm->set_async_error_handler([&](Realm::AsyncHandle handle, std::exception_ptr error) {
+        database->set_async_error_handler([&](Database::AsyncHandle handle, std::exception_ptr error) {
             REQUIRE(error);
             REQUIRE_THROWS_CONTAINING(std::rethrow_exception(error), "an error");
             CHECK(handle == h);
             called = true;
         });
-        h = realm->async_begin_transaction([&] {
+        h = database->async_begin_transaction([&] {
             table->create_object();
             done = true;
             throw std::runtime_error("an error");
@@ -1907,16 +1914,16 @@ TEST_CASE("Shareddatabase: async writes") {
         wait_for_done();
 
         // Transaction should have been rolled back
-        REQUIRE_FALSE(realm->is_in_transaction());
+        REQUIRE_FALSE(database->is_in_transaction());
         REQUIRE(table->size() == 0);
         REQUIRE(called);
 
         // Should be able to perform another write afterwards
         done = false;
         called = false;
-        h = realm->async_begin_transaction([&] {
+        h = database->async_begin_transaction([&] {
             table->create_object();
-            realm->commit_transaction();
+            database->commit_transaction();
             done = true;
         });
         wait_for_done();
@@ -1925,8 +1932,8 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 #ifndef _WIN32
     SECTION("exception thrown during transaction without error handler") {
-        realm->set_async_error_handler(nullptr);
-        realm->async_begin_transaction([&] {
+        database->set_async_error_handler(nullptr);
+        database->async_begin_transaction([&] {
             table->create_object();
             throw std::runtime_error("an error");
         });
@@ -1936,43 +1943,43 @@ TEST_CASE("Shareddatabase: async writes") {
                                   "an error");
 
         // Transaction should have been rolled back
-        REQUIRE_FALSE(realm->is_in_transaction());
+        REQUIRE_FALSE(database->is_in_transaction());
         REQUIRE(table->size() == 0);
 
         // Should be able to perform another write afterwards
-        realm->async_begin_transaction([&, realm] {
+        database->async_begin_transaction([&, database] {
             table->create_object();
-            realm->commit_transaction();
+            database->commit_transaction();
             done = true;
         });
         wait_for_done();
         REQUIRE(table->size() == 1);
     }
-    SECTION("exception thrown during transaction without error handler after closing Realm") {
-        realm->set_async_error_handler(nullptr);
-        realm->async_begin_transaction([&] {
-            realm->close();
+    SECTION("exception thrown during transaction without error handler after closing database") {
+        database->set_async_error_handler(nullptr);
+        database->async_begin_transaction([&] {
+            database->close();
             throw std::runtime_error("an error");
         });
         REQUIRE_THROWS_CONTAINING(util::EventLoop::main().run_until([&] {
             return false;
         }),
                                   "an error");
-        REQUIRE(realm->is_closed());
+        REQUIRE(database->is_closed());
     }
 #endif
     SECTION("exception thrown from async commit completion callback with error handler") {
-        Realm::AsyncHandle h;
-        realm->set_async_error_handler([&](Realm::AsyncHandle handle, std::exception_ptr error) {
+        Database::AsyncHandle h;
+        database->set_async_error_handler([&](Database::AsyncHandle handle, std::exception_ptr error) {
             REQUIRE(error);
             REQUIRE_THROWS_CONTAINING(std::rethrow_exception(error), "an error");
             CHECK(handle == h);
             done = true;
         });
 
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object();
-        h = realm->async_commit_transaction([&](std::exception_ptr) {
+        h = database->async_commit_transaction([&](std::exception_ptr) {
             throw std::runtime_error("an error");
         });
         wait_for_done();
@@ -1980,9 +1987,9 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 #ifndef _WIN32
     SECTION("exception thrown from async commit completion callback without error handler") {
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object();
-        realm->async_commit_transaction([&](std::exception_ptr) {
+        database->async_commit_transaction([&](std::exception_ptr) {
             throw std::runtime_error("an error");
         });
         REQUIRE_THROWS_CONTAINING(util::EventLoop::main().run_until([&] {
@@ -1995,25 +2002,25 @@ TEST_CASE("Shareddatabase: async writes") {
 
     if (_impl::SimulatedFailure::is_enabled()) {
         SECTION("error in the synchronous part of async commit") {
-            realm->begin_transaction();
+            database->begin_transaction();
             table->create_object();
 
             using sf = _impl::SimulatedFailure;
             sf::OneShotPrimeGuard pg(sf::shared_group__grow_reader_mapping);
-            REQUIRE_THROWS_AS(realm->async_commit_transaction([&](std::exception_ptr) {
+            REQUIRE_THROWS_AS(database->async_commit_transaction([&](std::exception_ptr) {
                 FAIL("should not call completion");
             }),
                               _impl::SimulatedFailure);
-            REQUIRE_FALSE(realm->is_in_transaction());
+            REQUIRE_FALSE(database->is_in_transaction());
         }
         SECTION("error in the async part of async commit") {
-            realm->begin_transaction();
+            database->begin_transaction();
             table->create_object();
 
             using sf = _impl::SimulatedFailure;
             sf::set_thread_local(false);
             sf::OneShotPrimeGuard pg(sf::group_writer__commit);
-            realm->async_commit_transaction([&](std::exception_ptr e) {
+            database->async_commit_transaction([&](std::exception_ptr e) {
                 REQUIRE(e);
                 REQUIRE_THROWS_AS(std::rethrow_exception(e), _impl::SimulatedFailure);
                 done = true;
@@ -2029,134 +2036,134 @@ TEST_CASE("Shareddatabase: async writes") {
                 throw std::runtime_error("expected error");
             }
         };
-        realm->m_binding_context.reset(new Context);
+        database->m_binding_context.reset(new Context);
 
-        realm->begin_transaction();
-        auto table = realm->read_group().get_table("class_object");
+        database->begin_transaction();
+        auto table = database->read_group().get_table("class_object");
         table->create_object();
-        REQUIRE_THROWS_WITH(realm->async_commit_transaction([&](std::exception_ptr) {
+        REQUIRE_THROWS_WITH(database->async_commit_transaction([&](std::exception_ptr) {
             done = true;
         }),
                             "expected error");
         wait_for_done();
     }
     SECTION("cancel scheduled async transaction") {
-        auto handle = realm->async_begin_transaction([&, realm]() {
+        auto handle = database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            realm->async_commit_transaction(
+            database->async_commit_transaction(
                 [&](auto) {
                     done = true;
                 },
                 true);
         });
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 90);
-            realm->async_commit_transaction(
+            database->async_commit_transaction(
                 [&](auto) {
                     done = true;
                 },
                 true);
         });
-        realm->async_cancel_transaction(handle);
+        database->async_cancel_transaction(handle);
         wait_for_done();
-        auto table = realm->read_group().get_table("class_object");
+        auto table = database->read_group().get_table("class_object");
         REQUIRE(table->size() == 1);
         REQUIRE(table->begin()->get<Int>("value") == 90);
     }
     SECTION("synchronous cancel inside async transaction") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             REQUIRE(table->size() == 0);
             table->create_object().set(col, 45);
             REQUIRE(table->size() == 1);
-            realm->cancel_transaction();
+            database->cancel_transaction();
             REQUIRE(table->size() == 0);
             done = true;
         });
         wait_for_done();
     }
     SECTION("synchronous commit of async transaction after async commit which allows grouping") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            realm->async_commit_transaction(
+            database->async_commit_transaction(
                 [&](auto) {
                     done = true;
                 },
                 true);
         });
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            realm->commit_transaction();
+            database->commit_transaction();
         });
         wait_for_done();
-        auto table = realm->read_group().get_table("class_object");
+        auto table = database->read_group().get_table("class_object");
         REQUIRE(table->size() == 2);
     }
     SECTION("synchronous transaction after async transaction with no commit") {
-        realm->async_begin_transaction([&]() {
+        database->async_begin_transaction([&]() {
             table->create_object().set(col, 80);
             done = true;
         });
         wait_for_done();
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 90);
-        realm->commit_transaction();
+        database->commit_transaction();
         verify_persisted_count(1);
     }
     SECTION("synchronous transaction with scheduled async transaction with no commit") {
-        realm->async_begin_transaction([&]() {
+        database->async_begin_transaction([&]() {
             table->create_object().set(col, 80);
             done = true;
         });
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 90);
-        realm->commit_transaction();
+        database->commit_transaction();
         wait_for_done();
         verify_persisted_count(1);
     }
     SECTION("synchronous transaction with scheduled async transaction") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 80);
-            realm->commit_transaction();
+            database->commit_transaction();
             done = true;
         });
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 90);
-        realm->commit_transaction();
+        database->commit_transaction();
         wait_for_done();
         REQUIRE(table->size() == 2);
         REQUIRE(table->get_object(0).get<Int>(col) == 90);
         REQUIRE(table->get_object(1).get<Int>(col) == 80);
     }
     SECTION("synchronous transaction with async write") {
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 45);
-        realm->async_commit_transaction();
+        database->async_commit_transaction();
 
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 90);
-        realm->async_commit_transaction([&](std::exception_ptr) {
+        database->async_commit_transaction([&](std::exception_ptr) {
             done = true;
         });
         wait_for_done();
         verify_persisted_count(2);
     }
     SECTION("synchronous transaction mixed with async transactions") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
             done = true;
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
         });
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 done = true;
             });
         });
         wait_for_done();
-        realm->begin_transaction(); // Here syncing of first async tr has not completed
+        database->begin_transaction(); // Here syncing of first async tr has not completed
         REQUIRE(table->size() == 1);
         table->create_object().set(col, 90);
-        realm->commit_transaction(); // Will re-initiate async writes
+        database->commit_transaction(); // Will re-initiate async writes
 
         done = false;
         wait_for_done();
@@ -2164,64 +2171,64 @@ TEST_CASE("Shareddatabase: async writes") {
     }
     SECTION("asynchronous transaction mixed with sync transaction that is cancelled") {
         bool persisted = false;
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
             done = true;
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 persisted = true;
             });
         });
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            auto handle = realm->async_commit_transaction([&](std::exception_ptr) {
+            auto handle = database->async_commit_transaction([&](std::exception_ptr) {
                 FAIL();
             });
-            realm->async_cancel_transaction(handle);
+            database->async_cancel_transaction(handle);
         });
         wait_for_done();
-        realm->begin_transaction();
+        database->begin_transaction();
         CHECK(persisted);
         persisted = false;
         REQUIRE(table->size() == 1);
         table->create_object().set(col, 90);
-        realm->cancel_transaction();
+        database->cancel_transaction();
 
         util::EventLoop::main().run_until([&] {
-            return !realm->is_in_async_transaction();
+            return !database->is_in_async_transaction();
         });
 
         REQUIRE(table->size() == 2);
         REQUIRE(!table->find_first_int(col, 90));
     }
     SECTION("cancelled sync transaction with pending async transaction") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 done = true;
             });
         });
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE(table->size() == 0);
         table->create_object();
-        realm->cancel_transaction();
+        database->cancel_transaction();
         REQUIRE(table->size() == 0);
         wait_for_done();
         verify_persisted_count(1);
     }
     SECTION("cancelled sync transaction with pending async commit") {
         bool persisted = false;
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object().set(col, 45);
             done = true;
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 persisted = true;
             });
         });
         wait_for_done();
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE(table->size() == 1);
         table->create_object();
-        realm->cancel_transaction();
+        database->cancel_transaction();
 
         util::EventLoop::main().run_until([&] {
             return persisted;
@@ -2229,32 +2236,32 @@ TEST_CASE("Shareddatabase: async writes") {
         verify_persisted_count(1);
     }
     SECTION("sync commit of async transaction with subsequent pending async transaction") {
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object();
-            realm->commit_transaction();
+            database->commit_transaction();
         });
-        realm->async_begin_transaction([&, realm]() {
+        database->async_begin_transaction([&, database]() {
             table->create_object();
-            realm->commit_transaction();
+            database->commit_transaction();
             done = true;
         });
         wait_for_done();
         REQUIRE(table->size() == 2);
     }
     SECTION("release reference to database after async begin") {
-        std::weak_ptr<Realm> weak_realm = realm;
-        realm->async_begin_transaction([&]() {
+        std::weak_ptr<Database> weak_database = database;
+        database->async_begin_transaction([&]() {
             table->create_object().set(col, 45);
-            weak_realm.lock()->async_commit_transaction([&](std::exception_ptr) {
+            weak_database.lock()->async_commit_transaction([&](std::exception_ptr) {
                 done = true;
             });
         });
-        realm = nullptr;
+        database = nullptr;
         wait_for_done();
         verify_persisted_count(1);
     }
     SECTION("object change information") {
-        realm->begin_transaction();
+        database->begin_transaction();
         auto list_col = table->get_column_key("ints");
         auto set_col = table->get_column_key("int set");
         auto dict_col = table->get_column_key("int dictionary");
@@ -2266,13 +2273,13 @@ TEST_CASE("Shareddatabase: async writes") {
         set.insert(0);
         auto dict = obj.get_dictionary(dict_col);
         dict.insert("a", 0);
-        realm->commit_transaction();
+        database->commit_transaction();
 
         Observer observer(obj);
-        observer.realm = realm;
-        realm->m_binding_context.reset(&observer);
+        observer.database = database;
+        database->m_binding_context.reset(&observer);
 
-        realm->async_begin_transaction([&]() {
+        database->async_begin_transaction([&]() {
             list.clear();
             set.clear();
             dict.clear();
@@ -2282,14 +2289,14 @@ TEST_CASE("Shareddatabase: async writes") {
         REQUIRE(observer.array_change(0, list_col) == IndexSet{0, 1, 2});
         REQUIRE(observer.array_change(0, set_col) == IndexSet{});
         REQUIRE(observer.array_change(0, dict_col) == IndexSet{});
-        realm->m_binding_context.release();
+        database->m_binding_context.release();
     }
 
     SECTION("begin_transaction() from within did_change()") {
         struct Context : public BindingContext {
             void did_change(std::vector<ObserverState> const&, std::vector<void*> const&, bool) override
             {
-                auto r = realm.lock();
+                auto r = database.lock();
                 r->begin_transaction();
                 auto table = r->read_group().get_table("class_object");
                 table->create_object();
@@ -2303,14 +2310,14 @@ TEST_CASE("Shareddatabase: async writes") {
             int change_count = 0;
         };
 
-        realm->m_binding_context.reset(new Context());
-        realm->m_binding_context->realm = realm;
+        database->m_binding_context.reset(new Context());
+        database->m_binding_context->database = database;
 
-        realm->begin_transaction();
-        auto table = realm->read_group().get_table("class_object");
+        database->begin_transaction();
+        auto table = database->read_group().get_table("class_object");
         table->create_object();
         bool persisted = false;
-        realm->async_commit_transaction([&persisted](auto) {
+        database->async_commit_transaction([&persisted](auto) {
             persisted = true;
         });
         REQUIRE(table->size() == 2);
@@ -2320,13 +2327,13 @@ TEST_CASE("Shareddatabase: async writes") {
     SECTION("async write grouping") {
         size_t completion_calls = 0;
         for (size_t i = 0; i < 41; ++i) {
-            realm->async_begin_transaction([&, i, realm] {
-                // The top ref in the Realm file should only be updated once every 20 commits
+            database->async_begin_transaction([&, i, database] {
+                // The top ref in the database file should only be updated once every 20 commits
                 CHECK(Group(config.path, config.encryption_key.data()).get_table("class_object")->size() ==
                       (i / 20) * 20);
 
                 table->create_object();
-                realm->async_commit_transaction(
+                database->async_commit_transaction(
                     [&](std::exception_ptr) {
                         ++completion_calls;
                     },
@@ -2341,13 +2348,13 @@ TEST_CASE("Shareddatabase: async writes") {
     SECTION("async write grouping with manual barriers") {
         size_t completion_calls = 0;
         for (size_t i = 0; i < 41; ++i) {
-            realm->async_begin_transaction([&, i, realm] {
-                // The top ref in the Realm file should only be updated once every 6 commits
+            database->async_begin_transaction([&, i, database] {
+                // The top ref in the database file should only be updated once every 6 commits
                 CHECK(Group(config.path, config.encryption_key.data()).get_table("class_object")->size() ==
                       (i / 6) * 6);
 
                 table->create_object();
-                realm->async_commit_transaction(
+                database->async_commit_transaction(
                     [&](std::exception_ptr) {
                         ++completion_calls;
                     },
@@ -2360,58 +2367,58 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 
     SECTION("async writes scheduled inside sync write") {
-        realm->begin_transaction();
-        realm->async_begin_transaction([&] {
+        database->begin_transaction();
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 1);
             table->create_object();
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
         });
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 2);
             table->create_object();
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 done = true;
             });
         });
         REQUIRE(table->size() == 0);
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
         wait_for_done();
         REQUIRE(table->size() == 3);
     }
 
     SECTION("async writes scheduled inside multiple sync write") {
-        realm->begin_transaction();
-        realm->async_begin_transaction([&] {
+        database->begin_transaction();
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 2);
             table->create_object();
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
         });
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 3);
             table->create_object();
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
         });
         REQUIRE(table->size() == 0);
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
 
-        realm->begin_transaction();
-        realm->async_begin_transaction([&] {
+        database->begin_transaction();
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 4);
             table->create_object();
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
         });
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             REQUIRE(table->size() == 5);
             table->create_object();
-            realm->async_commit_transaction([&](std::exception_ptr) {
+            database->async_commit_transaction([&](std::exception_ptr) {
                 done = true;
             });
         });
         REQUIRE(table->size() == 1);
         table->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
 
 
         wait_for_done();
@@ -2419,7 +2426,7 @@ TEST_CASE("Shareddatabase: async writes") {
     }
 
     SECTION("async writes which would run inside sync writes are deferred") {
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             done = true;
         });
 
@@ -2427,11 +2434,11 @@ TEST_CASE("Shareddatabase: async writes") {
         // the event loop run so that the scheduled task isn't run)
         DBOptions options;
         options.encryption_key = config.encryption_key.data();
-        auto db = DB::create(make_in_realm_history(), config.path, options);
+        auto db = DB::create(make_in_database_history(), config.path, options);
         while (db->start_write(true))
             millisleep(1);
 
-        realm->begin_transaction();
+        database->begin_transaction();
 
         // Invoke the pending callback
         util::EventLoop::main().run_pending();
@@ -2439,21 +2446,21 @@ TEST_CASE("Shareddatabase: async writes") {
         REQUIRE(done == false);
 
         // Should run the async write block once the synchronous transaction is done
-        realm->cancel_transaction();
+        database->cancel_transaction();
         REQUIRE(done == false);
         util::EventLoop::main().run_pending();
         REQUIRE(done == true);
     }
 
     util::EventLoop::main().run_until([&] {
-        return !realm || !realm->has_pending_async_work();
+        return !database || !database->has_pending_async_work();
     });
 
-    _impl::RealmCoordinator::clear_all_caches();
+    _impl::DatabaseCoordinator::clear_all_caches();
 }
 
-TEST_CASE("Call run_async_completions after realm has been closed") {
-    // This requires a special scheduler as we have to call Realm::close
+TEST_CASE("Call run_async_completions after database has been closed") {
+    // This requires a special scheduler as we have to call Database::close
     // just after DB::AsyncCommitHelper has made a callback to the function
     // that asks the scheduler to invoke run_async_completions()
 
@@ -2493,10 +2500,10 @@ TEST_CASE("Call run_async_completions after realm has been closed") {
     config.scheduler = scheduler;
     config.automatic_change_notifications = false;
 
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
 
-    realm->begin_transaction();
-    realm->async_commit_transaction([](std::exception_ptr) {});
+    database->begin_transaction();
+    database->async_commit_transaction([](std::exception_ptr) {});
 
     std::vector<util::UniqueFunction<void()>> callbacks;
     {
@@ -2507,7 +2514,7 @@ TEST_CASE("Call run_async_completions after realm has been closed") {
         });
         callbacks.swap(scheduler->callbacks);
     }
-    realm->close();
+    database->close();
     // Call whatever functions that was added to scheduler.
     for (auto& cb : callbacks)
         cb();
@@ -2516,25 +2523,25 @@ TEST_CASE("Call run_async_completions after realm has been closed") {
 // Our libuv scheduler currently does not support background threads, so we can
 // only run this on apple platforms
 #if TESSERA_PLATFORM_APPLE
-TEST_CASE("Shareddatabase: async writes on multiple threads") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+TEST_CASE("SharedDatabase: async writes on multiple threads") {
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     TestFile config;
     config.cache = true;
     config.schema_version = 0;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-    auto realm = Realm::get_shared_realm(config);
-    auto table_key = realm->read_group().get_table("class_object")->get_key();
-    realm->close();
+    auto database = Database::get_shared_database(config);
+    auto table_key = database->read_group().get_table("class_object")->get_key();
+    database->close();
 
     struct QueueState {
         dispatch_queue_t queue;
-        Realm::Config config;
+        Database::Config config;
     };
     std::vector<QueueState> queues;
     for (int i = 0; i < 10; ++i) {
         auto queue = dispatch_queue_create(util::format("queue %1", i).c_str(), 0);
-        Realm::Config queue_config = config;
+        Database::Config queue_config = config;
         queue_config.scheduler = util::Scheduler::make_dispatch(static_cast<void*>(queue));
         queues.push_back({queue, std::move(queue_config)});
     }
@@ -2544,36 +2551,36 @@ TEST_CASE("Shareddatabase: async writes on multiple threads") {
     // a pointer instead
     auto completions_ptr = &completions;
 
-    auto async_write_and_async_commit = [=](const Realm::Config& config) {
-        Realm::get_shared_realm(config)->async_begin_transaction([=] {
-            auto realm = Realm::get_shared_realm(config);
-            realm->read_group().get_table(table_key)->create_object();
-            realm->async_commit_transaction([=](std::exception_ptr) {
+    auto async_write_and_async_commit = [=](const Database::Config& config) {
+        Database::get_shared_database(config)->async_begin_transaction([=] {
+            auto database = Database::get_shared_database(config);
+            database->read_group().get_table(table_key)->create_object();
+            database->async_commit_transaction([=](std::exception_ptr) {
                 ++*completions_ptr;
             });
         });
     };
-    auto async_write_and_sync_commit = [=](const Realm::Config& config) {
-        Realm::get_shared_realm(config)->async_begin_transaction([=] {
-            auto realm = Realm::get_shared_realm(config);
-            realm->read_group().get_table(table_key)->create_object();
-            realm->commit_transaction();
+    auto async_write_and_sync_commit = [=](const Database::Config& config) {
+        Database::get_shared_database(config)->async_begin_transaction([=] {
+            auto database = Database::get_shared_database(config);
+            database->read_group().get_table(table_key)->create_object();
+            database->commit_transaction();
             ++*completions_ptr;
         });
     };
-    auto sync_write_and_async_commit = [=](const Realm::Config& config) {
-        auto realm = Realm::get_shared_realm(config);
-        realm->begin_transaction();
-        realm->read_group().get_table(table_key)->create_object();
-        realm->async_commit_transaction([=](std::exception_ptr) {
+    auto sync_write_and_async_commit = [=](const Database::Config& config) {
+        auto database = Database::get_shared_database(config);
+        database->begin_transaction();
+        database->read_group().get_table(table_key)->create_object();
+        database->async_commit_transaction([=](std::exception_ptr) {
             ++*completions_ptr;
         });
     };
-    auto sync_write_and_sync_commit = [=](const Realm::Config& config) {
-        auto realm = Realm::get_shared_realm(config);
-        realm->begin_transaction();
-        realm->read_group().get_table(table_key)->create_object();
-        realm->commit_transaction();
+    auto sync_write_and_sync_commit = [=](const Database::Config& config) {
+        auto database = Database::get_shared_database(config);
+        database->begin_transaction();
+        database->read_group().get_table(table_key)->create_object();
+        database->commit_transaction();
         ++*completions_ptr;
     };
 
@@ -2629,7 +2636,7 @@ TEST_CASE("Shareddatabase: async writes on multiple threads") {
         // Test every permutation of each of the variants
         struct IndexedOp {
             int index;
-            std::function<void(const Realm::Config& config)> fn;
+            std::function<void(const Database::Config& config)> fn;
         };
         std::array<IndexedOp, 4> functions{{
             {0, async_write_and_async_commit},
@@ -2658,8 +2665,8 @@ TEST_CASE("Shareddatabase: async writes on multiple threads") {
     }
 
 
-    realm = Realm::get_shared_realm(config);
-    REQUIRE(realm->read_group().get_table(table_key)->size() == completions);
+    database = Database::get_shared_database(config);
+    REQUIRE(database->read_group().get_table(table_key)->size() == completions);
 
     for (auto& queue : queues) {
         dispatch_sync(queue.queue, ^{
@@ -2700,8 +2707,8 @@ private:
 };
 
 #ifndef _WIN32
-TEST_CASE("Shareddatabase: async_writes_2") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+TEST_CASE("SharedDatabase: async_writes_2") {
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     if (!util::EventLoop::has_implementation())
         return;
 
@@ -2711,55 +2718,55 @@ TEST_CASE("Shareddatabase: async_writes_2") {
         {"object", {{"value", PropertyType::Int}}},
     };
     bool done = false;
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
     int write_nr = 0;
     int commit_nr = 0;
-    auto table = realm->read_group().get_table("class_object");
+    auto table = database->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
     LooperDelegate ld;
-    std::shared_ptr<bool> t1_rdy = ld.add_task([&, realm]() {
+    std::shared_ptr<bool> t1_rdy = ld.add_task([&, database]() {
         REQUIRE(write_nr == 0);
         ++write_nr;
         table->create_object().set(col, 45);
-        realm->cancel_transaction();
+        database->cancel_transaction();
     });
-    std::shared_ptr<bool> t2_rdy = ld.add_task([&, realm]() {
+    std::shared_ptr<bool> t2_rdy = ld.add_task([&, database]() {
         REQUIRE(write_nr == 1);
         ++write_nr;
         table->create_object().set(col, 45);
-        realm->async_commit_transaction([&](std::exception_ptr) {
+        database->async_commit_transaction([&](std::exception_ptr) {
             REQUIRE(commit_nr == 0);
             ++commit_nr;
         });
     });
-    std::shared_ptr<bool> t3_rdy = ld.add_task([&, realm]() {
+    std::shared_ptr<bool> t3_rdy = ld.add_task([&, database]() {
         ++write_nr;
         auto o = table->get_object(0);
         o.set(col, o.get<int64_t>(col) + 37);
-        realm->async_commit_transaction([&](std::exception_ptr) {
+        database->async_commit_transaction([&](std::exception_ptr) {
             ++commit_nr;
             done = true;
         });
     });
 
     // Make some notify_only transactions
-    realm->async_begin_transaction(
+    database->async_begin_transaction(
         [&]() {
             *t1_rdy = true;
         },
         true);
-    realm->async_begin_transaction(
+    database->async_begin_transaction(
         [&]() {
             *t2_rdy = true;
         },
         true);
-    realm->async_begin_transaction(
+    database->async_begin_transaction(
         [&]() {
             *t3_rdy = true;
         },
         true);
 
-    util::EventLoop::main().run_until([&, realm] {
+    util::EventLoop::main().run_until([&, database] {
         ld.run_once();
         return done;
     });
@@ -2767,7 +2774,7 @@ TEST_CASE("Shareddatabase: async_writes_2") {
 }
 #endif
 
-TEST_CASE("Shareddatabase: notifications") {
+TEST_CASE("SharedDatabase: notifications") {
     if (!util::EventLoop::has_implementation())
         return;
 
@@ -2802,21 +2809,21 @@ TEST_CASE("Shareddatabase: notifications") {
     };
 
     size_t change_count = 0;
-    auto realm = Realm::get_shared_realm(config);
-    realm->read_group();
+    auto database = Database::get_shared_database(config);
+    database->read_group();
     auto context = new Context{&change_count};
-    realm->m_binding_context.reset(context);
-    realm->m_binding_context->realm = realm;
+    database->m_binding_context.reset(context);
+    database->m_binding_context->database = database;
 
     SECTION("local notifications are sent synchronously") {
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE(change_count == 0);
-        realm->commit_transaction();
+        database->commit_transaction();
         REQUIRE(change_count == 1);
     }
 #ifndef _WIN32
     SECTION("remote notifications are sent asynchronously") {
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->commit_transaction();
         REQUIRE(change_count == 0);
@@ -2827,9 +2834,9 @@ TEST_CASE("Shareddatabase: notifications") {
     }
 
     SECTION("notifications created in async transaction are sent synchronously") {
-        realm->async_begin_transaction([&] {
+        database->async_begin_transaction([&] {
             REQUIRE(change_count == 0);
-            realm->async_commit_transaction();
+            database->async_commit_transaction();
             REQUIRE(change_count == 1);
         });
         REQUIRE(change_count == 0);
@@ -2838,22 +2845,22 @@ TEST_CASE("Shareddatabase: notifications") {
         });
         REQUIRE(change_count == 1);
         util::EventLoop::main().run_until([&] {
-            return !realm->has_pending_async_work();
+            return !database->has_pending_async_work();
         });
     }
 #endif
     SECTION("refresh() from within changes_available() refreshes") {
         context->changes_available_fn = [&] {
-            REQUIRE(realm->refresh());
+            REQUIRE(database->refresh());
         };
-        realm->set_auto_refresh(false);
+        database->set_auto_refresh(false);
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->commit_transaction();
-        realm->notify();
-        // Should return false as the realm was already advanced
-        REQUIRE_FALSE(realm->refresh());
+        database->notify();
+        // Should return false as the database was already advanced
+        REQUIRE_FALSE(database->refresh());
     }
 
     SECTION("refresh() from within did_change() is a no-op") {
@@ -2862,51 +2869,51 @@ TEST_CASE("Shareddatabase: notifications") {
                 return;
 
             // Create another version so that refresh() advances the version
-            auto r2 = Realm::get_shared_realm(realm->config());
+            auto r2 = Database::get_shared_database(database->config());
             r2->begin_transaction();
             r2->commit_transaction();
 
-            REQUIRE_FALSE(realm->refresh());
+            REQUIRE_FALSE(database->refresh());
         };
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->commit_transaction();
 
-        REQUIRE(realm->refresh());
+        REQUIRE(database->refresh());
         REQUIRE(change_count == 1);
 
-        REQUIRE(realm->refresh());
+        REQUIRE(database->refresh());
         REQUIRE(change_count == 2);
-        REQUIRE_FALSE(realm->refresh());
+        REQUIRE_FALSE(database->refresh());
     }
 
     SECTION("begin_write() from within did_change() produces recursive notifications") {
         context->did_change_fn = [&] {
-            if (realm->is_in_transaction())
-                realm->cancel_transaction();
+            if (database->is_in_transaction())
+                database->cancel_transaction();
             if (change_count > 3)
                 return;
 
             // Create another version so that begin_write() advances the version
-            auto r2 = Realm::get_shared_realm(realm->config());
+            auto r2 = Database::get_shared_database(database->config());
             r2->begin_transaction();
             r2->commit_transaction();
 
-            realm->begin_transaction();
+            database->begin_transaction();
             REQUIRE(change_count == 4);
         };
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->commit_transaction();
-        REQUIRE(realm->refresh());
+        REQUIRE(database->refresh());
         REQUIRE(change_count == 4);
-        REQUIRE_FALSE(realm->refresh());
+        REQUIRE_FALSE(database->refresh());
     }
 }
 
-TEST_CASE("Shareddatabase: schema updating from external changes") {
+TEST_CASE("SharedDatabase: schema updating from external changes") {
     TestFile config;
     config.schema_version = 0;
     config.schema_mode = SchemaMode::AdditiveExplicit;
@@ -2920,8 +2927,8 @@ TEST_CASE("Shareddatabase: schema updating from external changes") {
 
     SECTION("newly added columns update table columns but are not added to properties") {
         // Does this test add any value when column keys are stable?
-        auto r1 = Realm::get_shared_realm(config);
-        auto r2 = Realm::get_shared_realm(config);
+        auto r1 = Database::get_shared_database(config);
+        auto r2 = Database::get_shared_database(config);
         auto test = [&] {
             r2->begin_transaction();
             r2->read_group().get_table("class_object")->add_column(type_String, "new col");
@@ -2944,7 +2951,7 @@ TEST_CASE("Shareddatabase: schema updating from external changes") {
     }
 
     SECTION("beginning a read transaction checks for incompatible changes") {
-        auto r = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
         r->invalidate();
 
         auto& db = TestHelper::get_db(r);
@@ -2987,7 +2994,7 @@ TEST_CASE("Shareddatabase: schema updating from external changes") {
     }
 }
 
-TEST_CASE("Shareddatabase: close()") {
+TEST_CASE("SharedDatabase: close()") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{
@@ -2995,60 +3002,60 @@ TEST_CASE("Shareddatabase: close()") {
         {"list", {{"list", PropertyType::Object | PropertyType::Array, "object"}}},
     };
 
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
 
-    SECTION("all functions throw ClosedRealmException after close") {
-        const char* msg = "Cannot access realm that has been closed.";
+    SECTION("all functions throw ClosedDatabaseException after close") {
+        const char* msg = "Cannot access database that has been closed.";
 
-        realm->close();
-        REQUIRE(realm->is_closed());
-        REQUIRE_EXCEPTION(realm->verify_open(), ClosedRealm, msg);
+        database->close();
+        REQUIRE(database->is_closed());
+        REQUIRE_EXCEPTION(database->verify_open(), ClosedDatabase, msg);
 
-        REQUIRE_EXCEPTION(realm->update_schema(Schema{}), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->rename_property(Schema{}, "", "", ""), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->set_schema_subset(Schema{}), ClosedRealm, msg);
+        REQUIRE_EXCEPTION(database->update_schema(Schema{}), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->rename_property(Schema{}, "", "", ""), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->set_schema_subset(Schema{}), ClosedDatabase, msg);
 
-        REQUIRE_EXCEPTION(realm->begin_transaction(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->commit_transaction(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->cancel_transaction(), ClosedRealm, msg);
-        REQUIRE(!realm->is_in_transaction());
+        REQUIRE_EXCEPTION(database->begin_transaction(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->commit_transaction(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->cancel_transaction(), ClosedDatabase, msg);
+        REQUIRE(!database->is_in_transaction());
 
-        REQUIRE_EXCEPTION(realm->async_begin_transaction(nullptr), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->async_commit_transaction(nullptr), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->async_cancel_transaction(0), ClosedRealm, msg);
-        REQUIRE_FALSE(realm->is_in_async_transaction());
+        REQUIRE_EXCEPTION(database->async_begin_transaction(nullptr), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->async_commit_transaction(nullptr), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->async_cancel_transaction(0), ClosedDatabase, msg);
+        REQUIRE_FALSE(database->is_in_async_transaction());
 
-        REQUIRE_EXCEPTION(realm->freeze(), ClosedRealm, msg);
-        REQUIRE_FALSE(realm->is_frozen());
-        REQUIRE_EXCEPTION(realm->get_number_of_versions(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->read_transaction_version(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->duplicate(), ClosedRealm, msg);
+        REQUIRE_EXCEPTION(database->freeze(), ClosedDatabase, msg);
+        REQUIRE_FALSE(database->is_frozen());
+        REQUIRE_EXCEPTION(database->get_number_of_versions(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->read_transaction_version(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->duplicate(), ClosedDatabase, msg);
 
-        REQUIRE_EXCEPTION(realm->enable_wait_for_change(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->wait_for_change(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->wait_for_change_release(), ClosedRealm, msg);
+        REQUIRE_EXCEPTION(database->enable_wait_for_change(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->wait_for_change(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->wait_for_change_release(), ClosedDatabase, msg);
 
-        REQUIRE_NOTHROW(realm->notify());
-        REQUIRE_EXCEPTION(realm->refresh(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->invalidate(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->compact(), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->convert(realm->config()), ClosedRealm, msg);
-        REQUIRE_EXCEPTION(realm->write_copy(), ClosedRealm, msg);
+        REQUIRE_NOTHROW(database->notify());
+        REQUIRE_EXCEPTION(database->refresh(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->invalidate(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->compact(), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->convert(database->config()), ClosedDatabase, msg);
+        REQUIRE_EXCEPTION(database->write_copy(), ClosedDatabase, msg);
 
 #if TESSERA_ENABLE_SYNC
-        REQUIRE_FALSE(realm->sync_session());
+        REQUIRE_FALSE(database->sync_session());
 #endif
     }
 
     SECTION("fully closes database file even with live notifiers") {
-        auto& group = realm->read_group();
-        realm->begin_transaction();
+        auto& group = database->read_group();
+        database->begin_transaction();
         auto obj = ObjectStore::table_for_object_type(group, "list")->create_object();
-        realm->commit_transaction();
+        database->commit_transaction();
 
-        Results results(realm, ObjectStore::table_for_object_type(group, "object"));
-        List list(realm, obj.get_linklist("list"));
-        Object object(realm, obj);
+        Results results(database, ObjectStore::table_for_object_type(group, "object"));
+        List list(database, obj.get_linklist("list"));
+        Object object(database, obj);
 
         auto obj_token = object.add_notification_callback([](CollectionChangeSet) {});
         auto list_token = list.add_notification_callback([](CollectionChangeSet) {});
@@ -3056,10 +3063,10 @@ TEST_CASE("Shareddatabase: close()") {
 
         // Perform a dummy transaction to ensure the notifiers actually acquire
         // resources that need to be closed
-        realm->begin_transaction();
-        realm->commit_transaction();
+        database->begin_transaction();
+        database->commit_transaction();
 
-        realm->close();
+        database->close();
 
         // Verify that we're able to acquire an exclusive lock
         REQUIRE(DB::call_with_lock(config.path, [](auto) {}));
@@ -3070,18 +3077,18 @@ TEST_CASE("database::delete_files()") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
     auto path = config.path;
 
     // We need to create some additional files that might not be present
-    // for a freshly opened realm but need to be tested for as the will
-    // be created during a Realm's life cycle.
+    // for a freshly opened database but need to be tested for as the will
+    // be created during a database's life cycle.
     (void)util::File(path + ".log", util::File::mode_Write);
 
     SECTION("Deleting files of a closed database succeeds.") {
-        realm->close();
+        database->close();
         bool did_delete = false;
-        Realm::delete_files(path, &did_delete);
+        Database::delete_files(path, &did_delete);
         REQUIRE(did_delete);
         REQUIRE_FALSE(util::File::exists(path));
         REQUIRE_FALSE(util::File::exists(path + ".management"));
@@ -3093,7 +3100,7 @@ TEST_CASE("database::delete_files()") {
     }
 
     SECTION("Trying to delete files of an open database fails.") {
-        REQUIRE_EXCEPTION(Realm::delete_files(path), ErrorCodes::DeleteOnOpenRealm,
+        REQUIRE_EXCEPTION(Database::delete_files(path), ErrorCodes::DeleteOnOpenDatabase,
                           util::format("Cannot delete files of an open database: '%1' is still in use.", path));
         REQUIRE(util::File::exists(path + ".lock"));
         REQUIRE(util::File::exists(path));
@@ -3105,33 +3112,33 @@ TEST_CASE("database::delete_files()") {
     }
 
     SECTION("Deleting the same database multiple times.") {
-        realm->close();
-        Realm::delete_files(path);
-        Realm::delete_files(path);
-        Realm::delete_files(path);
+        database->close();
+        Database::delete_files(path);
+        Database::delete_files(path);
+        Database::delete_files(path);
     }
 
     SECTION("Calling delete on a folder that does not exist.") {
-        auto fake_path = "/tmp/doesNotExist/realm.424242";
+        auto fake_path = "/tmp/doesNotExist/database.424242";
         bool did_delete = false;
-        Realm::delete_files(fake_path, &did_delete);
+        Database::delete_files(fake_path, &did_delete);
         REQUIRE_FALSE(did_delete);
     }
 
     SECTION("passing did_delete is optional") {
-        realm->close();
-        Realm::delete_files(path, nullptr);
+        database->close();
+        Database::delete_files(path, nullptr);
     }
 
     SECTION("Deleting a database which does not exist does not set did_delete") {
         TestFile new_config;
         bool did_delete = false;
-        Realm::delete_files(new_config.path, &did_delete);
+        Database::delete_files(new_config.path, &did_delete);
         REQUIRE_FALSE(did_delete);
     }
 }
 
-TEST_CASE("Sharedatabase: in-memory mode from buffer") {
+TEST_CASE("SharedDatabase: in-memory mode from buffer") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{
@@ -3139,55 +3146,55 @@ TEST_CASE("Sharedatabase: in-memory mode from buffer") {
     };
 
     SECTION("Save and open database from in-memory buffer") {
-        // Write in-memory copy of Realm to a buffer
-        auto realm = Realm::get_shared_realm(config);
-        OwnedBinaryData realm_buffer = realm->write_copy();
+        // Write in-memory copy of database to a buffer
+        auto database = Database::get_shared_database(config);
+        OwnedBinaryData database_buffer = database->write_copy();
 
-        // Open the buffer as a new (immutable in-memory) Realm
-        tessera::Realm::Config config2;
+        // Open the buffer as a new (immutable in-memory) database
+        tessera::Database::Config config2;
         config2.in_memory = true;
         config2.schema_mode = SchemaMode::Immutable;
-        config2.realm_data = realm_buffer.get();
+        config2.database_data = database_buffer.get();
 
-        auto realm2 = Realm::get_shared_realm(config2);
+        auto database2 = Database::get_shared_database(config2);
 
         // Verify that it can read the schema and that it is the same
-        REQUIRE(realm->schema().size() == 1);
-        auto it = realm->schema().find("object");
-        auto table = realm->read_group().get_table("class_object");
-        REQUIRE(it != realm->schema().end());
+        REQUIRE(database->schema().size() == 1);
+        auto it = database->schema().find("object");
+        auto table = database->read_group().get_table("class_object");
+        REQUIRE(it != database->schema().end());
         REQUIRE(it->table_key == table->get_key());
         REQUIRE(it->persisted_properties.size() == 1);
         REQUIRE(it->persisted_properties[0].name == "value");
         REQUIRE(it->persisted_properties[0].column_key == table->get_column_key("value"));
 
         // Test invalid configs
-        tessera::Realm::Config config3;
-        config3.realm_data = realm_buffer.get();
-        REQUIRE_EXCEPTION(Realm::get_shared_realm(config3), IllegalCombination,
-                          "In-memory realms initialized from memory buffers can only be opened in read-only mode");
+        tessera::Database::Config config3;
+        config3.database_data = database_buffer.get();
+        REQUIRE_EXCEPTION(Database::get_shared_database(config3), IllegalCombination,
+                          "In-memory databases initialized from memory buffers can only be opened in read-only mode");
 
         config3.in_memory = true;
         config3.schema_mode = SchemaMode::Immutable;
         config3.path = "path";
-        REQUIRE_EXCEPTION(Realm::get_shared_realm(config3), IllegalCombination,
+        REQUIRE_EXCEPTION(Database::get_shared_database(config3), IllegalCombination,
                           "Specifying both memory buffer and path is invalid");
 
         config3.path = "";
         config3.encryption_key = std::vector<char>(64, 'a');
-        REQUIRE_EXCEPTION(Realm::get_shared_realm(config3), IllegalCombination,
+        REQUIRE_EXCEPTION(Database::get_shared_database(config3), IllegalCombination,
                           "Memory buffers do not support encryption");
     }
 }
 
-TEST_CASE("Sharedatabase: realm closed in did_change callback") {
+TEST_CASE("SharedDatabase: database closed in did_change callback") {
     TestFile config;
     config.schema_version = 1;
     config.schema = Schema{
         {"object", {{"value", PropertyType::Int}}},
     };
     config.automatic_change_notifications = false;
-    auto r1 = Realm::get_shared_realm(config);
+    auto r1 = Database::get_shared_database(config);
 
     r1->begin_transaction();
     auto table = r1->read_group().get_table("class_object");
@@ -3195,16 +3202,16 @@ TEST_CASE("Sharedatabase: realm closed in did_change callback") {
     r1->commit_transaction();
 
     struct Context : public BindingContext {
-        Context(std::shared_ptr<Realm>& realm)
-            : realm(&realm)
+        Context(std::shared_ptr<Database>& database)
+            : database(&database)
         {
         }
-        std::shared_ptr<Realm>* realm;
+        std::shared_ptr<Database>* database;
         void did_change(std::vector<ObserverState> const&, std::vector<void*> const&, bool) override
         {
-            auto realm = this->realm; // close() will delete `this`
-            (*realm)->close();
-            realm->reset();
+            auto database = this->database; // close() will delete `this`
+            (*database)->close();
+            database->reset();
         }
     };
 
@@ -3212,7 +3219,7 @@ TEST_CASE("Sharedatabase: realm closed in did_change callback") {
         r1->m_binding_context.reset(new Context(r1));
         r1->invalidate();
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
@@ -3229,13 +3236,13 @@ TEST_CASE("Sharedatabase: realm closed in did_change callback") {
             REQUIRE(false);
         });
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
         r2.reset();
 
-        auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+        auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
         coordinator->on_change();
 
         r1->notify();
@@ -3244,7 +3251,7 @@ TEST_CASE("Sharedatabase: realm closed in did_change callback") {
     SECTION("refresh") {
         r1->m_binding_context.reset(new Context(r1));
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
@@ -3254,9 +3261,9 @@ TEST_CASE("Sharedatabase: realm closed in did_change callback") {
     }
 }
 
-TEST_CASE("RealmCoordinator: schema cache") {
+TEST_CASE("DatabaseCoordinator: schema cache") {
     TestFile config;
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
 
     Schema cache_schema;
     uint64_t cache_sv = -1, cache_tv = -1;
@@ -3352,10 +3359,10 @@ TEST_CASE("RealmCoordinator: schema cache") {
     }
 }
 
-TEST_CASE("Shareddatabase: coordinator schema cache") {
+TEST_CASE("SharedDatabase: coordinator schema cache") {
     TestFile config;
-    auto r = Realm::get_shared_realm(config);
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto r = Database::get_shared_database(config);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
 
     Schema cache_schema;
     uint64_t cache_sv = -1, cache_tv = -1;
@@ -3376,22 +3383,22 @@ TEST_CASE("Shareddatabase: coordinator schema cache") {
 
     class ExternalWriter {
     private:
-        std::shared_ptr<Realm> m_realm;
+        std::shared_ptr<Database> m_database;
 
     public:
         WriteTransaction wt;
-        ExternalWriter(Realm::Config const& config)
-            : m_realm([&] {
+        ExternalWriter(Database::Config const& config)
+            : m_database([&] {
                 auto c = config;
                 c.scheduler = util::Scheduler::make_frozen(VersionID());
-                return _impl::RealmCoordinator::get_coordinator(c.path)->get_realm(c, util::none);
+                return _impl::DatabaseCoordinator::get_coordinator(c.path)->get_database(c, util::none);
             }())
-            , wt(TestHelper::get_db(m_realm))
+            , wt(TestHelper::get_db(m_database))
         {
         }
     };
 
-    auto external_write = [&](Realm::Config const& config, auto&& fn) {
+    auto external_write = [&](Database::Config const& config, auto&& fn) {
         ExternalWriter wt(config);
         fn(wt.wt);
         wt.wt.commit();
@@ -3411,13 +3418,13 @@ TEST_CASE("Shareddatabase: coordinator schema cache") {
 
     coordinator = nullptr;
     r = nullptr;
-    r = Realm::get_shared_realm(config);
-    coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    r = Database::get_shared_database(config);
+    coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     REQUIRE(coordinator->get_cached_schema(cache_schema, cache_sv, cache_tv));
 
     SECTION("is populated after opening an initialized file") {
         REQUIRE(cache_sv == 0);
-        REQUIRE(cache_tv == 2); // with in-realm history the version doesn't reset
+        REQUIRE(cache_tv == 2); // with in-database history the version doesn't reset
         REQUIRE(cache_schema == schema);
         REQUIRE(cache_schema.begin()->persisted_properties[0].column_key != ColKey{});
     }
@@ -3575,11 +3582,12 @@ TEST_CASE("Shareddatabase: coordinator schema cache") {
     }
 }
 
-TEST_CASE("Shareddatabase: dynamic schema mode doesn't invalidate object schema pointers when schema hasn't changed") {
+TEST_CASE(
+    "SharedDatabase: dynamic schema mode doesn't invalidate object schema pointers when schema hasn't changed") {
     TestFile config;
 
-    // Prepopulate the Realm with the schema.
-    Realm::Config config_with_schema = config;
+    // Prepopulate the database with the schema.
+    Database::Config config_with_schema = config;
     config_with_schema.schema_version = 1;
     config_with_schema.schema_mode = SchemaMode::Automatic;
     config_with_schema.schema =
@@ -3588,13 +3596,13 @@ TEST_CASE("Shareddatabase: dynamic schema mode doesn't invalidate object schema 
                     {"value", PropertyType::Int, Property::IsPrimary{true}},
                     {"value 2", PropertyType::Int, Property::IsPrimary{false}, Property::IsIndexed{true}},
                 }}};
-    auto r1 = Realm::get_shared_realm(config_with_schema);
+    auto r1 = Database::get_shared_database(config_with_schema);
 
     // Retrieve the object schema in dynamic mode.
-    auto r2 = Realm::get_shared_realm(config);
+    auto r2 = Database::get_shared_database(config);
     auto* object_schema = &*r2->schema().find("object");
 
-    // Perform an empty write to create a new version, resulting in the other Realm needing to re-read the schema.
+    // Perform an empty write to create a new version, resulting in the other database needing to re-read the schema.
     r1->begin_transaction();
     r1->commit_transaction();
 
@@ -3603,10 +3611,10 @@ TEST_CASE("Shareddatabase: dynamic schema mode doesn't invalidate object schema 
     REQUIRE(object_schema == &*r2->schema().find("object"));
 }
 
-TEST_CASE("Shareddatabase: declaring an object as embedded results in creating an embedded table") {
+TEST_CASE("SharedDatabase: declaring an object as embedded results in creating an embedded table") {
     TestFile config;
 
-    // Prepopulate the Realm with the schema.
+    // Prepopulate the database with the schema.
     config.schema = Schema{{"object1",
                             ObjectSchema::ObjectType::Embedded,
                             {
@@ -3616,14 +3624,14 @@ TEST_CASE("Shareddatabase: declaring an object as embedded results in creating a
                             {
                                 {"value", PropertyType::Object | PropertyType::Nullable, "object1"},
                             }}};
-    auto r1 = Realm::get_shared_realm(config);
+    auto r1 = Database::get_shared_database(config);
 
     Group& g = r1->read_group();
     auto t = g.get_table("class_object1");
     REQUIRE(t->is_embedded());
 }
 
-TEST_CASE("Shareddatabase: SchemaChangedFunction") {
+TEST_CASE("SharedDatabase: SchemaChangedFunction") {
     struct Context : BindingContext {
         size_t* change_count;
         Schema* schema;
@@ -3643,7 +3651,7 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
     size_t schema_changed_called = 0;
     Schema changed_fixed_schema;
     TestFile config;
-    RealmConfig dynamic_config = config;
+    DatabaseConfig dynamic_config = config;
 
     config.schema = Schema{{"object1",
                             {
@@ -3654,7 +3662,7 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
                                 {"value", PropertyType::Int},
                             }}};
     config.schema_version = 1;
-    auto r1 = Realm::get_shared_realm(config);
+    auto r1 = Database::get_shared_database(config);
     r1->read_group();
     r1->m_binding_context.reset(new Context(&schema_changed_called, &changed_fixed_schema));
 
@@ -3670,20 +3678,20 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
         }
 
         SECTION("Open a new database instance with same config won't trigger") {
-            auto r2 = Realm::get_shared_realm(config);
+            auto r2 = Database::get_shared_database(config);
             REQUIRE(schema_changed_called == 0);
         }
 
         SECTION("Non schema related transaction doesn't trigger") {
-            auto r2 = Realm::get_shared_realm(config);
+            auto r2 = Database::get_shared_database(config);
             r2->begin_transaction();
             r2->commit_transaction();
             r1->refresh();
             REQUIRE(schema_changed_called == 0);
         }
 
-        SECTION("Schema is changed by another Realm") {
-            auto r2 = Realm::get_shared_realm(config);
+        SECTION("Schema is changed by another database") {
+            auto r2 = Database::get_shared_database(config);
             r2->begin_transaction();
             r2->read_group().get_table("class_object1")->add_column(type_String, "new col");
             r2->commit_transaction();
@@ -3704,7 +3712,7 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
     SECTION("Dynamic schema") {
         size_t dynamic_schema_changed_called = 0;
         Schema changed_dynamic_schema;
-        auto r2 = Realm::get_shared_realm(dynamic_config);
+        auto r2 = Database::get_shared_database(dynamic_config);
         r2->m_binding_context.reset(new Context(&dynamic_schema_changed_called, &changed_dynamic_schema));
 
         SECTION("set_schema_subset") {
@@ -3719,7 +3727,7 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
         }
 
         SECTION("Non schema related transaction will always trigger in dynamic mode") {
-            auto r1 = Realm::get_shared_realm(config);
+            auto r1 = Database::get_shared_database(config);
             // An empty transaction will trigger the schema changes always in dynamic mode.
             r1->begin_transaction();
             r1->commit_transaction();
@@ -3728,7 +3736,7 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
             REQUIRE(changed_dynamic_schema.find("object1")->property_for_name("value")->column_key != ColKey{});
         }
 
-        SECTION("Schema is changed by another Realm") {
+        SECTION("Schema is changed by another database") {
             r1->begin_transaction();
             r1->read_group().get_table("class_object1")->add_column(type_String, "new col");
             r1->commit_transaction();
@@ -3739,8 +3747,8 @@ TEST_CASE("Shareddatabase: SchemaChangedFunction") {
     }
 }
 
-TEST_CASE("Shareddatabase: compact on launch") {
-    // Make compactable Realm
+TEST_CASE("SharedDatabase: compact on launch") {
+    // Make compactable database
     TestFile config;
     config.automatic_change_notifications = false;
     int num_opens = 0;
@@ -3753,7 +3761,7 @@ TEST_CASE("Shareddatabase: compact on launch") {
         {"object", {{"value", PropertyType::String}}},
     };
     REQUIRE(num_opens == 0);
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     REQUIRE(num_opens == 1);
     r->begin_transaction();
     auto table = r->read_group().get_table("class_object");
@@ -3766,13 +3774,13 @@ TEST_CASE("Shareddatabase: compact on launch") {
 
     SECTION("compact reduces the file size") {
 #ifndef _WIN32
-        // Confirm expected sizes before and after opening the Realm
+        // Confirm expected sizes before and after opening the database
         size_t size_before = size_t(util::File(config.path).get_size());
-        r = Realm::get_shared_realm(config);
+        r = Database::get_shared_database(config);
         REQUIRE(num_opens == 2);
         r->close();
         REQUIRE(size_t(util::File(config.path).get_size()) == size_before); // File size after returning false
-        r = Realm::get_shared_realm(config);
+        r = Database::get_shared_database(config);
         REQUIRE(num_opens == 3);
         REQUIRE(size_t(util::File(config.path).get_size()) < size_before); // File size after returning true
 
@@ -3786,17 +3794,17 @@ TEST_CASE("Shareddatabase: compact on launch") {
 #endif
     }
 
-    SECTION("compact function does not get invoked if realm is open on another thread") {
+    SECTION("compact function does not get invoked if database is open on another thread") {
         config.scheduler = util::Scheduler::make_frozen(VersionID());
-        r = Realm::get_shared_realm(config);
+        r = Database::get_shared_database(config);
         REQUIRE(num_opens == 2);
         JoiningThread([&] {
-            auto r2 = Realm::get_shared_realm(config);
+            auto r2 = Database::get_shared_database(config);
             REQUIRE(num_opens == 2);
         });
         r->close();
         JoiningThread([&] {
-            auto r3 = Realm::get_shared_realm(config);
+            auto r3 = Database::get_shared_database(config);
             REQUIRE(num_opens == 3);
         });
     }
@@ -3823,8 +3831,8 @@ struct ModeHardResetFile {
     static constexpr bool should_call_init_on_version_bump = true;
 };
 
-TEMPLATE_TEST_CASE("Shareddatabase: update_schema with initialization_function", "[init][update schema]", ModeAutomatic,
-                   ModeAdditive, ModeManual, ModeSoftResetFile, ModeHardResetFile)
+TEMPLATE_TEST_CASE("SharedDatabase: update_schema with initialization_function", "[init][update schema]",
+                   ModeAutomatic, ModeAdditive, ModeManual, ModeSoftResetFile, ModeHardResetFile)
 {
     TestFile config;
     config.schema_mode = TestType::mode;
@@ -3832,11 +3840,11 @@ TEMPLATE_TEST_CASE("Shareddatabase: update_schema with initialization_function",
     uint64_t schema_version_in_callback = -1;
     Schema schema_in_callback;
     auto initialization_function = [&initialization_function_called, &schema_version_in_callback,
-                                    &schema_in_callback](auto shared_realm) {
-        REQUIRE(shared_realm->is_in_transaction());
+                                    &schema_in_callback](auto shared_database) {
+        REQUIRE(shared_database->is_in_transaction());
         initialization_function_called = true;
-        schema_version_in_callback = shared_realm->schema_version();
-        schema_in_callback = shared_realm->schema();
+        schema_version_in_callback = shared_database->schema_version();
+        schema_in_callback = shared_database->schema();
     };
 
     Schema schema{
@@ -3845,10 +3853,10 @@ TEMPLATE_TEST_CASE("Shareddatabase: update_schema with initialization_function",
 
     SECTION("call initialization function directly by update_schema") {
         // Open in dynamic mode with no schema specified
-        auto realm = Realm::get_shared_realm(config);
+        auto database = Database::get_shared_database(config);
         REQUIRE_FALSE(initialization_function_called);
 
-        realm->update_schema(schema, 0, nullptr, initialization_function);
+        database->update_schema(schema, 0, nullptr, initialization_function);
         REQUIRE(initialization_function_called);
         REQUIRE(schema_version_in_callback == 0);
         REQUIRE(schema_in_callback.compare(schema).size() == 0);
@@ -3857,21 +3865,21 @@ TEMPLATE_TEST_CASE("Shareddatabase: update_schema with initialization_function",
     config.schema_version = 0;
     config.schema = schema;
 
-    SECTION("initialization function should be called for unversioned realm") {
+    SECTION("initialization function should be called for unversioned database") {
         config.initialization_function = initialization_function;
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
         REQUIRE(initialization_function_called);
         REQUIRE(schema_version_in_callback == 0);
         REQUIRE(schema_in_callback.compare(schema).size() == 0);
     }
 
-    SECTION("initialization function for versioned realm") {
+    SECTION("initialization function for versioned database") {
         // Initialize v0
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
 
         config.schema_version = 1;
         config.initialization_function = initialization_function;
-        Realm::get_shared_realm(config);
+        Database::get_shared_database(config);
         REQUIRE(initialization_function_called == TestType::should_call_init_on_version_bump);
         if (TestType::should_call_init_on_version_bump) {
             REQUIRE(schema_version_in_callback == 1);
@@ -3881,16 +3889,16 @@ TEMPLATE_TEST_CASE("Shareddatabase: update_schema with initialization_function",
 }
 
 TEST_CASE("BindingContext is notified about delivery of change notifications") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"value", PropertyType::Int}}},
     });
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
 
     SECTION("BindingContext notified even if no callbacks are registered") {
@@ -3923,7 +3931,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
             binding_context_start_notify_calls = 0;
             binding_context_end_notify_calls = 0;
             JoiningThread([&] {
-                auto r2 = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+                auto r2 = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
                 r2->begin_transaction();
                 auto table2 = r2->read_group().get_table("class_object");
                 table2->create_object();
@@ -3986,7 +3994,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
             binding_context_end_notify_calls = 0;
             notification_calls = 0;
             JoiningThread([&] {
-                auto r2 = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+                auto r2 = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
                 r2->begin_transaction();
                 auto table2 = r2->read_group().get_table("class_object");
                 table2->create_object();
@@ -4013,15 +4021,15 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
             }
         };
         struct CloseOnWillChange : FailOnDidSend {
-            Realm& realm;
-            CloseOnWillChange(Realm& realm)
-                : realm(realm)
+            Database& database;
+            CloseOnWillChange(Database& database)
+                : database(database)
             {
             }
 
             void will_send_notifications() override
             {
-                realm.close();
+                database.close();
             }
         };
 
@@ -4038,7 +4046,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
             do_close = true;
 
             JoiningThread([&] {
-                auto r = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+                auto r = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
                 r->begin_transaction();
                 r->read_group().get_table("class_object")->create_object();
                 r->commit_transaction();
@@ -4062,7 +4070,7 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
             do_close = true;
 
             JoiningThread([&] {
-                auto r = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+                auto r = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
                 r->begin_transaction();
                 r->read_group().get_table("class_object")->create_object();
                 r->commit_transaction();
@@ -4074,11 +4082,11 @@ TEST_CASE("BindingContext is notified about delivery of change notifications") {
         }
     }
 #ifdef _WIN32
-    _impl::RealmCoordinator::clear_all_caches();
+    _impl::DatabaseCoordinator::clear_all_caches();
 #endif
 }
 
-TEST_CASE("RealmCoordinator: get_unbound_realm()") {
+TEST_CASE("DatabaseCoordinator: get_unbound_database()") {
     TestFile config;
     config.cache = true;
     config.schema = Schema{
@@ -4087,14 +4095,14 @@ TEST_CASE("RealmCoordinator: get_unbound_realm()") {
 
     ThreadSafeReference ref;
     JoiningThread([&] {
-        ref = _impl::RealmCoordinator::get_coordinator(config)->get_unbound_realm();
+        ref = _impl::DatabaseCoordinator::get_coordinator(config)->get_unbound_database();
     });
 
     SECTION("checks thread after being resolved") {
-        auto realm = Realm::get_shared_realm(std::move(ref));
-        REQUIRE_NOTHROW(realm->verify_thread());
+        auto database = Database::get_shared_database(std::move(ref));
+        REQUIRE_NOTHROW(database->verify_thread());
         JoiningThread([&] {
-            REQUIRE_EXCEPTION(realm->verify_thread(), WrongThread, "database accessed from incorrect thread.");
+            REQUIRE_EXCEPTION(database->verify_thread(), WrongThread, "database accessed from incorrect thread.");
         });
     }
 
@@ -4102,8 +4110,8 @@ TEST_CASE("RealmCoordinator: get_unbound_realm()") {
 #ifndef _WIN32
         if (!util::EventLoop::has_implementation())
             return;
-        auto realm = Realm::get_shared_realm(std::move(ref));
-        Results results(realm, ObjectStore::table_for_object_type(realm->read_group(), "object")->where());
+        auto database = Database::get_shared_database(std::move(ref));
+        Results results(database, ObjectStore::table_for_object_type(database->read_group(), "object")->where());
         bool called = false;
         auto token = results.add_notification_callback([&](CollectionChangeSet) {
             called = true;
@@ -4115,119 +4123,119 @@ TEST_CASE("RealmCoordinator: get_unbound_realm()") {
     }
 
     SECTION("resolves to existing cached database for the thread if caching is enabled") {
-        auto r1 = Realm::get_shared_realm(config);
-        auto r2 = Realm::get_shared_realm(std::move(ref));
+        auto r1 = Database::get_shared_database(config);
+        auto r2 = Database::get_shared_database(std::move(ref));
         REQUIRE(r1 == r2);
     }
 
     SECTION("resolves to a new database if caching is disabled") {
         config.cache = false;
-        auto r1 = Realm::get_shared_realm(config);
-        auto r2 = Realm::get_shared_realm(std::move(ref));
+        auto r1 = Database::get_shared_database(config);
+        auto r2 = Database::get_shared_database(std::move(ref));
         REQUIRE(r1 != r2);
 
         // New unbound with cache disabled
         JoiningThread([&] {
-            ref = _impl::RealmCoordinator::get_coordinator(config)->get_unbound_realm();
+            ref = _impl::DatabaseCoordinator::get_coordinator(config)->get_unbound_database();
         });
-        auto r3 = Realm::get_shared_realm(std::move(ref));
+        auto r3 = Database::get_shared_database(std::move(ref));
         REQUIRE(r1 != r3);
         REQUIRE(r2 != r3);
 
         // New local with cache enabled should grab the resolved unbound
         config.cache = true;
-        auto r4 = Realm::get_shared_realm(config);
+        auto r4 = Database::get_shared_database(config);
         REQUIRE(r4 == r2);
     }
 }
 
-TEST_CASE("Immutable Realms") {
+TEST_CASE("Immutable databases") {
     TestFile config; // can't be in-memory because we have to write a file to open in immutable mode
     config.schema_version = 1;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
 
     {
-        auto realm = Realm::get_shared_realm(config);
-        realm->begin_transaction();
-        realm->read_group().get_table("class_object")->create_object();
-        realm->commit_transaction();
+        auto database = Database::get_shared_database(config);
+        database->begin_transaction();
+        database->read_group().get_table("class_object")->create_object();
+        database->commit_transaction();
     }
 
     config.schema_mode = SchemaMode::Immutable;
-    auto realm = Realm::get_shared_realm(config);
-    realm->read_group();
+    auto database = Database::get_shared_database(config);
+    database->read_group();
 
     SECTION("unsupported functions") {
         SECTION("update_schema()") {
-            REQUIRE_THROWS_AS(realm->compact(), WrongTransactionState);
+            REQUIRE_THROWS_AS(database->compact(), WrongTransactionState);
         }
         SECTION("begin_transaction()") {
-            REQUIRE_THROWS_AS(realm->begin_transaction(), WrongTransactionState);
+            REQUIRE_THROWS_AS(database->begin_transaction(), WrongTransactionState);
         }
         SECTION("async_begin_transaction()") {
-            REQUIRE_THROWS_AS(realm->async_begin_transaction(nullptr), WrongTransactionState);
+            REQUIRE_THROWS_AS(database->async_begin_transaction(nullptr), WrongTransactionState);
         }
         SECTION("refresh()") {
-            REQUIRE_THROWS_AS(realm->refresh(), WrongTransactionState);
+            REQUIRE_THROWS_AS(database->refresh(), WrongTransactionState);
         }
         SECTION("compact()") {
-            REQUIRE_THROWS_AS(realm->compact(), WrongTransactionState);
+            REQUIRE_THROWS_AS(database->compact(), WrongTransactionState);
         }
     }
 
     SECTION("supported functions") {
         SECTION("is_in_transaction()") {
-            REQUIRE_FALSE(realm->is_in_transaction());
+            REQUIRE_FALSE(database->is_in_transaction());
         }
         SECTION("is_in_async_transaction()") {
-            REQUIRE_FALSE(realm->is_in_transaction());
+            REQUIRE_FALSE(database->is_in_transaction());
         }
         SECTION("freeze()") {
-            std::shared_ptr<Realm> frozen;
-            REQUIRE_NOTHROW(frozen = realm->freeze());
+            std::shared_ptr<Database> frozen;
+            REQUIRE_NOTHROW(frozen = database->freeze());
             REQUIRE(frozen->read_group().get_table("class_object")->size() == 1);
-            REQUIRE_NOTHROW(frozen = Realm::get_frozen_realm(config, realm->read_transaction_version()));
+            REQUIRE_NOTHROW(frozen = Database::get_frozen_database(config, database->read_transaction_version()));
             REQUIRE(frozen->read_group().get_table("class_object")->size() == 1);
         }
         SECTION("notify()") {
-            REQUIRE_NOTHROW(realm->notify());
+            REQUIRE_NOTHROW(database->notify());
         }
         SECTION("is_in_read_transaction()") {
-            REQUIRE(realm->is_in_read_transaction());
+            REQUIRE(database->is_in_read_transaction());
         }
         SECTION("last_seen_transaction_version()") {
-            REQUIRE(realm->last_seen_transaction_version() == 1);
+            REQUIRE(database->last_seen_transaction_version() == 1);
         }
         SECTION("get_number_of_versions()") {
-            REQUIRE(realm->get_number_of_versions() == 1);
+            REQUIRE(database->get_number_of_versions() == 1);
         }
         SECTION("read_transaction_version()") {
-            REQUIRE(realm->read_transaction_version() == VersionID{1, 0});
+            REQUIRE(database->read_transaction_version() == VersionID{1, 0});
         }
         SECTION("current_transaction_version()") {
-            REQUIRE(realm->current_transaction_version() == VersionID{1, 0});
+            REQUIRE(database->current_transaction_version() == VersionID{1, 0});
         }
         SECTION("latest_snapshot_version()") {
-            REQUIRE(realm->latest_snapshot_version() == 1);
+            REQUIRE(database->latest_snapshot_version() == 1);
         }
         SECTION("duplicate()") {
-            auto duplicate = realm->duplicate();
+            auto duplicate = database->duplicate();
             REQUIRE(duplicate->get_table("class_object")->size() == 1);
         }
         SECTION("invalidate()") {
-            REQUIRE_NOTHROW(realm->invalidate());
-            REQUIRE_FALSE(realm->is_in_read_transaction());
-            REQUIRE(realm->read_group().get_table("class_object")->size() == 1);
+            REQUIRE_NOTHROW(database->invalidate());
+            REQUIRE_FALSE(database->is_in_read_transaction());
+            REQUIRE(database->read_group().get_table("class_object")->size() == 1);
         }
         SECTION("close()") {
-            REQUIRE_NOTHROW(realm->close());
-            REQUIRE(realm->is_closed());
+            REQUIRE_NOTHROW(database->close());
+            REQUIRE(database->is_closed());
         }
         SECTION("has_pending_async_work()") {
-            REQUIRE_FALSE(realm->has_pending_async_work());
+            REQUIRE_FALSE(database->has_pending_async_work());
         }
         SECTION("wait_for_change()") {
-            REQUIRE_FALSE(realm->wait_for_change());
+            REQUIRE_FALSE(database->wait_for_change());
         }
     }
 }
@@ -4247,12 +4255,12 @@ TEST_CASE("KeyPathMapping generation") {
         };
         schema.validate();
         config.schema = schema;
-        auto realm = Realm::get_shared_realm(config);
-        tessera::populate_keypath_mapping(mapping, *realm);
+        auto database = Database::get_shared_database(config);
+        tessera::populate_keypath_mapping(mapping, *database);
         REQUIRE(mapping.has_table_mapping("AlternativeName"));
         REQUIRE("class_PersistedName" == mapping.get_table_mapping("AlternativeName"));
 
-        auto table = realm->read_group().get_table("class_class_with_policy");
+        auto table = database->read_group().get_table("class_class_with_policy");
         std::vector<Mixed> args{0};
         auto q = table->query("parents.value = $0", args, mapping);
         REQUIRE(q.count() == 0);
@@ -4262,7 +4270,7 @@ TEST_CASE("KeyPathMapping generation") {
 TEST_CASE("Concurrent operations") {
     SECTION("Async commits together with online compaction") {
         // This is a reproduction test for issue https://github.com/realm/realm-dart/issues/1396
-        // First create a relatively large realm, then delete the content and do some more
+        // First create a relatively large database, then delete the content and do some more
         // commits using async commits. If a compaction is started when doing an async commit
         // then the subsequent committing done in the helper thread will illegally COW the
         // top array. When the next mutation is done, the top array will be reported as being
@@ -4271,40 +4279,40 @@ TEST_CASE("Concurrent operations") {
         config.schema_version = 1;
         config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
 
-        auto realm_1 = Realm::get_shared_realm(config);
-        Results res(realm_1, realm_1->read_group().get_table("class_object")->where());
-        auto realm_2 = Realm::get_shared_realm(config);
+        auto database_1 = Database::get_shared_database(config);
+        Results res(database_1, database_1->read_group().get_table("class_object")->where());
+        auto database_2 = Database::get_shared_database(config);
 
         {
             // Create a lot of objects
-            realm_2->begin_transaction();
-            auto table = realm_2->read_group().get_table("class_object");
+            database_2->begin_transaction();
+            auto table = database_2->read_group().get_table("class_object");
             for (int i = 0; i < 400000; i++) {
                 table->create_object().set("value", i);
             }
-            realm_2->commit_transaction();
+            database_2->commit_transaction();
         }
 
         int commit_1 = 0;
         int commit_2 = 0;
 
         for (int i = 0; i < 4; i++) {
-            realm_1->async_begin_transaction([&]() {
+            database_1->async_begin_transaction([&]() {
                 // Clearing the DB will reduce the need for space
                 // This will trigger an online compaction
                 // Before the fix, the probram would crash here next time around.
                 res.clear();
-                realm_1->async_commit_transaction([&](std::exception_ptr) {
+                database_1->async_commit_transaction([&](std::exception_ptr) {
                     commit_1++;
                 });
             });
-            realm_2->async_begin_transaction([&]() {
+            database_2->async_begin_transaction([&]() {
                 // Make sure we will continue to have something to delete
-                auto table = realm_2->read_group().get_table("class_object");
+                auto table = database_2->read_group().get_table("class_object");
                 for (int i = 0; i < 100; i++) {
                     table->create_object().set("value", i);
                 }
-                realm_2->async_commit_transaction([&](std::exception_ptr) {
+                database_2->async_commit_transaction([&](std::exception_ptr) {
                     commit_2++;
                 });
             });
@@ -4315,23 +4323,23 @@ TEST_CASE("Concurrent operations") {
         });
     }
 
-    SECTION("No open realms") {
-        // This is just to check that the section above did not leave any realms open
-        _impl::RealmCoordinator::assert_no_open_realms();
+    SECTION("No open databases") {
+        // This is just to check that the section above did not leave any databases open
+        _impl::DatabaseCoordinator::assert_no_open_databases();
     }
 }
 
 TEST_CASE("Notification logging") {
     using namespace std::chrono_literals;
     TestFile config;
-    // util::LogCategory::realm.set_default_level_threshold(util::Logger::Level::all);
+    // util::LogCategory::database.set_default_level_threshold(util::Logger::Level::all);
     config.schema_version = 1;
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
     int changed = 0;
-    Results res(realm, table->query("value == 5"));
+    Results res(database, table->query("value == 5"));
     auto token = res.add_notification_callback([&changed](CollectionChangeSet const&) {
         changed++;
     });
@@ -4339,9 +4347,9 @@ TEST_CASE("Notification logging") {
     int commit_nr = 0;
     util::EventLoop::main().run_until([&] {
         for (int64_t i = 0; i < 10; i++) {
-            realm->begin_transaction();
+            database->begin_transaction();
             table->create_object().set("value", i);
-            realm->commit_transaction();
+            database->commit_transaction();
             std::this_thread::sleep_for(2ms);
         }
         return ++commit_nr == 10;

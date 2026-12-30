@@ -89,7 +89,7 @@ public:
 
     Results filter(Query q) const;
 
-    Set freeze(const std::shared_ptr<Realm>& realm) const;
+    Set freeze(const std::shared_ptr<Database>& database) const;
 
     bool is_subset_of(const Collection& rhs) const;
     bool is_strict_subset_of(const Collection& rhs) const;

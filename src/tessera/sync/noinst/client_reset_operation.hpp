@@ -33,8 +33,8 @@ namespace tessera::_impl::client_reset {
 using CallbackBeforeType = util::UniqueFunction<VersionID()>;
 using CallbackAfterType = util::UniqueFunction<void(VersionID, bool)>;
 
-std::string get_fresh_path_for(const std::string& realm_path);
-bool is_fresh_path(const std::string& realm_path);
+std::string get_fresh_path_for(const std::string& database_path);
+bool is_fresh_path(const std::string& database_path);
 
 // Returns nothing if there was nothing to reset, because the file is new.
 std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& db, sync::ClientReset&& reset_config);

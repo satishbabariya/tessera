@@ -30,7 +30,7 @@ public:
 };
 
 /// The error category associated with MiscErrors. The name of this category is
-/// `realm.util.misc_ext`.
+/// `database.util.misc_ext`.
 extern MiscExtErrorCategory misc_ext_error_category;
 
 inline std::error_code make_error_code(MiscExtErrors err)

@@ -19,15 +19,15 @@
 #include <thread>
 
 namespace tessera {
-class Realm;
-struct RealmConfig;
+class Database;
+struct DatabaseConfig;
 
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 
 class ExternalCommitHelper {
 public:
-    ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig& config);
+    ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig& config);
     ~ExternalCommitHelper();
 
     void notify_others();
@@ -64,7 +64,7 @@ private:
 
     void listen();
 
-    RealmCoordinator& m_parent;
+    DatabaseCoordinator& m_parent;
 
     // The listener thread
     std::thread m_thread;

@@ -233,9 +233,9 @@ struct Fixture {
                    version_type& server_version)
     {
         VersionInfo version_info;
-        bool backup_whole_realm = false;
+        bool backup_whole_database = false;
         ServerHistory::IntegrationResult result;
-        history.integrate_client_changesets(changesets, version_info, backup_whole_realm, result, *logger);
+        history.integrate_client_changesets(changesets, version_info, backup_whole_database, result, *logger);
         if (!result.excluded_client_files.empty())
             return false;
         server_version = version_info.sync_version.version;

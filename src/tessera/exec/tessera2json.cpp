@@ -7,7 +7,7 @@ const char* legend =
     "  tessera2json [--output-mode N] [--filter <filterexpr>] <.tess file>\n"
     "\n"
     "Options:\n"
-    " --schema: Just output the schema of the realm\n"
+    " --schema: Just output the schema of the database\n"
     " --output-mode: Optional formatting for the output \n"
     "      0 - JSON Object\n"
     "      1 - MongoDB Extended JSON (XJSON)\n"
@@ -102,7 +102,7 @@ int main(int argc, char const* argv[])
         }
     };
 
-    auto hist = tessera::make_in_realm_history();
+    auto hist = tessera::make_in_database_history();
     tessera::DBOptions options;
     // First we try to open in read-only mode.
     options.is_immutable = true;

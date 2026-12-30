@@ -2909,7 +2909,7 @@ TEST(Parser_SortAndDistinct)
 TEST(Parser_Limit)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     auto sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     auto wt = sg->start_write();
@@ -5975,7 +5975,7 @@ void worker(test_util::unit_test::TestContext& test_context, TransactionRef froz
 TEST(Parser_Threads)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef db = DB::create(*hist, path);
     TransactionRef frozen;
 

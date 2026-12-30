@@ -14,7 +14,7 @@ public:
     using Precision = TimestampFormatter::Precision;
     using Config = TimestampFormatter::Config;
 
-    explicit TimestampStderrLogger(Config = {}, Level = LogCategory::realm.get_default_level_threshold());
+    explicit TimestampStderrLogger(Config = {}, Level = LogCategory::database.get_default_level_threshold());
 
 protected:
     void do_log(const LogCategory& category, Logger::Level, const std::string& message) final;

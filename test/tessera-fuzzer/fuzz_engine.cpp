@@ -68,11 +68,11 @@ int FuzzEngine::run_fuzzer(const std::string& input, const std::string& name, bo
 
 void FuzzEngine::do_fuzz(FuzzConfigurator& cnf)
 {
-    const auto path = cnf.get_realm_path();
+    const auto path = cnf.get_database_path();
     auto& log = cnf.get_logger();
     auto& state = cnf.get_state();
     auto& fuzzer = cnf.get_fuzzer();
-    auto shared_realm = Realm::get_shared_realm(cnf.get_config());
+    auto shared_database = Database::get_shared_database(cnf.get_config());
     std::vector<TableView> table_views;
 
     log << "Start fuzzing with state = ";
@@ -81,20 +81,20 @@ void FuzzEngine::do_fuzz(FuzzConfigurator& cnf)
     }
     log << "\n";
 
-    auto begin_write = [&log](SharedRealm shared_realm) -> Group& {
-        log << "begin_write() - check : shared_realm->is_in_transaction()\n";
-        if (!shared_realm->is_in_transaction() && !shared_realm->is_in_async_transaction()) {
-            log << "begin_write() - open transaction : shared_realm->begin_transaction()\n";
+    auto begin_write = [&log](SharedDatabase shared_database) -> Group& {
+        log << "begin_write() - check : shared_database->is_in_transaction()\n";
+        if (!shared_database->is_in_transaction() && !shared_database->is_in_async_transaction()) {
+            log << "begin_write() - open transaction : shared_database->begin_transaction()\n";
             try {
-                shared_realm->begin_transaction();
+                shared_database->begin_transaction();
             }
             catch (std::exception& e) {
                 log << e.what() << "\n";
                 throw;
             }
         }
-        log << "begin_write() - return shared_realm->read_group();\n";
-        return shared_realm->read_group();
+        log << "begin_write() - return shared_database->read_group();\n";
+        return shared_database->read_group();
     };
 
     int iteration = 0;
@@ -105,7 +105,7 @@ void FuzzEngine::do_fuzz(FuzzConfigurator& cnf)
         log << "Iteration: " << iteration << ". fuzz with command: " << std::to_string(instr) << "\n";
 
         try {
-            Group& group = begin_write(shared_realm);
+            Group& group = begin_write(shared_database);
             if (instr == Add_Table && group.size() < max_tables) {
                 fuzzer.create_table(group, log);
             }
@@ -155,16 +155,16 @@ void FuzzEngine::do_fuzz(FuzzConfigurator& cnf)
                 fuzzer.enumerate_column(group, log, state);
             }
             else if (instr == Commit) {
-                fuzzer.commit(shared_realm, log);
+                fuzzer.commit(shared_database, log);
             }
             else if (instr == Rollback) {
-                fuzzer.rollback(shared_realm, group, log);
+                fuzzer.rollback(shared_database, group, log);
             }
             else if (instr == Advance) {
-                fuzzer.advance(shared_realm, log);
+                fuzzer.advance(shared_database, log);
             }
             else if (instr == Close_And_Reopen) {
-                fuzzer.close_and_reopen(shared_realm, log, cnf.get_config());
+                fuzzer.close_and_reopen(shared_database, log, cnf.get_config());
             }
             else if (instr == Create_Table_View && group.size() > 0) {
                 fuzzer.create_table_view(group, log, state, table_views);

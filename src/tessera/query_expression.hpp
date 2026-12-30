@@ -1867,7 +1867,7 @@ public:
     }
 };
 
-// If we add a new Realm type T and quickly want Query support for it, then simply inherit from it like
+// If we add a new database type T and quickly want Query support for it, then simply inherit from it like
 // `template <> class Columns<T> : public SimpleQuerySupport<T>` and you're done. Any operators of the set
 // { ==, >=, <=, !=, >, < } that are supported by T will be supported by the "query expression syntax"
 // automatically. NOTE: This method of Query support will be slow because it goes through Table::get<T>.

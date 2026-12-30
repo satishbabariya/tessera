@@ -37,7 +37,7 @@ using namespace tessera;
 TEST_CASE("nested-list-mixed", "[nested-collections]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{
         "any",
         {{"any_val", PropertyType::Mixed | PropertyType::Nullable}},

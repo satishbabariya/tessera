@@ -19,7 +19,7 @@
 #include <util/test_utils.hpp>
 
 #include <tessera/string_data.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/util/base64.hpp>
 #include <tessera/util/demangle.hpp>
 #include <tessera/util/file.hpp>
@@ -78,14 +78,14 @@ std::ostream& operator<<(std::ostream& os, const Exception& e)
     return os;
 }
 
-void create_dummy_realm(std::string path, std::shared_ptr<Realm>* out)
+void create_dummy_database(std::string path, std::shared_ptr<Database>* out)
 {
-    Realm::Config config;
+    Database::Config config;
     config.path = path;
-    auto realm = _impl::RealmCoordinator::get_coordinator(path)->get_realm(config, none);
+    auto database = _impl::DatabaseCoordinator::get_coordinator(path)->get_database(config, none);
     REQUIRE_DB_EXISTS(path);
     if (out) {
-        *out = std::move(realm);
+        *out = std::move(database);
     }
 }
 

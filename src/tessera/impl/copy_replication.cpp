@@ -49,7 +49,7 @@ void CopyReplication::add_class_with_primary_key(TableKey, StringData name, Data
 void CopyReplication::insert_column(const Table* t, ColKey col_key, DataType type, StringData name, Table* dest)
 {
     m_current.table = t;
-    auto table = get_table_in_destination_realm();
+    auto table = get_table_in_destination_database();
     if (ColKey existing_key = table->get_column_key(name)) {
         if (existing_key.get_type() != col_key.get_type() || existing_key.get_attrs() != col_key.get_attrs())
             throw LogicError(ErrorCodes::TypeMismatch,
@@ -97,13 +97,13 @@ void CopyReplication::create_object_with_primary_key(const Table* t, ObjKey key,
 {
     m_current.table = t;
     m_current.obj_key = key;
-    m_current.obj_in_destination = get_table_in_destination_realm()->create_object_with_primary_key(primary_key);
+    m_current.obj_in_destination = get_table_in_destination_database()->create_object_with_primary_key(primary_key);
 }
 
 void CopyReplication::set(const Table* t, ColKey col_key, ObjKey key, Mixed value, _impl::Instruction)
 {
     sync(t, key);
-    auto dest_col_key = get_colkey_in_destination_realm(col_key);
+    auto dest_col_key = get_colkey_in_destination_database(col_key);
     if (value.is_type(type_Link, type_TypedLink)) {
         value = handle_link(col_key, value, [&](TableRef dest_target_table) {
             // Check if dest obj has embedded obj already
@@ -126,7 +126,7 @@ void CopyReplication::set(const Table* t, ColKey col_key, ObjKey key, Mixed valu
 void CopyReplication::list_clear(const CollectionBase& coll)
 {
     sync(coll);
-    auto dest_col_key = get_colkey_in_destination_realm(coll.get_col_key());
+    auto dest_col_key = get_colkey_in_destination_database(coll.get_col_key());
     m_current.obj_in_destination.get_listbase_ptr(dest_col_key)->clear();
 }
 
@@ -134,7 +134,7 @@ void CopyReplication::list_insert(const CollectionBase& source_coll, size_t idx,
 {
     ColKey col_key = source_coll.get_col_key();
     sync(source_coll);
-    auto dest_col_key = get_colkey_in_destination_realm(col_key);
+    auto dest_col_key = get_colkey_in_destination_database(col_key);
     auto path = source_coll.get_short_path();
     path[0] = dest_col_key;
     auto coll = m_current.obj_in_destination.get_collection_ptr(path);
@@ -156,7 +156,7 @@ void CopyReplication::set_insert(const CollectionBase& coll, size_t, Mixed value
 {
     ColKey col_key = coll.get_col_key();
     sync(coll);
-    auto dest_col_key = get_colkey_in_destination_realm(col_key);
+    auto dest_col_key = get_colkey_in_destination_database(col_key);
     auto set = m_current.obj_in_destination.get_setbase_ptr(dest_col_key);
     if (value.is_type(type_Link, type_TypedLink)) {
         value = handle_link(col_key, value, [](TableRef) {});
@@ -169,7 +169,7 @@ void CopyReplication::dictionary_insert(const CollectionBase& source_coll, size_
 {
     ColKey col_key = source_coll.get_col_key();
     sync(source_coll);
-    auto dest_col_key = get_colkey_in_destination_realm(col_key);
+    auto dest_col_key = get_colkey_in_destination_database(col_key);
     auto path = source_coll.get_short_path();
     path[0] = dest_col_key;
     auto coll = m_current.obj_in_destination.get_collection_ptr(path);
@@ -212,7 +212,7 @@ void CopyReplication::sync(const Table* t, ObjKey obj_key)
             auto pk = obj.get_any(pk_col);
             m_current.table = t;
             m_current.obj_key = obj_key;
-            m_current.obj_in_destination = get_table_in_destination_realm()->get_object_with_primary_key(pk);
+            m_current.obj_in_destination = get_table_in_destination_database()->get_object_with_primary_key(pk);
         }
         else {
             // Updating an embedded object
@@ -223,7 +223,7 @@ void CopyReplication::sync(const Table* t, ObjKey obj_key)
                         sync(o.get_table().unchecked_ptr(), o.get_key());
                         first = false;
                     }
-                    auto dest_col_key = get_colkey_in_destination_realm(ck);
+                    auto dest_col_key = get_colkey_in_destination_database(ck);
                     Obj src_obj;
                     if (dest_col_key.is_list()) {
                         src_obj = o.get_linklist(ck).get_object(size_t(index.get_int()));
@@ -249,10 +249,10 @@ void CopyReplication::sync(const Table* t, ObjKey obj_key)
 
 Mixed CopyReplication::handle_link(ColKey col_key, Mixed val, util::FunctionRef<void(TableRef)> create_embedded_func)
 {
-    auto dest_col_key = get_colkey_in_destination_realm(col_key);
+    auto dest_col_key = get_colkey_in_destination_database(col_key);
     TableRef target_table;
     TableRef dest_target_table;
-    auto dest_table = get_table_in_destination_realm();
+    auto dest_table = get_table_in_destination_database();
     if (val.is_type(type_TypedLink)) {
         ObjLink link = val.get_link();
         target_table = m_current.table->get_parent_group()->get_table(link.get_table_key());

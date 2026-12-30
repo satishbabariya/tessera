@@ -24,13 +24,13 @@
 namespace tessera {
 class List;
 class Object;
-class Realm;
+class Database;
 class Results;
 namespace object_store {
 class Dictionary;
 }
 
-// Opaque type-ereased wrapper for a Realm object which can be imported into another Realm
+// Opaque type-ereased wrapper for a database object which can be imported into another database
 class ThreadSafeReference {
 public:
     ThreadSafeReference() noexcept;
@@ -43,9 +43,9 @@ public:
     template <typename T>
     ThreadSafeReference(T const& value);
 
-    // Import the object into the destination Realm
+    // Import the object into the destination database
     template <typename T>
-    T resolve(std::shared_ptr<Realm> const&);
+    T resolve(std::shared_ptr<Database> const&);
 
     // Is the payload of a certain type
     template <typename T>
@@ -66,9 +66,9 @@ private:
 };
 
 template <>
-ThreadSafeReference::ThreadSafeReference(std::shared_ptr<Realm> const&);
+ThreadSafeReference::ThreadSafeReference(std::shared_ptr<Database> const&);
 template <>
-std::shared_ptr<Realm> ThreadSafeReference::resolve(std::shared_ptr<Realm> const&);
+std::shared_ptr<Database> ThreadSafeReference::resolve(std::shared_ptr<Database> const&);
 } // namespace tessera
 
 #endif /* TESSERA_OS_THREAD_SAFE_REFERENCE_HPP */

@@ -27,7 +27,7 @@
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/set.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/object-store/util/copyable_atomic.hpp>
 
 #include <tessera/table_view.hpp>
@@ -56,15 +56,15 @@ public:
     // the tableview as needed
     Results();
     Results(const Class&);
-    Results(std::shared_ptr<Realm> r, ConstTableRef table);
-    Results(std::shared_ptr<Realm> r, Query q, DescriptorOrdering o = {});
-    Results(std::shared_ptr<Realm> r, TableView tv, DescriptorOrdering o = {});
-    Results(std::shared_ptr<Realm> r, const Obj& obj, TableKey src_table, ColKey src_col_key)
+    Results(std::shared_ptr<Database> r, ConstTableRef table);
+    Results(std::shared_ptr<Database> r, Query q, DescriptorOrdering o = {});
+    Results(std::shared_ptr<Database> r, TableView tv, DescriptorOrdering o = {});
+    Results(std::shared_ptr<Database> r, const Obj& obj, TableKey src_table, ColKey src_col_key)
         : Results(r, obj.get_backlink_view(r->read_group().get_table(src_table), src_col_key))
     {
     }
-    Results(std::shared_ptr<Realm> r, std::shared_ptr<CollectionBase> list, DescriptorOrdering o);
-    Results(std::shared_ptr<Realm> r, std::shared_ptr<CollectionBase> collection, util::Optional<Query> q = {},
+    Results(std::shared_ptr<Database> r, std::shared_ptr<CollectionBase> list, DescriptorOrdering o);
+    Results(std::shared_ptr<Database> r, std::shared_ptr<CollectionBase> collection, util::Optional<Query> q = {},
             SortDescriptor s = {});
     ~Results();
 
@@ -74,10 +74,10 @@ public:
     Results(const Results&);
     Results& operator=(const Results&);
 
-    // Get the Realm
-    const std::shared_ptr<Realm>& get_realm() const
+    // Get the database
+    const std::shared_ptr<Database>& get_database() const
     {
-        return m_realm;
+        return m_database;
     }
 
     // Object schema describing the vendored object type
@@ -154,7 +154,7 @@ public:
     template <typename T>
     size_t index_of(T const& value) REQUIRES(!m_mutex);
 
-    // Delete all of the rows in this Results from the Realm
+    // Delete all of the rows in this Results from the database
     // size() will always be zero afterwards
     // Throws InvalidTransactionException if not in a write transaction
     void clear() REQUIRES(!m_mutex);
@@ -186,16 +186,16 @@ public:
     // A snapshot can still change if modified explicitly. The problem that a snapshot solves is that
     // a collection of links may change in unexpected ways if the destination objects are removed.
     // It’s unintuitive that users can accidentally modify the collection, e.g. when deleting
-    // the object from the Realm. This would work just fine with an in-memory collection but fail
-    // with Realm collections that are not snapshotted.
+    // the object from the database. This would work just fine with an in-memory collection but fail
+    // with Tessera collections that are not snapshotted.
     // Since snapshots only account for links to objects, using snapshot on a collection of
     // primitive values has no effect.
     Results snapshot() const& REQUIRES(!m_mutex);
     Results snapshot() && REQUIRES(!m_mutex);
 
     // Returns a frozen copy of this result
-    // Equivalent to producing a thread-safe reference and resolving it in the frozen realm.
-    Results freeze(std::shared_ptr<Realm> const& frozen_realm) REQUIRES(!m_mutex);
+    // Equivalent to producing a thread-safe reference and resolving it in the frozen database.
+    Results freeze(std::shared_ptr<Database> const& frozen_database) REQUIRES(!m_mutex);
 
     // Returns whether or not this Results is frozen.
     bool is_frozen() const REQUIRES(!m_mutex);
@@ -230,7 +230,7 @@ public:
     enum class Mode {
         // A default-constructed Results which is backed by nothing. This
         // behaves as if it was backed by an empty table/collection, and is
-        // inteded for read-only Realms which are missing tables.
+        // inteded for read-only databases which are missing tables.
         Empty,
         // Backed directly by a Table with no sort/filter/distinct.
         Table,
@@ -253,7 +253,7 @@ public:
     // Ideally this would not be public but it's needed for some KVO stuff
     Mode get_mode() const noexcept REQUIRES(!m_mutex);
 
-    // Is this Results associated with a Realm that has not been invalidated?
+    // Is this Results associated with a database that has not been invalidated?
     bool is_valid() const;
 
     /**
@@ -315,7 +315,7 @@ public:
      * @return A SectionedResults object using a user defined sectioning algorithm.
      */
     SectionedResults sectioned_results(
-        util::UniqueFunction<Mixed(Mixed value, const std::shared_ptr<Realm>& realm)>&& section_key_func);
+        util::UniqueFunction<Mixed(Mixed value, const std::shared_ptr<Database>& database)>&& section_key_func);
     enum class SectionedResultsOperator {
         FirstLetter // Section by the first letter of each string element. Note that col must be a string.
     };
@@ -334,7 +334,7 @@ public:
                                        util::Optional<StringData> property_name = util::none);
 
 private:
-    std::shared_ptr<Realm> m_realm;
+    std::shared_ptr<Database> m_database;
     mutable util::CopyableAtomic<const ObjectSchema*> m_object_schema = nullptr;
     Query m_query GUARDED_BY(m_mutex);
     ConstTableRef m_table;
@@ -379,7 +379,7 @@ private:
     void ensure_up_to_date(EvaluateMode mode = EvaluateMode::Normal) REQUIRES(m_mutex);
 
     // Shared logic between freezing and thawing Results as the Core API is the same.
-    Results import_copy_into_realm(std::shared_ptr<Realm> const& realm) REQUIRES(!m_mutex);
+    Results import_copy_into_database(std::shared_ptr<Database> const& database) REQUIRES(!m_mutex);
 
     class IteratorWrapper {
     public:
@@ -479,7 +479,7 @@ void Results::set_property_value(ContextType& ctx, StringData prop_name, ValueTy
     if (!prop) {
         throw InvalidPropertyException(object_schema.name, prop_name);
     }
-    if (prop->is_primary && !m_realm->is_in_migration()) {
+    if (prop->is_primary && !m_database->is_in_migration()) {
         throw ModifyPrimaryKeyException(object_schema.name, prop->name);
     }
 
@@ -489,7 +489,7 @@ void Results::set_property_value(ContextType& ctx, StringData prop_name, ValueTy
     auto snapshot = this->snapshot();
     size_t size = snapshot.size();
     for (size_t i = 0; i < size; ++i) {
-        Object obj(m_realm, *m_object_schema, snapshot.get(i));
+        Object obj(m_database, *m_object_schema, snapshot.get(i));
         obj.set_property_value_impl(ctx, *prop, value, CreatePolicy::ForceCreate, false);
     }
 }

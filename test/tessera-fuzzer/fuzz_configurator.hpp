@@ -22,7 +22,7 @@
 #include "util.hpp"
 #include "fuzz_logger.hpp"
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <string>
 #include <vector>
@@ -31,9 +31,9 @@ class FuzzObject;
 class FuzzConfigurator {
 public:
     FuzzConfigurator(FuzzObject& fuzzer, const std::string& input, bool use_input_file, const std::string& name);
-    const tessera::Realm::Config& get_config() const;
+    const tessera::Database::Config& get_config() const;
     FuzzObject& get_fuzzer();
-    const std::string& get_realm_path() const;
+    const std::string& get_database_path() const;
     FuzzLog& get_logger();
     State& get_state();
     void set_state(const std::string& input);
@@ -41,9 +41,9 @@ public:
 
 private:
     void init(const std::string&);
-    void setup_realm_config();
+    void setup_database_config();
 
-    tessera::Realm::Config m_config;
+    tessera::Database::Config m_config;
     std::string m_path;
     FuzzLog m_log;
     bool m_use_encryption{false};

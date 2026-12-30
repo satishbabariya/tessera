@@ -30,7 +30,7 @@ TEST(ClientReset_TransferGroupWithDanglingLinks)
     SHARED_GROUP_TEST_PATH(path_1);
     SHARED_GROUP_TEST_PATH(path_2);
 
-    auto setup_realm = [](auto& path) {
+    auto setup_database = [](auto& path) {
         DBRef sg = DB::create(make_client_replication(), path);
 
         auto wt = sg->start_write();
@@ -52,8 +52,8 @@ TEST(ClientReset_TransferGroupWithDanglingLinks)
         return sg;
     };
 
-    auto sg_1 = setup_realm(path_1);
-    auto sg_2 = setup_realm(path_2);
+    auto sg_1 = setup_database(path_1);
+    auto sg_2 = setup_database(path_2);
 
     auto rt = sg_1->start_read();
     auto wt = sg_2->start_write();
@@ -104,7 +104,7 @@ TEST(ClientReset_NoLocalChanges)
         real_path_2 = fixture.map_virtual_to_real_path(server_path);
     }
 
-    // The server is shut down. We make a backup of the server Realm.
+    // The server is shut down. We make a backup of the server database.
     logger.debug("real_path_1 = %1, real_path_2 = %2", real_path_1, real_path_2);
     util::File::copy(real_path_1, real_path_2);
 
@@ -170,14 +170,14 @@ TEST(ClientReset_NoLocalChanges)
         SHARED_GROUP_TEST_PATH(path_fresh);
         {
             sync::Session::Config fresh_config;
-            fresh_config.fresh_realm_download = true;
+            fresh_config.fresh_database_download = true;
             Session session_fresh = fixture.make_session(path_fresh, server_path, std::move(fresh_config));
             session_fresh.wait_for_download_complete_or_client_stopped();
         }
         DBRef sg_fresh = DB::create(make_client_replication(), path_fresh);
 
         // The session that performs client reset.
-        // The Realm will be opened by a user while the reset takes place.
+        // The database will be opened by a user while the reset takes place.
         {
             DBRef sg = DB::create(make_client_replication(), path_2);
             ReadTransaction rt{sg};
@@ -253,7 +253,7 @@ TEST(ClientReset_InitialLocalChanges)
     SHARED_GROUP_TEST_PATH(path_fresh);
     {
         sync::Session::Config fresh_config;
-        fresh_config.fresh_realm_download = true;
+        fresh_config.fresh_database_download = true;
         Session session_fresh = fixture.make_session(path_fresh, server_path, std::move(fresh_config));
         session_fresh.wait_for_download_complete_or_client_stopped();
     }
@@ -330,7 +330,7 @@ TEST_TYPES(ClientReset_LocalChangesWhenOffline, std::true_type, std::false_type)
 
     // First we make a changeset and upload it
     {
-        // Download a new Realm. The state is empty.
+        // Download a new database. The state is empty.
         Session::Config session_config_1;
         Session session_1 = fixture.make_session(sg, server_path, std::move(session_config_1));
         session_1.wait_for_download_complete_or_client_stopped();
@@ -369,7 +369,7 @@ TEST_TYPES(ClientReset_LocalChangesWhenOffline, std::true_type, std::false_type)
     SHARED_GROUP_TEST_PATH(path_fresh1);
     {
         sync::Session::Config fresh_config;
-        fresh_config.fresh_realm_download = true;
+        fresh_config.fresh_database_download = true;
         Session session4 = fixture.make_session(path_fresh1, server_path, std::move(fresh_config));
         session4.wait_for_download_complete_or_client_stopped();
     }
@@ -486,7 +486,7 @@ TEST(ClientReset_ThreeClients)
         real_path_2 = fixture.map_virtual_to_real_path(server_path);
     }
 
-    // The server is shut down. We make a backup of the server Realm.
+    // The server is shut down. We make a backup of the server database.
     logger.debug("real_path_1 = %1, real_path_2 = %2", real_path_1, real_path_2);
     util::File::copy(real_path_1, real_path_2);
 
@@ -605,7 +605,7 @@ TEST(ClientReset_ThreeClients)
         SHARED_GROUP_TEST_PATH(path_fresh2);
         {
             sync::Session::Config fresh_config;
-            fresh_config.fresh_realm_download = true;
+            fresh_config.fresh_database_download = true;
             Session session4 = fixture.make_session(path_fresh1, server_path, std::move(fresh_config));
             session4.wait_for_download_complete_or_client_stopped();
         }
@@ -613,7 +613,7 @@ TEST(ClientReset_ThreeClients)
 
         {
             sync::Session::Config fresh_config;
-            fresh_config.fresh_realm_download = true;
+            fresh_config.fresh_database_download = true;
             Session session4 = fixture.make_session(path_fresh2, server_path, std::move(fresh_config));
             session4.wait_for_download_complete_or_client_stopped();
         }
@@ -734,7 +734,7 @@ TEST(ClientReset_DoNotRecoverSchema)
     SHARED_GROUP_TEST_PATH(path_fresh1);
     {
         sync::Session::Config fresh_config;
-        fresh_config.fresh_realm_download = true;
+        fresh_config.fresh_database_download = true;
         Session session_fresh = fixture.make_session(path_fresh1, server_path_2, std::move(fresh_config));
         session_fresh.wait_for_download_complete_or_client_stopped();
     }
@@ -827,7 +827,7 @@ TEST(ClientReset_PinnedVersion)
         SHARED_GROUP_TEST_PATH(path_fresh);
         {
             sync::Session::Config fresh_config;
-            fresh_config.fresh_realm_download = true;
+            fresh_config.fresh_database_download = true;
             Session session_fresh = fixture.make_session(path_fresh, server_path_1, std::move(fresh_config));
             session_fresh.wait_for_download_complete_or_client_stopped();
         }
@@ -869,7 +869,7 @@ _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test
         history.set_history_adjustments(*test_context.logger, current_client_version, fresh_client_id,
                                         sync_progress.latest_server_version, changes);
         wt->commit();
-        // Verify the fresh realm file ident after updating
+        // Verify the fresh database file ident after updating
         history.get_status(current_client_version, file_ident, sync_progress);
         CHECK(file_ident.ident == fresh_client_id.ident);
         CHECK(file_ident.salt == fresh_client_id.salt);
@@ -886,7 +886,7 @@ _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test
     auto result = _impl::client_reset::perform_client_reset(*test_context.logger, *target, std::move(cr_config));
     CHECK(result);
 
-    // Should have closed and deleted the fresh realm
+    // Should have closed and deleted the fresh database
     CHECK_NOT(fresh->is_attached());
     CHECK_NOT(util::File::exists(fresh_path));
 
@@ -894,7 +894,7 @@ _impl::client_reset::ClientResetResult expect_reset(unit_test::TestContext& test
     // that we're attempting recovery, and one with the actual reset
     CHECK_EQUAL(target->get_version_of_latest_snapshot(), db_version + 2);
 
-    // Should have set the client file ident from the fresh realm
+    // Should have set the client file ident from the fresh database
     {
         version_type current_client_version;
         SaltedFileIdent file_ident;
@@ -1047,7 +1047,7 @@ TEST(ClientReset_UninitializedFile)
     auto rd_tr = db_empty->start_frozen();
     CHECK_NOT(PendingResetStore::has_pending_reset(*rd_tr));
 
-    // Should still have closed and deleted the fresh realm
+    // Should still have closed and deleted the fresh database
     CHECK_NOT(db_fresh->is_attached());
     CHECK_NOT(util::File::exists(path_2));
 }
@@ -1079,7 +1079,7 @@ TEST(ClientReset_NoChanges)
     const ClientResyncMode modes[] = {ClientResyncMode::Recover, ClientResyncMode::DiscardLocal,
                                       ClientResyncMode::RecoverOrDiscard};
     for (auto mode : modes) {
-        // Perform a reset with a fresh Realm that exactly matches the current
+        // Perform a reset with a fresh database that exactly matches the current
         // one, which shouldn't result in any changes regardless of mode
         db->write_copy(path_fresh, nullptr);
         auto db_fresh = DB::create(make_client_replication(), path_fresh);
@@ -1124,13 +1124,13 @@ TEST(ClientReset_SimpleNonconflictingChanges)
         expect_reset(test_context, db, db_fresh, mode);
 
         if (recover) {
-            // Should have both the objects created locally and from the reset realm
+            // Should have both the objects created locally and from the reset database
             auto tr = db->start_read();
             auto table = tr->get_table("class_table");
             CHECK_EQUAL(table->size(), 13);
         }
         else {
-            // Should only have the objects from the fresh realm
+            // Should only have the objects from the fresh database
             auto tr = db->start_read();
             auto table = tr->get_table("class_table");
             CHECK_EQUAL(table->size(), 8);
@@ -1398,8 +1398,8 @@ TEST(ClientReset_UnchangedLinkSetIsLeftAlone)
     auto rt = db_1->start_read();
     auto wt = db_2->start_write();
     converters::EmbeddedObjectConverter embedded;
-    converters::InterRealmObjectConverter converter(rt->get_table("class_table"), wt->get_table("class_table"),
-                                                    &embedded);
+    converters::InterDatabaseObjectConverter converter(rt->get_table("class_table"), wt->get_table("class_table"),
+                                                       &embedded);
     bool was_changed = false;
     auto obj = wt->get_table("class_table")->get_object(0);
     converter.copy(rt->get_table("class_table")->get_object(0), obj, &was_changed);
@@ -1548,7 +1548,7 @@ TEST(ClientReset_Recover_UploadableBytes)
         wt->commit();
     }
 
-    // Create some of the same objects in the fresh realm so that the post-reset
+    // Create some of the same objects in the fresh database so that the post-reset
     // uploadable_bytes should be different from pre-reset (but still not zero)
     {
         auto wt = db_fresh->start_write();
@@ -1757,7 +1757,7 @@ TEST(ClientReset_Recover_ReciprocalListChanges)
     // list is now [0, 1, 2, 10, 11, 12, 20, 21, 22, 30, 31, 32, 40, 41, 42]
     apply_changes(*db_fresh, *db);
 
-    // The local realm is fully up-to-date with the server, so this client reset
+    // The local database is fully up-to-date with the server, so this client reset
     // shouldn't modify the group. However, if it reapplied the original changesets
     // and not the reciprocal history, it'd result in the list being
     // [0, 1, 2, 11, 10, 21, 12, 31, 20, 41, 22, 30, 32, 40, 42]
@@ -1789,7 +1789,7 @@ TEST(ClientReset_Recover_UpdatesReciprocalHistory)
         auto wt = db->start_write();
         // This instruction is merged with the add in the remote write,
         // generating reciprocal history. It is then discarded when replaying
-        // onto the fresh realm in the client reset as the object will no longer
+        // onto the fresh database in the client reset as the object will no longer
         // exist at that point
         wt->get_table("class_table")->begin()->get_list<Int>("list").add(1);
         // An instruction that won't get discarded when replaying to ensure
@@ -1808,13 +1808,13 @@ TEST(ClientReset_Recover_UpdatesReciprocalHistory)
     // and reciprocal transform
     apply_changes(*db_fresh, *db);
 
-    { // Freshly downloaded client reset realm doesn't have the object
+    { // Freshly downloaded client reset database doesn't have the object
         auto wt = db_fresh->start_write();
         wt->get_table("class_table")->begin()->remove();
         wt->commit();
     }
 
-    // Make a copy as client reset will delete the fresh realm
+    // Make a copy as client reset will delete the fresh database
     mark_as_synchronized(*db_fresh);
     db_fresh->write_copy(path_3, nullptr);
 

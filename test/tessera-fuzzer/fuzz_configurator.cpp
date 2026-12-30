@@ -32,10 +32,10 @@ FuzzConfigurator::FuzzConfigurator(FuzzObject& fuzzer, const std::string& input,
 {
     tessera::disable_sync_to_disk();
     init(input);
-    setup_realm_config();
+    setup_database_config();
 }
 
-void FuzzConfigurator::setup_realm_config()
+void FuzzConfigurator::setup_database_config()
 {
     m_config.path = m_path;
     m_config.schema_version = 0;
@@ -52,7 +52,7 @@ void FuzzConfigurator::setup_realm_config()
     }
 }
 
-const tessera::Realm::Config& FuzzConfigurator::get_config() const
+const tessera::Database::Config& FuzzConfigurator::get_config() const
 {
     return m_config;
 }
@@ -62,7 +62,7 @@ FuzzObject& FuzzConfigurator::get_fuzzer()
     return m_fuzzer;
 }
 
-const std::string& FuzzConfigurator::get_realm_path() const
+const std::string& FuzzConfigurator::get_database_path() const
 {
     return m_path;
 }
@@ -80,7 +80,7 @@ State& FuzzConfigurator::get_state()
 void FuzzConfigurator::init(const std::string& input)
 {
     std::string db_name = "fuzz-test";
-    tessera::test_util::RealmPathInfo test_context{db_name};
+    tessera::test_util::DatabasePathInfo test_context{db_name};
     SHARED_GROUP_TEST_PATH(path);
     m_path = path.c_str();
     if (m_used_input_file) {

@@ -31,7 +31,7 @@
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
 #include <memory>
@@ -145,7 +145,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
     using namespace std::string_literals;
     using AnyVec = std::vector<std::any>;
     using AnyDict = std::map<std::string, std::any>;
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     TestFile config;
     config.in_memory = true;
@@ -194,7 +194,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
     };
 
     config.schema_version = 0;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     TestContext d(r);
 
     SECTION("create object") {
@@ -523,7 +523,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
             };
             std::vector<CallbackState> notifiers;
             auto get_object = [&] {
-                auto r = Realm::get_shared_realm(config);
+                auto r = Database::get_shared_database(config);
                 auto obj = r->read_group().get_table("class_all types")->get_object(0);
                 return Object(r, obj);
             };
@@ -563,7 +563,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
             // being for the same Object
             meter.measure([&] {
                 for (auto& notifier : notifiers)
-                    advance_and_notify(*notifier.obj.get_realm());
+                    advance_and_notify(*notifier.obj.get_database());
             });
 
             REQUIRE(std::all_of(notifiers.begin(), notifiers.end(), [](auto& it) {
@@ -573,7 +573,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
             // After making another change, they should all get the same notification
             change_object();
             for (auto& notifier : notifiers)
-                advance_and_notify(*notifier.obj.get_realm());
+                advance_and_notify(*notifier.obj.get_database());
 
             REQUIRE(std::all_of(notifiers.begin(), notifiers.end(), [](auto& it) {
                 return it.num_calls == 2 && it.num_modifications == 2;
@@ -756,7 +756,7 @@ TEST_CASE("Benchmark object", "[benchmark][object]") {
 }
 
 TEST_CASE("Benchmark object notification delivery", "[benchmark][notifications]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     // This test has meaningfully different performance with and without the
@@ -764,7 +764,7 @@ TEST_CASE("Benchmark object notification delivery", "[benchmark][notifications]"
     // is the worst-case scenario and makes it a pessimization
     config.automatic_change_notifications = GENERATE(false, true);
     config.schema = Schema{{"object", {{"value", PropertyType::Int}}}};
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     r->begin_transaction();
     auto obj = r->read_group().get_table("class_object")->create_object();
@@ -775,7 +775,7 @@ TEST_CASE("Benchmark object notification delivery", "[benchmark][notifications]"
 
     BENCHMARK("refresh after minimal change") {
         constexpr const int end_value = 1000;
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         auto obj2 = *r2->read_group().get_table("class_object")->begin();
         for (int i = 0; i < end_value; ++i) {
             r2->begin_transaction();
@@ -792,7 +792,7 @@ TEST_CASE("Benchmark object notification delivery", "[benchmark][notifications]"
             tokens.push_back(object.add_notification_callback([&](auto) {}));
         }
 
-        auto r2 = Realm::get_shared_realm(config);
+        auto r2 = Database::get_shared_database(config);
         auto obj2 = *r2->read_group().get_table("class_object")->begin();
 
         r2->begin_transaction();

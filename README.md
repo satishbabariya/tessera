@@ -72,7 +72,7 @@ target_link_libraries(myapp PRIVATE Tessera::Storage)
 #include <tessera/engine.hpp>
 #include <tessera/history.hpp>
 
-auto db = tessera::DB::create(tessera::make_in_realm_history(), "app.tess");
+auto db = tessera::DB::create(tessera::make_in_database_history(), "app.tess");
 
 {
     auto wt = db->start_write();
@@ -291,7 +291,7 @@ for how it works.
 
 An application gives the object store a `TokenUser`: a user id, the token, and
 optionally a function that fetches a new one. Point the `SyncManager` at the
-server and open a synchronized Realm with that user:
+server and open a synchronized database with that user:
 
 ```cpp
 #include <tessera/object-store/sync/sync_manager.hpp>
@@ -305,10 +305,10 @@ auto user = tessera::TokenUser::create(manager, "alice", token, [](auto done) {
     done(fetch_new_token()); // or done(tessera::Status{tessera::ErrorCodes::AuthError, "..."})
 });
 
-tessera::Realm::Config config;
+tessera::Database::Config config;
 config.path = "alice.tess";
 config.sync_config = std::make_shared<tessera::SyncConfig>(user, "/teams/42");
-auto realm = tessera::Realm::get_shared_realm(config);
+auto database = tessera::Database::get_shared_database(config);
 ```
 
 `/teams/42` names the database on the server. Every client that uses the same

@@ -357,7 +357,7 @@ std::shared_ptr<DB> get_test_db(const std::string& path, const char* crypt_key)
     DBOptions options;
     options.logger = std::make_shared<util::StderrLogger>(core_log_level);
     options.encryption_key = crypt_key;
-    return DB::create(make_in_realm_history(), path, options);
+    return DB::create(make_in_database_history(), path, options);
 }
 
 } // namespace tessera::test_util

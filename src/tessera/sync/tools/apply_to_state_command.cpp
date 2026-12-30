@@ -214,10 +214,10 @@ void print_usage(std::string_view program_name)
                  "  -e, --encryption-key  The file-system path of a file containing a 64-byte\n"
                  "                       encryption key to be used for accessing the specified\n"
                  "                       database file.\n"
-                 "  -r, --realm          The file-system path to the realm to be created and/or have\n"
+                 "  -d, --database       The file-system path to the database to be created and/or have\n"
                  "                       state applied to.\n"
                  "  -i, --input          The file-system path a file containing UPLOAD, DOWNLOAD,\n"
-                 "                       and IDENT messages to apply to the realm state\n"
+                 "                       and IDENT messages to apply to the database state\n"
                  "  --verbose            Print all messages including trace messages to stderr\n"
                  "  -v, --version        Show the version of the Tessera Sync release that this\n"
                  "                       command belongs to."
@@ -230,7 +230,7 @@ int main(int argc, const char** argv)
 {
     CliArgumentParser arg_parser;
     CliFlag help_arg(arg_parser, "help", 'h');
-    CliArgument realm_arg(arg_parser, "realm", 'r');
+    CliArgument database_arg(arg_parser, "database", 'd');
     CliArgument encryption_key_arg(arg_parser, "encryption-key", 'e');
     CliArgument input_arg(arg_parser, "input", 'i');
     CliFlag verbose_arg(arg_parser, "verbose");
@@ -244,17 +244,17 @@ int main(int argc, const char** argv)
         return EXIT_SUCCESS;
     }
 
-    if (!realm_arg) {
-        logger->error("missing path to realm to apply changesets to");
+    if (!database_arg) {
+        logger->error("missing path to database to apply changesets to");
         print_usage(arg_results.program_name);
         return EXIT_FAILURE;
     }
     if (!input_arg) {
-        logger->error("missing path to messages to apply to realm");
+        logger->error("missing path to messages to apply to database");
         print_usage(arg_results.program_name);
         return EXIT_FAILURE;
     }
-    auto realm_path = realm_arg.as<std::string>();
+    auto database_path = database_arg.as<std::string>();
 
     std::string encryption_key;
     if (encryption_key_arg) {
@@ -263,7 +263,7 @@ int main(int argc, const char** argv)
 
     tessera::DBOptions db_opts(encryption_key.empty() ? nullptr : encryption_key.c_str());
     tessera::sync::ClientReplication repl{};
-    auto local_db = tessera::DB::create(repl, realm_path, db_opts);
+    auto local_db = tessera::DB::create(repl, database_path, db_opts);
     auto& history = repl.get_history();
 
     auto input_contents = load_file(input_arg.as<std::string>());

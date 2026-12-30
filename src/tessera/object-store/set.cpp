@@ -19,12 +19,12 @@
 #include <tessera/object-store/set.hpp>
 
 #include <tessera/object-store/impl/list_notifier.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/exceptions.hpp>
 
 namespace tessera::object_store {
@@ -94,14 +94,14 @@ bool Set::operator==(const Set& rgt) const noexcept
 Results Set::filter(Query q) const
 {
     verify_attached();
-    return Results(m_realm, std::dynamic_pointer_cast<LnkSet>(m_coll_base), get_query().and_query(std::move(q)));
+    return Results(m_database, std::dynamic_pointer_cast<LnkSet>(m_coll_base), get_query().and_query(std::move(q)));
 }
 
-Set Set::freeze(const std::shared_ptr<Realm>& frozen_realm) const
+Set Set::freeze(const std::shared_ptr<Database>& frozen_database) const
 {
-    auto frozen_set(frozen_realm->import_copy_of(*m_coll_base));
+    auto frozen_set(frozen_database->import_copy_of(*m_coll_base));
     if (frozen_set) {
-        return Set(frozen_realm, std::move(frozen_set));
+        return Set(frozen_database, std::move(frozen_set));
     }
     else {
         return Set{};

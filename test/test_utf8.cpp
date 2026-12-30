@@ -172,9 +172,9 @@ TEST(UTF8_Compare_Core_utf8)
 
 TEST(UTF8_Compare_Core_utf8_invalid)
 {
-    // Test that invalid utf8 won't make decisions on data beyond Realm payload. Do
+    // Test that invalid utf8 won't make decisions on data beyond database payload. Do
     // that by placing an utf8 header that indicate 5 octets will follow, and put
-    // spurious1 and spurious2 after them to see if Realm will access these too and
+    // spurious1 and spurious2 after them to see if Tessera will access these too and
     // make sorting decisions on them. Todo: This does not guarantee that spurious data
     // access does not happen; todo: make unit test that attempts to trigger segfault
     // near a page limit instead.
@@ -199,7 +199,7 @@ TEST(UTF8_Compare_Core_utf8_invalid)
 
 TEST(Compare_Core_utf8_invalid_crash)
 {
-    // See if we can crash Realm with random data
+    // See if we can crash database with random data
     constexpr size_t str_len = 20;
     char str1[str_len];
     char str2[str_len];
@@ -224,7 +224,7 @@ TEST(UTF8_Compare_Core_utf8_zero)
     auto str_compare = [](StringData a, StringData b) {
         return a < b;
     };
-    // Realm must support 0 characters in utf8 strings
+    // Tessera must support 0 characters in utf8 strings
     CHECK_EQUAL(false, str_compare(StringData("\0", 1), StringData("\0", 1)));
     CHECK_EQUAL(true, str_compare(StringData("\0", 1), StringData("a")));
     CHECK_EQUAL(false, str_compare("a", StringData("\0", 1)));
