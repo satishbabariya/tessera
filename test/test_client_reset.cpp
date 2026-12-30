@@ -1342,6 +1342,68 @@ TEST(ClientReset_Recover_ReportsLinkToDeletedObjectInCopiedList)
     CHECK_EQUAL(table->get_object(0).get_linklist(table->get_column_key("links")).size(), 1);
 }
 
+// Such links are left out of the copy of a list, and everything after them moves
+TEST(ClientReset_Recover_LinksToDeletedObjectsInMixedList)
+{
+    auto recover = [&](std::vector<Mixed> before, util::FunctionRef<void(Lst<Mixed>&, ObjLink)> change) {
+        SHARED_GROUP_TEST_PATH(path_1);
+        SHARED_GROUP_TEST_PATH(path_2);
+        auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+            auto target = tr.add_table_with_primary_key("class_target", type_Int, "pk");
+            target->create_object_with_primary_key(1);
+            auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+            auto col = table->add_column_list(type_Mixed, "values", true);
+            auto list = table->create_object_with_primary_key(1).get_list<Mixed>(col);
+            for (auto value : before)
+                list.add(value);
+        });
+        {
+            auto wt = db->start_write();
+            auto table = wt->get_table("class_table");
+            auto list = table->get_object(0).get_list<Mixed>(table->get_column_key("values"));
+            change(list, wt->get_table("class_target")->get_object(0).get_link());
+            wt->commit();
+        }
+        {
+            auto wt = db_fresh->start_write();
+            wt->get_table("class_target")->get_object(0).remove();
+            wt->commit();
+        }
+        auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+        CHECK(result.did_recover);
+        CHECK_EQUAL(result.unrecovered.size(), 1);
+
+        auto tr = db->start_read();
+        auto table = tr->get_table("class_table");
+        auto list = table->get_object(0).get_list<Mixed>(table->get_column_key("values"));
+        std::vector<Mixed> after;
+        for (size_t i = 0; i < list.size(); ++i)
+            after.push_back(list.get(i));
+        return after;
+    };
+
+    auto values = recover({1}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, 7);
+        list.add(link);
+        list.add(5);
+        list.add(6);
+    });
+    CHECK(values == (std::vector<Mixed>{7, 5, 6}));
+
+    values = recover({1, 9}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, 7);
+        list.insert(1, link);
+        list.insert(2, 5);
+        list.insert(3, 6);
+    });
+    CHECK(values == (std::vector<Mixed>{7, 5, 6, 9}));
+
+    values = recover({Mixed(), 5}, [](Lst<Mixed>& list, ObjLink link) {
+        list.set(0, link);
+    });
+    CHECK(values == std::vector<Mixed>{5});
+}
+
 TEST(ClientReset_NotifyAfterGetsWhatWasWrittenLast)
 {
     SHARED_GROUP_TEST_PATH(path_1);

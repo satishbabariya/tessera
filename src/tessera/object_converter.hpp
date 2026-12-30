@@ -69,6 +69,7 @@ private:
     bool check_if_dictionary_elements_match(const Dictionary& src_list, const Dictionary& dst_list,
                                             StringData key) const;
     bool is_same_value(Mixed src, Mixed dst) const;
+    bool is_same_list_element(Mixed src, Mixed dst) const;
     bool is_collection(Mixed) const;
     CollectionType to_collection_type(Mixed) const;
 

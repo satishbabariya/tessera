@@ -366,7 +366,7 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
                 copy_list_in_mixed(src_list, dst_list, left_src, left_dst, coll_type);
             }
         }
-        else if (!is_same_value(src_any, dst_any)) {
+        else if (!is_same_list_element(src_any, dst_any)) {
             // Mixed vs Mixed
             InterRealmValueConverter::ConversionResult converted_src;
             bool update_out = false;
@@ -387,13 +387,15 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
     while (right_dst > right_src)
         dst_list.remove(right_dst--);
 
-    // append remainig src into dst
+    // Insert the remaining src into dst. The positions are not the same anymore
+    // after a link that is left out.
     for (int i = left_src; i <= right_src; ++i) {
         auto src_any = src_list.get(i);
         if (is_collection(src_any)) {
             auto coll_type = to_collection_type(src_any);
-            dst_list.insert_collection(i, coll_type);
-            copy_list_in_mixed(src_list, dst_list, i, i, coll_type);
+            dst_list.insert_collection(left_dst, coll_type);
+            copy_list_in_mixed(src_list, dst_list, i, left_dst, coll_type);
+            left_dst += 1;
         }
         else {
             InterRealmValueConverter::ConversionResult converted_src;
@@ -404,7 +406,8 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
                 // ignore trying to insert a link to a object which no longer exists
             }
             else {
-                dst_list.insert_any(i, converted_src.converted_value);
+                dst_list.insert_any(left_dst, converted_src.converted_value);
+                left_dst += 1;
             }
         }
     }
@@ -490,7 +493,7 @@ bool InterRealmValueConverter::check_if_list_elements_match(const Lst<Mixed>& sr
     TESSERA_ASSERT(ndx_src < src_list.size() && ndx_dst < dst_list.size());
     auto src_any = src_list.get_any(ndx_src);
     auto dst_any = dst_list.get_any(ndx_dst);
-    if (!is_same_value(src_any, dst_any))
+    if (!is_same_list_element(src_any, dst_any))
         return false;
     if (!is_collection(src_any))
         return true;
@@ -604,6 +607,13 @@ void InterRealmValueConverter::copy_dictionary_in_mixed(const Dictionary& src_di
 bool InterRealmValueConverter::is_same_value(Mixed src, Mixed dst) const
 {
     return cmp_src_to_dst(src, dst, nullptr, nullptr) == 0;
+}
+
+// A link to an object that does not exist in dst becomes null elsewhere, but is
+// left out of a list.
+bool InterRealmValueConverter::is_same_list_element(Mixed src, Mixed dst) const
+{
+    return is_same_value(src, dst) && src.is_null() == dst.is_null();
 }
 
 bool InterRealmValueConverter::is_collection(Mixed mixed) const

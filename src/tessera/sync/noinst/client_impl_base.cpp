@@ -1608,6 +1608,8 @@ void Session::begin_client_reset(SessionErrorInfo error, bool upload_was_refused
     if (m_impending_client_reset) {
         // The download failed, and now the server refuses the upload, too
         m_impending_client_reset->upload_was_refused |= upload_was_refused;
+        if (error.server_requests_action == ProtocolErrorInfo::Action::ClientResetNoRecovery)
+            m_impending_client_reset->error.server_requests_action = error.server_requests_action;
         return;
     }
     logger.info("Client reset required. Waiting for the server to confirm what it has"); // Throws
