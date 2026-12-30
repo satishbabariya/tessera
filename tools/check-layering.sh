@@ -19,12 +19,14 @@ done
 
 # 2. The storage layer must not include upward from sync or object-store.
 #    Storage is the bottom of the stack; anything above it is a layering break.
-#    api.hpp is the umbrella header over all layers.
+#    api.hpp is the umbrella header over all layers, and src/tessera/c/ is the C
+#    interface to all of them.
 UP=$(grep -rIn '#include <tessera/\(sync\|object-store\)/' \
        --include='*.cpp' --include='*.hpp' src/tessera \
      | grep -v '^src/tessera/sync/' \
      | grep -v '^src/tessera/object-store/' \
      | grep -v '^src/tessera/exec/' \
+     | grep -v '^src/tessera/c/' \
      | grep -v '^src/tessera/api\.hpp:' || true)
 if [ -n "$UP" ]; then
     echo "FAIL: the storage layer includes upward from a higher layer:"

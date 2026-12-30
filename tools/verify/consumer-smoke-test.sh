@@ -29,7 +29,7 @@ test -f "$PREFIX/share/cmake/Tessera/TesseraConfig.cmake" \
 # Listing the targets here rather than deriving them is the point. A derived
 # list agrees with whatever the package happens to export, which is exactly the
 # thing under test.
-EXPECTED_TARGETS="Merge ObjectStore QueryParser Storage Sync SyncServer"
+EXPECTED_TARGETS="C Merge ObjectStore QueryParser Storage Sync SyncServer"
 ACTUAL_TARGETS=$(grep -ohE 'add_library\(Tessera::[A-Za-z0-9_]+' \
     "$PREFIX"/share/cmake/Tessera/*.cmake \
   | sed 's/.*Tessera:://' | sort -u | tr '\n' ' ' | sed 's/ $//')
@@ -45,7 +45,8 @@ fi
 mkdir -p "$WORK"
 cat > "$WORK/CMakeLists.txt" <<'CM'
 cmake_minimum_required(VERSION 3.25)
-project(TesseraConsumer CXX)
+project(TesseraConsumer C CXX)
+set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 20)
 find_package(Tessera REQUIRED)
 add_executable(consumer main.cpp)
@@ -56,6 +57,8 @@ add_executable(tiers tiers.cpp)
 target_link_libraries(tiers PRIVATE Tessera::Storage Tessera::ObjectStore)
 add_executable(server_consumer server_consumer.cpp)
 target_link_libraries(server_consumer PRIVATE Tessera::SyncServer)
+add_executable(c_consumer tasks.c)
+target_link_libraries(c_consumer PRIVATE Tessera::C)
 CM
 
 # README: "Anything not reachable from these two headers carries no stability
@@ -114,7 +117,9 @@ int main(int, char** argv)
 }
 CPP
 
+EXAMPLES="$(cd "$(dirname "$0")/../../examples/c-interface" && pwd)"
 cp "$(dirname "$0")/readme-example.cpp" "$WORK/readme_example.cpp"
+cp "$EXAMPLES/tasks.c" "$WORK/tasks.c"
 cmake -S "$WORK" -B "$WORK/build" -DCMAKE_PREFIX_PATH="$PREFIX" > /dev/null
 cmake --build "$WORK/build" -j"$(getconf _NPROCESSORS_ONLN)" > /dev/null
 
@@ -228,9 +233,34 @@ case "$README_OUT" in
   *) echo "FAIL: the README example no longer works: $README_OUT"; exit 1 ;;
 esac
 
+# The C interface in the three ways that docs/c-interface.md names: a C program
+# built with CMake, one built with pkg-config and nothing else, and Python, which
+# loads the library while it runs. No C++ compiler sees any of them.
+C_EXPECTED="to do: Buy milk
+to do: Write to Bob"
+check_tasks() { # how it was built, the output
+    [ "$(printf '%s\n' "$2" | grep '^to do')" = "$C_EXPECTED" ] \
+      || { echo "FAIL: the C example ($1) printed: $2"; exit 1; }
+}
+check_tasks "CMake" "$("$WORK/build/c_consumer" "$WORK/c1.tess" 2>&1 || true)"
+C_WAYS="CMake"
+if command -v pkg-config > /dev/null 2>&1; then
+    # shellcheck disable=SC2046 # These are several arguments
+    cc -std=c99 -Wall -Wextra -Werror -pedantic "$EXAMPLES/tasks.c" -o "$WORK/c_pkgconfig" \
+        $(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --cflags --libs tessera-c) \
+        -Wl,-rpath,"$PREFIX/lib"
+    check_tasks "pkg-config" "$("$WORK/c_pkgconfig" "$WORK/c2.tess" 2>&1 || true)"
+    C_WAYS="$C_WAYS, pkg-config"
+fi
+if command -v python3 > /dev/null 2>&1; then
+    C_LIBRARY=$(find "$PREFIX/lib" -name 'libtessera-c.so' -o -name 'libtessera-c.dylib' | head -1)
+    check_tasks "Python" "$(python3 "$EXAMPLES/tasks.py" "$C_LIBRARY" "$WORK/c3.tess" 2>&1 || true)"
+    C_WAYS="$C_WAYS, Python"
+fi
+
 echo "PASS: installed package is consumable, exports $EXPECTED_TARGETS,"
 echo "      api.hpp and engine.hpp are self-contained, file magic is TESS,"
-echo "      the README example works,"
+echo "      the README example works, and the C example with $C_WAYS,"
 echo "      and the installed server refuses to run unauthenticated"
 echo "      or to bind a public address in the clear,"
 echo "      and $TOKEN_RESULT"
