@@ -91,7 +91,7 @@ client's file, and are uploaded after the upgrade.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.
 * `DB::create_in_memory()` works with more than 32 versions in use at once. It ended the
-  process. The limit is 8192 now, and beyond it a commit throws `LimitExceeded`.
+  process. The limit is 1024 now, and beyond it a commit throws `LimitExceeded`.
 * On the web (WASM), where CI had only compiled Tessera
   ([details](docs/findings/9-a-web-build-that-had-never-run.md)):
   * Opening a database works. It always failed, with "No support for process-shared

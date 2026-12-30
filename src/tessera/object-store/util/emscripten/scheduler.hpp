@@ -20,6 +20,7 @@
 #include <emscripten/eventloop.h>
 
 #include <deque>
+#include <memory>
 #include <optional>
 
 #if defined(__EMSCRIPTEN_PTHREADS__) || defined(__EMSCRIPTEN_WASM_WORKERS__)
@@ -53,7 +54,7 @@ public:
 
     void invoke(UniqueFunction<void()>&& fn) override
     {
-        m_queue.push_back(std::move(fn));
+        m_queue->push_back(std::move(fn));
         if (!m_timeout) {
             m_timeout = emscripten_set_timeout(timeout_callback, 0, this);
         }
@@ -64,17 +65,20 @@ public:
     // where it calls the ones that come after it.
     bool invoke_pending()
     {
-        size_t num_pending = m_queue.size();
-        for (size_t i = 0; i < num_pending && !m_queue.empty(); ++i) {
-            auto fn = std::move(m_queue.front());
-            m_queue.pop_front();
+        // A function can destroy the scheduler. The ones after it are still called.
+        auto queue = m_queue;
+        size_t num_pending = queue->size();
+        for (size_t i = 0; i < num_pending && !queue->empty(); ++i) {
+            auto fn = std::move(queue->front());
+            queue->pop_front();
             fn();
         }
         return num_pending > 0;
     }
 
 private:
-    std::deque<UniqueFunction<void()>> m_queue;
+    using Queue = std::deque<UniqueFunction<void()>>;
+    const std::shared_ptr<Queue> m_queue = std::make_shared<Queue>();
     std::optional<int> m_timeout;
 
     static void timeout_callback(void* user_data)

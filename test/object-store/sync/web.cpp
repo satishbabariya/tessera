@@ -17,6 +17,8 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <memory>
+#include <optional>
 
 using namespace tessera;
 using namespace tessera::util;
@@ -66,18 +68,23 @@ struct Client {
 
     void sync()
     {
-        int num_done = 0;
-        auto done = [&](Status status) {
-            REQUIRE(status == Status::OK());
-            ++num_done;
+        // When waiting takes too long, the callback is called after this has returned
+        auto wait = [](auto&& start) {
+            auto result = std::make_shared<std::optional<Status>>();
+            start([result](Status status) {
+                *result = status;
+            });
+            wait_until([&] {
+                return result->has_value();
+            });
+            REQUIRE(**result == Status::OK());
         };
-        database->sync_session()->wait_for_upload_completion(done);
-        wait_until([&] {
-            return num_done == 1;
+        auto session = database->sync_session();
+        wait([&](auto done) {
+            session->wait_for_upload_completion(std::move(done));
         });
-        database->sync_session()->wait_for_download_completion(done);
-        wait_until([&] {
-            return num_done == 2;
+        wait([&](auto done) {
+            session->wait_for_download_completion(std::move(done));
         });
         database->refresh();
     }

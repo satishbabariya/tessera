@@ -175,11 +175,14 @@ With [Emscripten](https://emscripten.org) 7.0.5 or later on the path:
 
     emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DTESSERA_ENABLE_ASSERTIONS=ON
     cmake --build build-wasm --parallel --target CoreTests ObjectStoreTests
-    tools/verify/web-tests.sh build-wasm [build]
+    tools/verify/web-tests.sh build-wasm
 
-The last command runs the tests in Chrome or Chromium. `build` is a native build. With
-it, the script also starts its server, and syncs two clients in the page through it. To
-run some of the tests:
+The last command runs the tests in Chrome or Chromium. Given a native build as well, it
+also starts the server from that build, and syncs two clients in the page through it:
+
+    tools/verify/web-tests.sh build-wasm build
+
+To run some of the tests:
 
     UNITTEST_FILTER="Table_*" tools/run-in-browser.mjs build-wasm/test/tessera-tests.js
 

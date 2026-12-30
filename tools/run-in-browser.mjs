@@ -69,6 +69,7 @@ function finish(status) {
         process.exit(status);
     });
     browser?.kill();
+    setTimeout(() => browser?.kill("SIGKILL"), 5000);
 }
 
 function handle(kind, text) {

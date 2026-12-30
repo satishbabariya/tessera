@@ -671,6 +671,9 @@ public:
         TESSERA_ASSERT_EX(success, new_entries, new_version);
     }
 
+    // Throws if there cannot be another version in addition to those in use.
+    virtual void check_room_for_version(size_t) {}
+
 
 private:
     void grow_local_cache(size_t new_size) REQUIRES(m_local_readers_mutex)
@@ -876,7 +879,7 @@ public:
     }
     // There is no file that could grow. Others have pointers into SharedInfo, so it
     // cannot move, and has room for all of the versions from the start.
-    static constexpr unsigned max_entries = 8192;
+    static constexpr unsigned max_entries = 1024;
 
     static SharedInfo* create_info(DBOptions::Durability durability, Replication::HistoryType history_type,
                                    int history_schema_version)
@@ -895,12 +898,16 @@ public:
         }
     }
 
+    void check_room_for_version(size_t num_versions_in_use) override
+    {
+        if (num_versions_in_use >= max_entries)
+            throw LogicError(ErrorCodes::LimitExceeded,
+                             util::format("An in-memory database can have at most %1 versions in use", max_entries));
+    }
+
     void expand_version_list(unsigned new_entries) override
     {
-        if (new_entries > max_entries)
-            throw RuntimeError(
-                ErrorCodes::LimitExceeded,
-                util::format("An in-memory database can have at most %1 versions in use", max_entries));
+        TESSERA_ASSERT_RELEASE_EX(new_entries <= max_entries, new_entries);
     }
 
 private:
@@ -2547,6 +2554,9 @@ void DB::low_level_commit(uint_fast64_t new_version, Transaction& transaction, b
     {
         CheckedLockGuard lock(m_mutex);
         m_version_manager->cleanup_versions(oldest_live_version, top_refs, any_new_unreachables);
+        // Must be before anything is changed, because the database cannot be written to
+        // again if adding the version fails.
+        m_version_manager->check_room_for_version(top_refs.size()); // Throws
         oldest_version = top_refs.begin()->first;
         // Allow for trimming of the history. Some types of histories do not
         // need store changesets prior to the oldest *live* bound snapshot.

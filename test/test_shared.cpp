@@ -625,6 +625,26 @@ TEST(Shared_ManyVersionsInMemory)
     }
     for (int64_t i = 0; i < 200; ++i)
         CHECK_EQUAL(versions[size_t(i)]->get_table("table")->get_object(key).get<int64_t>(col), i);
+
+    // A commit beyond the limit fails, and writing works again once there is room
+    auto commit = [&] {
+        auto wt = db->start_write();
+        wt->get_table("table")->get_object(key).set(col, 1000);
+        wt->commit();
+    };
+    int num_versions = 200;
+    try {
+        for (; num_versions <= 2000; ++num_versions) {
+            commit();
+            versions.push_back(db->start_read());
+        }
+    }
+    catch (const LogicError& e) {
+        CHECK_EQUAL(e.code(), ErrorCodes::LimitExceeded);
+    }
+    CHECK_LESS(num_versions, 2000);
+    versions.clear();
+    commit();
 }
 
 TEST(Shared_ReadOverRead2)

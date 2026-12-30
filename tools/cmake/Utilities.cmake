@@ -59,6 +59,7 @@ function(set_target_resources _target _resources)
             get_filename_component(_path "${_resource}" ABSOLUTE)
             get_filename_component(_name "${_resource}" NAME)
             target_link_options("${_target}" PRIVATE "SHELL:--preload-file ${_path}@/resources/${_name}")
+            set_property(TARGET "${_target}" APPEND PROPERTY LINK_DEPENDS "${_path}")
         endforeach()
     elseif(NOT WINDOWS_STORE AND NOT APPLE AND NOT _no_copy)
         add_custom_command(TARGET "${_target}" POST_BUILD
