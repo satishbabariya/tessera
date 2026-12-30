@@ -91,6 +91,11 @@ client's file, and are uploaded after the upgrade.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.
 
+### Internal
+
+* The three test suites run on Windows on every pull request, not only at night, and a
+  failure there or on Linux ARM64 stops a change from being merged.
+
 ## 0.12.0 (2026-12-30)
 
 ### What 0.12.0 changes for you

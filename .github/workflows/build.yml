@@ -53,7 +53,7 @@ jobs:
           - { os: ubuntu-latest, runner: ubuntu-24.04, compiler: gcc,   cc: gcc-13,   cxx: g++-13,     build_type: Release }
           # Linux on ARM. The macOS jobs already run on arm64, but with clang and
           # Apple's libc++; this is the only job that runs gcc and glibc on a
-          # 64-bit ARM host. It is not one of main's required checks yet.
+          # 64-bit ARM host.
           - { os: ubuntu-24.04-arm, compiler: gcc, cc: gcc-13, cxx: g++-13, build_type: Debug }
           - { os: macos-latest,  compiler: clang, cc: clang,    cxx: clang++,    build_type: Debug }
           - { os: macos-latest,  compiler: clang, cc: clang,    cxx: clang++,    build_type: Release }
@@ -252,3 +252,81 @@ jobs:
       - name: Consumer smoke test
         timeout-minutes: 10
         run: tools/verify/consumer-smoke-test.sh build
+
+  # The three test suites with MSVC. They ran only in the nightly run until
+  # December 2026, where they found what no other compiler or platform did, such
+  # as a name that only MSVC calls ambiguous, but could not stop it from being
+  # merged. main's required checks match the name below.
+  windows:
+    name: windows-latest msvc Debug
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 10
+        with: { submodules: recursive }
+
+      # Windows runners ship neither zlib nor OpenSSL, and both are needed for
+      # sync. vcpkg is preinstalled on these images, and takes six minutes to
+      # compile OpenSSL. It names each package it built by a hash of everything
+      # that went into it, so an outdated cache is only slower, never wrong. The
+      # key is the image, as that decides the versions of vcpkg and the compiler.
+      - name: Name the dependency cache
+        id: vcpkg
+        run: |
+          dir="$(cygpath -w "$RUNNER_TEMP")\\vcpkg-cache"
+          mkdir -p "$dir"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$dir,readwrite" >> "$GITHUB_ENV"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "key=vcpkg-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        timeout-minutes: 10
+        with:
+          path: ${{ steps.vcpkg.outputs.dir }}
+          key: ${{ steps.vcpkg.outputs.key }}
+          restore-keys: vcpkg-
+      - name: Install dependencies
+        timeout-minutes: 30
+        run: vcpkg install zlib:x64-windows openssl:x64-windows
+
+      - name: Configure
+        timeout-minutes: 10
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+                -DVCPKG_TARGET_TRIPLET=x64-windows
+      - name: Build everything
+        timeout-minutes: 45
+        run: cmake --build build --config Debug --parallel
+
+      # Each suite gets its own fresh temporary directory, as on the other
+      # platforms. Windows reads TMP and TEMP rather than TMPDIR. A suite runs
+      # even if the one before it failed, but not if there is nothing to run.
+      - name: CoreTests
+        id: core
+        timeout-minutes: 20
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-tests)"
+        env:
+          UNITTEST_THREADS: 2
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 20
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+      - name: SyncTests
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        timeout-minutes: 25
+        run: |
+          TMP="$(cygpath -w "$(mktemp -d)")"
+          export TMP TEMP="$TMP"
+          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
+        env:
+          UNITTEST_THREADS: 2

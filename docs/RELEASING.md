@@ -313,7 +313,7 @@ by `tools/pre-push` -- so there is no `git push origin main` step.
 # on a branch, with dependencies.yml and CHANGELOG.md updated:
 gh pr create --title "release: v0.1.0"
 
-# once its six required checks pass and it has merged:
+# once its required checks pass and it has merged:
 git fetch origin
 git tag -a v0.1.0 origin/main -m "Tessera v0.1.0
 
