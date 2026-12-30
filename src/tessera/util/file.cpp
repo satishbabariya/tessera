@@ -341,7 +341,7 @@ std::string make_temp_dir()
     wchar_t buffer[MAX_PATH];
     std::filesystem::path path;
     for (;;) {
-        if (GetTempFileNameW(temp.c_str(), L"rlm", 0, buffer) == 0) {
+        if (GetTempFileNameW(temp.c_str(), L"tes", 0, buffer) == 0) {
             DWORD error = GetLastError();
             throw SystemError(error, get_last_error_msg("GetTempFileName() failed: ", error));
         }
@@ -384,7 +384,7 @@ std::string make_temp_file(const char* prefix)
     std::filesystem::path temp = std::filesystem::temp_directory_path();
 
     wchar_t buffer[MAX_PATH];
-    if (GetTempFileNameW(temp.c_str(), L"rlm", 0, buffer) == 0) {
+    if (GetTempFileNameW(temp.c_str(), L"tes", 0, buffer) == 0) {
         DWORD error = GetLastError();
         throw SystemError(error, get_last_error_msg("GetTempFileName() failed: ", error));
     }

@@ -48,8 +48,6 @@ public:
     ///             attention to efficiency.
     ///     trace   A version of 'debug' that allows for very high volume
     ///             output.
-    // equivalent to realm_log_level_e in realm.h and must be kept in sync -
-    // this is enforced in logging.cpp.
     enum class Level : int {
         all = 0,
         trace = 1,

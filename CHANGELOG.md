@@ -36,6 +36,11 @@ client's file, and are uploaded after the upgrade.
 * `AuditConfig`, `AuditInterface` and `RealmConfig::audit_config` are gone. Setting
   `audit_config` ended the process, because the only implementation was for App Services.
   The constructors of `Object` no longer take the parent that only this used.
+* The constants in `tessera/error_codes.h` start with `TESSERA_`: `RLM_ERR_RUNTIME` is
+  `TESSERA_ERR_RUNTIME`, and `realm_errno_e` is `tessera_errno_e`. The names for
+  WebSocket errors have underscores between the words, and
+  `realm_sync_socket_callback_result_e`, which nothing used, is gone. Except for the two
+  below, the values are as they were.
 * `SchemaValidationMode::SyncPBS` is `SchemaValidationMode::Sync`.
 * `SyncManager::set_sync_route(url, verified)` is `set_server_url(url)`, and
   `sync_route()` is `server_url()`. There is no `verified` any more: the client
@@ -44,7 +49,7 @@ client's file, and are uploaded after the upgrade.
 * `SyncConfig::partition_value` is `server_path`, a plain string, and the
   constructor that took a BSON value is gone. Pass the path of the database on the
   server, such as `"/teams/42"`. The server no longer ignores quotation marks in a
-  path. The error for a bad path is `BadServerPath` (`RLM_ERR_BAD_SERVER_PATH`); it
+  path. The error for a bad path is `BadServerPath` (`TESSERA_ERR_BAD_SERVER_PATH`); it
   was `BadSyncPartitionValue`.
 * `SyncUser::CompletionHandler` takes a `Status`. `AuthError` means that the user
   cannot be authenticated any more. Every other error is temporary.
@@ -52,8 +57,8 @@ client's file, and are uploaded after the upgrade.
   from `SyncUser`. `TokenUser` is used as before.
 * Gone: `app::AppError`, `app::GenericNetworkTransport` and its request and response
   types, `RealmJWT`, `SyncFileManager`, the `tessera/util/bson/` headers, and the
-  error codes that only App Services could cause. `RLM_ERR_AUTH_ERROR` and
-  `RLM_ERR_MALFORMED_JSON` have new values.
+  error codes that only App Services could cause. `TESSERA_ERR_AUTH_ERROR` and
+  `TESSERA_ERR_MALFORMED_JSON` have new values.
 * `sync::Session::Config::realm_identifier` is `server_path`, and `server_verified`
   is gone. `get_appservices_connection_id()` is `get_connection_id()`, and
   `WebSocketInterface::get_appservices_request_id()` is gone.

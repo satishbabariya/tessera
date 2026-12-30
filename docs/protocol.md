@@ -787,7 +787,7 @@ Error codes
 
 The codes carried by ERROR messages, [from the client](#error) and
 [from the server](#error-1). They are also
-`realm_sync_errno_connection` and `realm_sync_errno_session` in
+`tessera_sync_errno_connection` and `tessera_sync_errno_session` in
 `src/tessera/error_codes.h`, and `ProtocolError` in
 `src/tessera/sync/protocol.hpp`.
 
