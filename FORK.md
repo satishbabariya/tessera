@@ -26,7 +26,7 @@ names, file extension and CMake package are all renamed.
 
 ## What is retained, and why
 
-**Every copyright notice.** 545 files carry `Copyright ... Realm Inc.` headers,
+**Every copyright notice.** 543 files carry `Copyright ... Realm Inc.` headers,
 and they are untouched. Apache 2.0 section 4(b) requires retaining all copyright,
 patent, trademark and attribution notices in derivative works. The rename script
 (`tools/rename.sh`) skips any line matching `Copyright` or `Realm Inc`, and the

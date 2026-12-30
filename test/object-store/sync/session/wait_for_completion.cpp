@@ -28,7 +28,7 @@
 using namespace tessera;
 using namespace tessera::util;
 
-TEST_CASE("SyncSession: wait_for_download_completion() API", "[sync][pbs][session][completion]") {
+TEST_CASE("SyncSession: wait_for_download_completion() API", "[sync][session][completion]") {
     if (!EventLoop::has_implementation())
         return;
 
@@ -97,7 +97,7 @@ TEST_CASE("SyncSession: wait_for_download_completion() API", "[sync][pbs][sessio
         REQUIRE(handler_called == false);
         // Now trigger an error
         sync::SessionErrorInfo err{err_status, sync::IsFatal{true}};
-        err.server_requests_action = sync::ProtocolErrorInfo::Action::ProtocolViolation;
+        err.action = sync::ProtocolErrorInfo::Action::ProtocolViolation;
         SyncSession::OnlyForTesting::handle_error(*session, std::move(err));
         EventLoop::main().run_until([&] {
             return error_count > 0;
@@ -106,7 +106,7 @@ TEST_CASE("SyncSession: wait_for_download_completion() API", "[sync][pbs][sessio
     }
 }
 
-TEST_CASE("SyncSession: wait_for_upload_completion() API", "[sync][pbs][session][completion]") {
+TEST_CASE("SyncSession: wait_for_upload_completion() API", "[sync][session][completion]") {
     if (!EventLoop::has_implementation())
         return;
 

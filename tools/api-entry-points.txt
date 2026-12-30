@@ -56,7 +56,6 @@ tessera/object-store/results.hpp
 tessera/object-store/sectioned_results.hpp
 # Extension points.
 tessera/object-store/binding_context.hpp
-tessera/object-store/audit.hpp
 tessera/object-store/util/scheduler.hpp
 tessera/object-store/util/event_loop_dispatcher.hpp
 tessera/object-store/util/uuid.hpp

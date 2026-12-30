@@ -87,35 +87,13 @@ bool ClientImpl::decompose_server_url(const std::string& url, ProtocolEnvelope& 
     util::Uri uri(url); // Throws
     uri.canonicalize(); // Throws
     std::string userinfo, address_2, port_2;
-    bool realm_scheme = (uri.get_scheme() == "realm:" || uri.get_scheme() == "realms:");
     bool ws_scheme = (uri.get_scheme() == "ws:" || uri.get_scheme() == "wss:");
-    bool good = ((realm_scheme || ws_scheme) && uri.get_auth(userinfo, address_2, port_2) && userinfo.empty() &&
-                 !address_2.empty() && uri.get_query().empty() && uri.get_frag().empty()); // Throws
+    bool good = (ws_scheme && uri.get_auth(userinfo, address_2, port_2) && userinfo.empty() && !address_2.empty() &&
+                 uri.get_query().empty() && uri.get_frag().empty()); // Throws
     if (TESSERA_UNLIKELY(!good))
         return false;
-    ProtocolEnvelope protocol_2;
-    port_type port_3;
-    if (realm_scheme) {
-        if (uri.get_scheme() == "realm:") {
-            protocol_2 = ProtocolEnvelope::realm;
-            port_3 = (m_enable_default_port_hack ? 80 : 7800);
-        }
-        else {
-            protocol_2 = ProtocolEnvelope::realms;
-            port_3 = (m_enable_default_port_hack ? 443 : 7801);
-        }
-    }
-    else {
-        TESSERA_ASSERT(ws_scheme);
-        if (uri.get_scheme() == "ws:") {
-            protocol_2 = ProtocolEnvelope::ws;
-            port_3 = 80;
-        }
-        else {
-            protocol_2 = ProtocolEnvelope::wss;
-            port_3 = 443;
-        }
-    }
+    ProtocolEnvelope protocol_2 = (uri.get_scheme() == "ws:" ? ProtocolEnvelope::ws : ProtocolEnvelope::wss);
+    port_type port_3 = (is_ssl(protocol_2) ? 443 : 80);
     if (!port_2.empty()) {
         std::istringstream in(port_2);    // Throws
         in.imbue(std::locale::classic()); // Throws
@@ -143,7 +121,6 @@ ClientImpl::ClientImpl(ClientConfig config)
     , m_reconnect_backoff_info{config.reconnect_backoff_info}
     , m_disable_upload_activation_delay{config.disable_upload_activation_delay}
     , m_dry_run{config.dry_run}
-    , m_enable_default_port_hack{config.enable_default_port_hack}
     , m_fix_up_object_ids{config.fix_up_object_ids}
     , m_roundtrip_time_handler{std::move(config.roundtrip_time_handler)}
     , m_socket_provider{std::move(config.socket_provider)}
@@ -564,7 +541,7 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
             auto message = util::format(
                 "Sync websocket closed because the server received a message that was too large: %1", msg);
             SessionErrorInfo error_info(Status(ErrorCodes::LimitExceeded, std::move(message)), IsFatal{false});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+            error_info.action = ProtocolErrorInfo::Action::ClientReset;
             involuntary_disconnect(std::move(error_info),
                                    ConnectionTerminationReason::websocket_protocol_violation); // Throws
             break;
@@ -584,7 +561,7 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
         }
         case WebSocketError::websocket_forbidden: {
             SessionErrorInfo error_info({ErrorCodes::AuthError, msg}, IsFatal{true});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::LogOutUser;
+            error_info.action = ProtocolErrorInfo::Action::LogOutUser;
             involuntary_disconnect(std::move(error_info),
                                    ConnectionTerminationReason::http_response_says_fatal_error);
             break;
@@ -594,7 +571,7 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
                 {ErrorCodes::AuthError,
                  util::format("Websocket was closed because of an authentication issue: %1", msg)},
                 IsFatal{false});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshUser;
+            error_info.action = ProtocolErrorInfo::Action::RefreshUser;
             involuntary_disconnect(std::move(error_info),
                                    ConnectionTerminationReason::http_response_says_nonfatal_error);
             break;
@@ -611,7 +588,7 @@ bool Connection::websocket_closed_handler(bool was_clean, WebSocketError error_c
         }
         case WebSocketError::websocket_abnormal_closure: {
             SessionErrorInfo error_info({ErrorCodes::ConnectionClosed, msg}, IsFatal{false});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshUser;
+            error_info.action = ProtocolErrorInfo::Action::RefreshUser;
             involuntary_disconnect(std::move(error_info),
                                    ConnectionTerminationReason::http_response_says_nonfatal_error);
             break;
@@ -1115,7 +1092,7 @@ void Connection::handle_disconnect_wait(Status status)
 void Connection::close_due_to_protocol_error(Status status)
 {
     SessionErrorInfo error_info(std::move(status), IsFatal{true});
-    error_info.server_requests_action = ProtocolErrorInfo::Action::ProtocolViolation;
+    error_info.action = ProtocolErrorInfo::Action::ProtocolViolation;
     involuntary_disconnect(std::move(error_info),
                            ConnectionTerminationReason::sync_protocol_violation); // Throws
 }
@@ -1133,7 +1110,7 @@ void Connection::close_due_to_transient_error(Status status, ConnectionTerminati
 {
     logger.info("Connection closed due to transient error: %1", status); // Throws
     SessionErrorInfo error_info{std::move(status), IsFatal{false}};
-    error_info.server_requests_action = ProtocolErrorInfo::Action::Transient;
+    error_info.action = ProtocolErrorInfo::Action::Transient;
 
     involuntary_disconnect(std::move(error_info), reason); // Throw
 }
@@ -1299,7 +1276,7 @@ void Connection::receive_error_message(const ProtocolErrorInfo& info, session_id
             SessionErrorInfo error_info(
                 {ErrorCodes::AuthError, util::format("The access token expired while connected: %1", info.message)},
                 IsFatal{false});
-            error_info.server_requests_action = ProtocolErrorInfo::Action::RefreshUser;
+            error_info.action = ProtocolErrorInfo::Action::RefreshUser;
             involuntary_disconnect(std::move(error_info),
                                    ConnectionTerminationReason::http_response_says_nonfatal_error); // Throws
             return;
@@ -1317,7 +1294,7 @@ void Connection::receive_error_message(const ProtocolErrorInfo& info, session_id
 
     logger.info("Received: ERROR \"%1\" (error_code=%2, is_fatal=%3, session_ident=%4, error_action=%5)",
                 info.message, info.raw_error_code, info.is_fatal, session_ident,
-                info.server_requests_action); // Throws
+                info.action); // Throws
 
     // The code may be one that only newer clients know
     ProtocolError error_code = ProtocolError(info.raw_error_code);
@@ -1509,7 +1486,7 @@ void Session::on_integration_failure(const IntegrationException& error)
     }
     else {
         SessionErrorInfo error_info{error.to_status(), IsFatal{false}};
-        error_info.server_requests_action = ProtocolErrorInfo::Action::Warning;
+        error_info.action = ProtocolErrorInfo::Action::Warning;
         // Surface the error to the user otherwise is lost.
         on_connection_state_changed(m_conn.get_state(), std::move(error_info));
     }
@@ -1525,14 +1502,10 @@ void Session::on_integration_failure(const IntegrationException& error)
 void Session::begin_client_reset(SessionErrorInfo error, bool upload_was_refused)
 {
     TESSERA_ASSERT_EX(m_state == Active, m_state);
-    // The server may forbid to recover changes
-    if (error.server_requests_action != ProtocolErrorInfo::Action::ClientResetNoRecovery)
-        error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+    error.action = ProtocolErrorInfo::Action::ClientReset;
     if (m_impending_client_reset) {
         // The download failed, and now the server refuses the upload, too
         m_impending_client_reset->upload_was_refused |= upload_was_refused;
-        if (error.server_requests_action == ProtocolErrorInfo::Action::ClientResetNoRecovery)
-            m_impending_client_reset->error.server_requests_action = error.server_requests_action;
         return;
     }
     logger.info("Client reset required. Waiting for the server to confirm what it has"); // Throws
@@ -2008,9 +1981,8 @@ bool Session::client_reset_if_needed()
         return false;
     }
 
-    // Save a copy of the status and action in case an error/exception occurs
+    // Save a copy of the status in case an error/exception occurs
     Status cr_status = client_reset_config->error;
-    ProtocolErrorInfo::Action cr_action = client_reset_config->action;
     std::vector<UnrecoveredChangeInfo> unrecovered;
 
     try {
@@ -2024,8 +1996,8 @@ bool Session::client_reset_if_needed()
         unrecovered = std::move(result->unrecovered);
     }
     catch (const std::exception& e) {
-        auto err_msg = util::format("A fatal error occurred during '%1' client reset diff for %2: '%3'", cr_action,
-                                    cr_status, e.what());
+        auto err_msg =
+            util::format("A fatal error occurred during client reset diff for %1: '%2'", cr_status, e.what());
         logger.error(err_msg.c_str());
         SessionErrorInfo err_info(Status{ErrorCodes::AutoClientResetFailed, err_msg}, IsFatal{true});
         suspend(err_info);
@@ -2069,7 +2041,7 @@ bool Session::client_reset_if_needed()
                                 "because of this error: %2",
                                 unrecovered.size(), cr_status)},
             IsFatal{false}};
-        error_info.server_requests_action = ProtocolErrorInfo::Action::Warning;
+        error_info.action = ProtocolErrorInfo::Action::Warning;
         error_info.unrecovered_changes = std::move(unrecovered);
         on_connection_state_changed(m_conn.get_state(), std::move(error_info)); // Throws
     }
@@ -2306,7 +2278,7 @@ Status Session::receive_unbound_message()
 Status Session::receive_error_message(const ProtocolErrorInfo& info)
 {
     logger.info("Received: ERROR \"%1\" (error_code=%2, is_fatal=%3, error_action=%4)", info.message,
-                info.raw_error_code, info.is_fatal, info.server_requests_action); // Throws
+                info.raw_error_code, info.is_fatal, info.action); // Throws
 
     bool legal_at_this_time = (m_bind_message_sent && !m_error_message_received && !m_unbound_message_received);
     if (TESSERA_UNLIKELY(!legal_at_this_time)) {
@@ -2333,7 +2305,7 @@ Status Session::receive_error_message(const ProtocolErrorInfo& info)
     m_error_message_received = true;
     SessionErrorInfo session_error{info, std::move(status)};
     if (session_error.status == ErrorCodes::SyncClientResetRequired) {
-        session_error.server_requests_action = ProtocolErrorInfo::Action::ClientReset;
+        session_error.action = ProtocolErrorInfo::Action::ClientReset;
     }
     if (session_error.status == ErrorCodes::BadChangeset && m_state == Active && !m_suspended) {
         // The server refuses what was uploaded, and it would do so the next time.

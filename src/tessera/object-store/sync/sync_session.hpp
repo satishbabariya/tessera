@@ -365,8 +365,7 @@ private:
     void handle_bad_auth(const std::shared_ptr<SyncUser>& user, Status status)
         REQUIRES(!m_state_mutex, !m_config_mutex);
     void cancel_pending_waits(util::CheckedUniqueLock, Status) RELEASE(m_state_mutex);
-    enum class ShouldBackup { yes, no };
-    void update_error_and_mark_file_for_deletion(SyncError&, ShouldBackup) REQUIRES(m_state_mutex, !m_config_mutex);
+    void update_error_and_mark_file_for_deletion(SyncError&) REQUIRES(m_state_mutex, !m_config_mutex);
     void handle_progress_update(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double);
 
     void nonsync_transact_notify(VersionID::version_type) REQUIRES(!m_state_mutex);

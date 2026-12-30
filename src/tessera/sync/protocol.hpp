@@ -46,40 +46,23 @@ constexpr std::string_view get_websocket_protocol_prefix() noexcept
     return "io.tessera.sync#";
 }
 
-/// Supported protocol envelopes:
+/// How the client reaches the server:
 ///
-///                                                             Alternative (*)
-///      Name     Envelope          URL scheme   Default port   default port
-///     ------------------------------------------------------------------------
-///      realm    WebSocket         realm:       7800           80
-///      realms   WebSocket + SSL   realms:      7801           443
-///      ws       WebSocket         ws:          80
-///      wss      WebSocket + SSL   wss:         443
+///      Name   Envelope          URL scheme   Default port
+///     ----------------------------------------------------
+///      ws     WebSocket         ws:          80
+///      wss    WebSocket + TLS   wss:         443
 ///
-///       *) When Client::Config::enable_default_port_hack is true
-///
-enum class ProtocolEnvelope { realm, realms, ws, wss };
+enum class ProtocolEnvelope { ws, wss };
 
 inline bool is_ssl(ProtocolEnvelope protocol) noexcept
 {
-    switch (protocol) {
-        case ProtocolEnvelope::realm:
-        case ProtocolEnvelope::ws:
-            break;
-        case ProtocolEnvelope::realms:
-        case ProtocolEnvelope::wss:
-            return true;
-    }
-    return false;
+    return protocol == ProtocolEnvelope::wss;
 }
 
 inline std::string_view to_string(ProtocolEnvelope protocol) noexcept
 {
     switch (protocol) {
-        case ProtocolEnvelope::realm:
-            return "realm://";
-        case ProtocolEnvelope::realms:
-            return "realms://";
         case ProtocolEnvelope::ws:
             return "ws://";
         case ProtocolEnvelope::wss:
@@ -234,12 +217,9 @@ struct ProtocolErrorInfo {
     enum class Action {
         NoAction,
         ProtocolViolation,
-        ApplicationBug,
         Warning,
         Transient,
-        DeleteRealm,
         ClientReset,
-        ClientResetNoRecovery,
         // The RefreshUser/LogOutUser actions are currently generated internally when the
         // sync websocket is closed with specific error codes.
         RefreshUser,
@@ -257,7 +237,7 @@ struct ProtocolErrorInfo {
     std::string message;
     IsFatal is_fatal = IsFatal{true};
     std::vector<UnrecoveredChangeInfo> unrecovered_changes;
-    Action server_requests_action = Action::NoAction;
+    Action action = Action::NoAction;
 };
 
 
@@ -349,18 +329,12 @@ inline std::ostream& operator<<(std::ostream& o, ProtocolErrorInfo::Action actio
             return o << "NoAction";
         case ProtocolErrorInfo::Action::ProtocolViolation:
             return o << "ProtocolViolation";
-        case ProtocolErrorInfo::Action::ApplicationBug:
-            return o << "ApplicationBug";
         case ProtocolErrorInfo::Action::Warning:
             return o << "Warning";
         case ProtocolErrorInfo::Action::Transient:
             return o << "Transient";
-        case ProtocolErrorInfo::Action::DeleteRealm:
-            return o << "DeleteRealm";
         case ProtocolErrorInfo::Action::ClientReset:
             return o << "ClientReset";
-        case ProtocolErrorInfo::Action::ClientResetNoRecovery:
-            return o << "ClientResetNoRecovery";
         case ProtocolErrorInfo::Action::RefreshUser:
             return o << "RefreshUser";
         case ProtocolErrorInfo::Action::LogOutUser:

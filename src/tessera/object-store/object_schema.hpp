@@ -34,7 +34,7 @@ struct ObjectSchemaValidationException;
 struct Property;
 
 // 4 was SyncFLX, removed with flexible sync; the value is not reused.
-enum SchemaValidationMode { Basic = 0, SyncPBS = 1, RejectEmbeddedOrphans = 2 };
+enum SchemaValidationMode { Basic = 0, Sync = 1, RejectEmbeddedOrphans = 2 };
 
 class ObjectSchema {
 public:

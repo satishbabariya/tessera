@@ -821,6 +821,35 @@ TEST(Sync_Merge)
     CHECK_EQUAL(4, table->size());
 }
 
+TEST(Sync_ServerUrl)
+{
+    Client::Config config;
+    config.logger = test_context.logger;
+    config.socket_provider = std::make_shared<websocket::DefaultSocketProvider>(config.logger, "");
+    Client client{config};
+    ProtocolEnvelope envelope;
+    std::string address, path;
+    Client::port_type port;
+
+    CHECK(client.decompose_server_url("ws://example.com/sync", envelope, address, port, path));
+    CHECK(envelope == ProtocolEnvelope::ws);
+    CHECK_EQUAL(address, "example.com");
+    CHECK_EQUAL(port, 80);
+    CHECK_EQUAL(path, "/sync");
+
+    CHECK(client.decompose_server_url("wss://example.com", envelope, address, port, path));
+    CHECK(envelope == ProtocolEnvelope::wss);
+    CHECK_EQUAL(port, 443);
+
+    CHECK(client.decompose_server_url("wss://example.com:7800", envelope, address, port, path));
+    CHECK_EQUAL(port, 7800);
+
+    for (const char* url : {"http://example.com", "realm://example.com", "realms://example.com", "example.com",
+                            "ws://", "ws://user@example.com", "ws://example.com/?a=b", "ws://example.com:0"}) {
+        CHECK_NOT(client.decompose_server_url(url, envelope, address, port, path));
+    }
+}
+
 struct ExpectChangesetError {
     unit_test::TestContext& test_context;
     MultiClientServerFixture& fixture;
@@ -833,7 +862,7 @@ struct ExpectChangesetError {
             return;
         CHECK_EQUAL(error_info->status, ErrorCodes::BadChangeset);
         CHECK(error_info->is_fatal);
-        CHECK(error_info->server_requests_action == sync::ProtocolErrorInfo::Action::ClientReset);
+        CHECK(error_info->action == sync::ProtocolErrorInfo::Action::ClientReset);
         // Either side can be the first to find the mismatch: this client in what
         // it downloads, or the server in what this client uploads. The server
         // does not say what the mismatch is.
@@ -2695,7 +2724,7 @@ TEST(Sync_SSL_Certificate_1)
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = ca_dir + "crt.pem";
     session_config.signed_user_token = g_signed_test_user_token;
@@ -2725,7 +2754,7 @@ TEST(Sync_SSL_Certificate_2)
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = ca_dir + "dns-chain.crt.pem";
 
@@ -2763,7 +2792,7 @@ TEST(Sync_SSL_Certificate_3)
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = false;
     session_config.ssl_trust_certificate_path = ca_dir + "dns-chain.crt.pem";
 
@@ -2790,7 +2819,7 @@ TEST(Sync_SSL_Certificate_DER)
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = ca_dir + "localhost-chain.crt.cer";
     session_config.signed_user_token = g_signed_test_user_token;
@@ -2830,7 +2859,7 @@ TEST(Sync_SSL_Certificate_Verify_Callback_1)
     ClientServerFixture fixture{server_dir, test_context, config};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = util::none;
     session_config.ssl_verify_callback = ssl_verify_callback;
@@ -2911,7 +2940,7 @@ TEST(Sync_SSL_Certificate_Verify_Callback_2)
     fixture.set_client_side_error_handler(std::move(error_handler));
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = util::none;
     session_config.ssl_verify_callback = ssl_verify_callback;
@@ -2977,7 +3006,7 @@ TEST(Sync_SSL_Certificate_Verify_Callback_3)
     ClientServerFixture fixture{server_dir, test_context, config};
 
     Session::Config session_config;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = util::none;
     session_config.ssl_verify_callback = ssl_verify_callback;
@@ -3021,7 +3050,7 @@ TEST_IF(Sync_SSL_Certificate_Verify_Callback_External, false)
     Session::Config session_config;
     session_config.server_address = server_address;
     session_config.server_port = port;
-    session_config.protocol_envelope = ProtocolEnvelope::realms;
+    session_config.protocol_envelope = ProtocolEnvelope::wss;
     session_config.verify_servers_ssl_certificate = true;
     session_config.ssl_trust_certificate_path = util::none;
     session_config.ssl_verify_callback = ssl_verify_callback;
@@ -5091,7 +5120,7 @@ TEST_IF(Sync_SSL_Certificates, false)
         session_config.server_address = server_address[i];
         session_config.server_port = 443;
         session_config.server_path = "/anything";
-        session_config.protocol_envelope = ProtocolEnvelope::realms;
+        session_config.protocol_envelope = ProtocolEnvelope::wss;
 
         // Invalid token for the cloud.
         session_config.signed_user_token = g_signed_test_user_token;

@@ -62,7 +62,6 @@ struct ClientReset {
     tessera::ClientResyncMode mode;
     DBRef fresh_copy;
     Status error;
-    sync::ProtocolErrorInfo::Action action = sync::ProtocolErrorInfo::Action::ClientReset;
     util::UniqueFunction<VersionID()> notify_before_client_reset;
     util::UniqueFunction<void(VersionID before_version, bool did_recover)> notify_after_client_reset;
 };
@@ -84,14 +83,9 @@ struct ClientConfig {
     /// of the invocation of run().
     std::shared_ptr<util::Logger> logger;
 
-    // The SyncSocket instance used by the Sync Client for event synchronization
-    // and creating WebSockets. If not provided the default implementation will be used.
+    /// Used for event synchronization and for creating WebSockets. Must be set. The
+    /// default implementation is websocket::DefaultSocketProvider.
     std::shared_ptr<sync::SyncSocketProvider> socket_provider;
-
-    /// Use ports 80 and 443 by default instead of 7800 and 7801
-    /// respectively. Ideally, these default ports should have been made
-    /// available via a different URI scheme instead (http/https or ws/wss).
-    bool enable_default_port_hack = true;
 
     /// For testing purposes only.
     ReconnectMode reconnect_mode = ReconnectMode::normal;

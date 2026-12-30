@@ -56,8 +56,8 @@ std::optional<ClientResetResult> perform_client_reset(util::Logger& logger, DB& 
     TESSERA_ASSERT(reset_config.mode != ClientResyncMode::Manual);
     TESSERA_ASSERT(reset_config.fresh_copy);
     logger.debug(util::LogCategory::reset,
-                 "Possibly beginning client reset operation: realm_path = %1, mode = %2, action = %3, error = %4",
-                 db.get_path(), reset_config.mode, reset_config.action, reset_config.error);
+                 "Possibly beginning client reset operation: realm_path = %1, mode = %2, error = %3", db.get_path(),
+                 reset_config.mode, reset_config.error);
 
     auto always_try_clean_up = util::make_scope_exit([&]() noexcept {
         std::string path_to_clean = reset_config.fresh_copy->get_path();

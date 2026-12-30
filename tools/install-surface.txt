@@ -95,7 +95,6 @@ tessera/node_header.hpp
 tessera/null.hpp
 tessera/obj.hpp
 tessera/obj_list.hpp
-tessera/object-store/audit.hpp
 tessera/object-store/binding_context.hpp
 tessera/object-store/class.hpp
 tessera/object-store/collection.hpp

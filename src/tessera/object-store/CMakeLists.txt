@@ -35,8 +35,6 @@ set(SOURCES
     util/uv/scheduler.hpp)
 
 set(HEADERS
-    audit.hpp
-    audit_serializer.hpp
     binding_context.hpp
     collection.hpp
     collection_notifications.hpp
@@ -231,26 +229,9 @@ set(OBJECT_STORE_INTERNAL_HEADERS
     sync/impl/sync_client.hpp
     sync/impl/sync_file.hpp
 
-    # Not under impl/, and internal on stronger grounds than anything above it.
-    # audit_serializer.hpp is included by nothing -- no header, no source, no
-    # test. It declares AuditObjectSerializer, which has no definition anywhere
-    # in the tree and no symbol in the built library, so a consumer who used it
-    # would not link. It has no include guard, so including it twice does not
-    # compile. And it was the only installed header needing
-    # external/json/json.hpp, which is why a vendored third-party directory was
-    # published at the root of the include path.
-    #
-    # Audit is an inert extension point: make_audit_context terminates with
-    # "Audit is not implemented in this build" since the Apple-only App Services
-    # implementation was deleted. audit.hpp stays installed as the documented
-    # extension point; the serializer for a backend that no longer exists does
-    # not.
-    audit_serializer.hpp
-
     # Two headers that nothing in the repository includes -- no header, no
-    # source, no test -- and that no documented entry point reaches. Unlike
-    # audit_serializer.hpp they are self-contained and harmless, so they stay in
-    # the tree as removal candidates rather than being deleted here; what stops
+    # source, no test -- and that no documented entry point reaches. They
+    # are self-contained and harmless, so they stay in the tree as removal candidates rather than being deleted here; what stops
     # is publishing them as API nobody asked for.
     util/aligned_union.hpp
     util/tagged_string.hpp

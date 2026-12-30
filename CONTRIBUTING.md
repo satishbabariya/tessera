@@ -48,7 +48,7 @@ cmake --install build.debug --prefix "$PREFIX" > /dev/null
 
 for c in tools/check-*.sh tools/test-*.sh; do
   case "$c" in
-    *copyright*) "$c" 545 ;;
+    *copyright*) "$c" 543 ;;
     *)           "$c" "$PREFIX" ;;
   esac
 done
@@ -66,7 +66,7 @@ Two things about that loop, both of which it got wrong before:
   three times in this repository -- here, in `docs/RELEASING.md`, and in the
   workflow that runs these checks in CI.
 
-- **The copyright count is the literal 545.** It used to read
+- **The copyright count is the literal 543.** It used to read
 
   ```sh
   tools/check-copyright-notices.sh $(tools/check-copyright-notices.sh | cut -d' ' -f1)
@@ -76,7 +76,7 @@ Two things about that loop, both of which it got wrong before:
   as the number it *expects* makes the check pass whatever it finds: delete ten
   notices and it reports `PASS: 550 copyright notices intact`. It was a licence
   compliance check a contributor could not fail. CI has always passed the
-  literal 545, so the two disagreed about what was being verified, and only the
+  literal 543, so the two disagreed about what was being verified, and only the
   contributor-facing one was wrong.
 
 Some of the checks want an installed tree, so the prefix is built first and
@@ -124,7 +124,7 @@ until somebody notices.
 
 ## Things that will get a patch rejected
 
-**Removing a copyright notice.** 545 files carry `Copyright ... Realm Inc.`
+**Removing a copyright notice.** 543 files carry `Copyright ... Realm Inc.`
 headers. Apache 2.0 §4(b) requires retaining them in derivative works. They are
 not stale text to tidy up. `tools/check-copyright-notices.sh` enforces this, and
 a change that trips it should be reverted rather than fixed forward.

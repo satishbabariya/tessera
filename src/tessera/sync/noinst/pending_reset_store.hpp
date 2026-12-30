@@ -33,30 +33,25 @@
 namespace tessera::sync {
 
 struct PendingReset {
-    using Action = sync::ProtocolErrorInfo::Action;
     Timestamp time;
     ClientResyncMode mode;
-    Action action = Action::NoAction;
     Status error = Status::OK();
 };
 
 std::ostream& operator<<(std::ostream& os, const sync::PendingReset& pr);
 bool operator==(const sync::PendingReset& lhs, const sync::PendingReset& rhs);
-bool operator==(const sync::PendingReset& lhs, const PendingReset::Action& action);
 
 class PendingResetStore {
 public:
     // Store the pending reset tracking information - it is an error if the tracking info already
     // exists in the store
     // Requires a writable transaction and changes must be committed manually
-    static void track_reset(Group& group, ClientResyncMode mode, PendingReset::Action action, Status error);
+    static void track_reset(Group& group, ClientResyncMode mode, Status error);
     // Clear the pending reset tracking information, if it exists
     // Requires a writable transaction and changes must be committed manually
     static void clear_pending_reset(Group& group);
     static std::optional<PendingReset> has_pending_reset(const Group& group);
 
-    static int64_t from_reset_action(PendingReset::Action action);
-    static PendingReset::Action to_reset_action(int64_t action);
     static ClientResyncMode to_resync_mode(int64_t mode);
     static int64_t from_resync_mode(ClientResyncMode mode);
 
@@ -69,7 +64,6 @@ private:
     ColKey m_version;
     ColKey m_timestamp;
     ColKey m_recovery_mode;
-    ColKey m_action;
     ColKey m_error_code;
     ColKey m_error_message;
 

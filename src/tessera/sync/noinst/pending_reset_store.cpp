@@ -31,11 +31,8 @@ namespace tessera::sync {
 
 std::ostream& operator<<(std::ostream& os, const sync::PendingReset& pr)
 {
-    if (pr.action == sync::ProtocolErrorInfo::Action::NoAction || pr.time.is_null()) {
+    if (pr.time.is_null()) {
         os << "empty pending client reset";
-    }
-    else if (pr.action != sync::ProtocolErrorInfo::Action::ClientReset) {
-        os << "pending '" << pr.action << "' client reset of type: '" << pr.mode << "' at: " << pr.time;
     }
     else {
         os << "pending client reset of type: '" << pr.mode << "' at: " << pr.time;
@@ -46,12 +43,7 @@ std::ostream& operator<<(std::ostream& os, const sync::PendingReset& pr)
 
 bool operator==(const sync::PendingReset& lhs, const sync::PendingReset& rhs)
 {
-    return (lhs.mode == rhs.mode && lhs.action == rhs.action && lhs.time == rhs.time);
-}
-
-bool operator==(const sync::PendingReset& lhs, const PendingReset::Action& action)
-{
-    return lhs.action == action;
+    return (lhs.mode == rhs.mode && lhs.time == rhs.time);
 }
 
 // A table without a "class_" prefix will not generate sync instructions.
@@ -59,7 +51,6 @@ constexpr static std::string_view s_meta_reset_table_name("client_reset_metadata
 constexpr static std::string_view s_version_col_name("core_version");
 constexpr static std::string_view s_timestamp_col_name("time");
 constexpr static std::string_view s_reset_recovery_mode_col_name("mode");
-constexpr static std::string_view s_reset_action_col_name("action");
 constexpr static std::string_view s_reset_error_code_col_name("error_code");
 constexpr static std::string_view s_reset_error_msg_col_name("error_msg");
 
@@ -92,7 +83,6 @@ std::optional<PendingReset> PendingResetStore::has_pending_reset(const Group& gr
     PendingReset pending;
     pending.time = reset_entry.get<Timestamp>(reset_store->m_timestamp);
     pending.mode = to_resync_mode(reset_entry.get<int64_t>(reset_store->m_recovery_mode));
-    pending.action = to_reset_action(reset_entry.get<int64_t>(reset_store->m_action));
     auto error_code = reset_entry.get<int64_t>(reset_store->m_error_code);
     if (error_code != 0) {
         pending.error = Status(static_cast<ErrorCodes::Error>(error_code),
@@ -101,7 +91,7 @@ std::optional<PendingReset> PendingResetStore::has_pending_reset(const Group& gr
     return pending;
 }
 
-void PendingResetStore::track_reset(Group& group, ClientResyncMode mode, PendingReset::Action action, Status error)
+void PendingResetStore::track_reset(Group& group, ClientResyncMode mode, Status error)
 {
     TESSERA_ASSERT(mode != ClientResyncMode::Manual);
     auto reset_store = PendingResetStore::load_or_create_schema(group);
@@ -114,7 +104,6 @@ void PendingResetStore::track_reset(Group& group, ClientResyncMode mode, Pending
                                        {reset_store.m_version, Mixed(TESSERA_VERSION_STRING)},
                                        {reset_store.m_timestamp, Timestamp(std::chrono::system_clock::now())},
                                        {reset_store.m_recovery_mode, from_resync_mode(mode)},
-                                       {reset_store.m_action, from_reset_action(action)},
                                        {reset_store.m_error_code, static_cast<int64_t>(error.code())},
                                        {reset_store.m_error_message, error.reason()},
                                    });
@@ -128,7 +117,6 @@ PendingResetStore::PendingResetStore(const Group& g)
                {&m_version, s_version_col_name, type_String},
                {&m_timestamp, s_timestamp_col_name, type_Timestamp},
                {&m_recovery_mode, s_reset_recovery_mode_col_name, type_Int},
-               {&m_action, s_reset_action_col_name, type_Int},
                {&m_error_code, s_reset_error_code_col_name, type_Int},
                {&m_error_message, s_reset_error_msg_col_name, type_String},
            }},
@@ -160,32 +148,6 @@ PendingResetStore PendingResetStore::load_or_create_schema(Group& group)
         create_sync_metadata_schema(group, &reset_store.m_internal_tables);
     }
     return reset_store;
-}
-
-int64_t PendingResetStore::from_reset_action(PendingReset::Action action)
-{
-    switch (action) {
-        case PendingReset::Action::ClientReset:
-            return 1;
-        case PendingReset::Action::ClientResetNoRecovery:
-            return 2;
-        default:
-            throw ClientResetFailed(util::format("Unsupported client reset action: %1 for pending reset", action));
-    }
-}
-
-PendingReset::Action PendingResetStore::to_reset_action(int64_t action)
-{
-    switch (action) {
-        case 1:
-            return PendingReset::Action::ClientReset;
-        case 2:
-            return PendingReset::Action::ClientResetNoRecovery;
-        // 3 and 4 were the flexible sync migration actions, MigrateToFLX and
-        // RevertToPBS. Nothing writes them any more.
-        default:
-            return PendingReset::Action::NoAction;
-    }
 }
 
 ClientResyncMode PendingResetStore::to_resync_mode(int64_t mode)

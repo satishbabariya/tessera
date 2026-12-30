@@ -399,7 +399,7 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         CHECK_THAT(error->status.reason(), Catch::Matchers::StartsWith("Failed to connect to sync: Host not found"));
     }
 
-    SECTION("reports a server that has moved, and does not try again") {
+    SECTION("reports a server that has moved, on the first attempt") {
         auto provider = std::make_shared<HookedSocketProvider>(util::Logger::get_default_logger(), "test");
         std::atomic<int> attempts{0};
         provider->websocket_connect_func = [&]() -> std::optional<SocketProviderError> {
@@ -475,7 +475,7 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         });
 
         sync::SessionErrorInfo err{Status{ErrorCodes::UnknownError, "unknown error"}, true};
-        err.server_requests_action = ProtocolErrorInfo::Action::Transient;
+        err.action = ProtocolErrorInfo::Action::Transient;
         SyncSession::OnlyForTesting::handle_error(*session, std::move(err));
         CHECK(!sessions_are_inactive(*session));
         // Error is non-fatal so it's not reported to the error handler
@@ -561,7 +561,7 @@ TEST_CASE("sync: stop policy behavior", "[sync][session]") {
         SECTION("transitions to Inactive if a fatal error occurs") {
             sync::SessionErrorInfo err{Status{ErrorCodes::SyncProtocolInvariantFailed, "Not a real error message"},
                                        sync::IsFatal{true}};
-            err.server_requests_action = tessera::sync::ProtocolErrorInfo::Action::ProtocolViolation;
+            err.action = tessera::sync::ProtocolErrorInfo::Action::ProtocolViolation;
             SyncSession::OnlyForTesting::handle_error(*session, std::move(err));
             CHECK(sessions_are_inactive(*session));
             // The session shouldn't report fatal errors when in the dying state.
@@ -572,7 +572,7 @@ TEST_CASE("sync: stop policy behavior", "[sync][session]") {
             // Fire a simulated *non-fatal* error.
             sync::SessionErrorInfo err{Status{ErrorCodes::ConnectionClosed, "Not a real error message"},
                                        sync::IsFatal{false}};
-            err.server_requests_action = tessera::sync::ProtocolErrorInfo::Action::Transient;
+            err.action = tessera::sync::ProtocolErrorInfo::Action::Transient;
             SyncSession::OnlyForTesting::handle_error(*session, std::move(err));
             REQUIRE(session->state() == SyncSession::State::Dying);
             CHECK(!error_handler_invoked);

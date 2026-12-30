@@ -410,68 +410,45 @@ void transfer_group(const Transaction& group_src, Transaction& group_dst, util::
 }
 
 static ClientResyncMode reset_precheck_guard(const TransactionRef& wt_local, ClientResyncMode mode,
-                                             PendingReset::Action action, const Status& error, util::Logger& logger)
+                                             const Status& error, util::Logger& logger)
 {
     if (auto previous_reset = sync::PendingResetStore::has_pending_reset(*wt_local)) {
         logger.info(util::LogCategory::reset, "Found a previous %1", *previous_reset);
-        if (action != previous_reset->action) {
-            // IF a different client reset is being performed, cler the pending client reset and start over.
-            logger.info(util::LogCategory::reset,
-                        "New '%1' client reset of type: '%2' is incompatible - clearing previous reset", action,
-                        mode);
-            sync::PendingResetStore::clear_pending_reset(*wt_local);
-        }
-        else {
-            switch (previous_reset->mode) {
-                case ClientResyncMode::Manual:
-                    TESSERA_UNREACHABLE();
-                case ClientResyncMode::DiscardLocal:
-                    throw ClientResetFailed(util::format("A previous '%1' mode reset from %2 did not succeed, "
-                                                         "giving up on '%3' mode to prevent a cycle",
-                                                         previous_reset->mode, previous_reset->time, mode));
-                case ClientResyncMode::Recover:
-                    switch (mode) {
-                        case ClientResyncMode::Recover:
-                            throw ClientResetFailed(
-                                util::format("A previous '%1' mode reset from %2 did not succeed, "
-                                             "giving up on '%3' mode to prevent a cycle",
-                                             previous_reset->mode, previous_reset->time, mode));
-                        case ClientResyncMode::RecoverOrDiscard:
-                            mode = ClientResyncMode::DiscardLocal;
-                            logger.info(
-                                util::LogCategory::reset,
-                                "A previous '%1' mode reset from %2 downgrades this mode ('%3') to DiscardLocal",
-                                previous_reset->mode, previous_reset->time, mode);
-                            sync::PendingResetStore::clear_pending_reset(*wt_local);
-                            break;
-                        case ClientResyncMode::DiscardLocal:
-                            sync::PendingResetStore::clear_pending_reset(*wt_local);
-                            // previous mode Recover and this mode is Discard, this is not a cycle yet
-                            break;
-                        case ClientResyncMode::Manual:
-                            TESSERA_UNREACHABLE();
-                    }
-                    break;
-                case ClientResyncMode::RecoverOrDiscard:
-                    throw ClientResetFailed(util::format("Unexpected previous '%1' mode reset from %2 did not "
-                                                         "succeed, giving up on '%3' mode to prevent a cycle",
-                                                         previous_reset->mode, previous_reset->time, mode));
-            }
+        switch (previous_reset->mode) {
+            case ClientResyncMode::Manual:
+                TESSERA_UNREACHABLE();
+            case ClientResyncMode::DiscardLocal:
+                throw ClientResetFailed(util::format("A previous '%1' mode reset from %2 did not succeed, "
+                                                     "giving up on '%3' mode to prevent a cycle",
+                                                     previous_reset->mode, previous_reset->time, mode));
+            case ClientResyncMode::Recover:
+                switch (mode) {
+                    case ClientResyncMode::Recover:
+                        throw ClientResetFailed(util::format("A previous '%1' mode reset from %2 did not succeed, "
+                                                             "giving up on '%3' mode to prevent a cycle",
+                                                             previous_reset->mode, previous_reset->time, mode));
+                    case ClientResyncMode::RecoverOrDiscard:
+                        mode = ClientResyncMode::DiscardLocal;
+                        logger.info(util::LogCategory::reset,
+                                    "A previous '%1' mode reset from %2 downgrades this mode ('%3') to DiscardLocal",
+                                    previous_reset->mode, previous_reset->time, mode);
+                        sync::PendingResetStore::clear_pending_reset(*wt_local);
+                        break;
+                    case ClientResyncMode::DiscardLocal:
+                        sync::PendingResetStore::clear_pending_reset(*wt_local);
+                        // previous mode Recover and this mode is Discard, this is not a cycle yet
+                        break;
+                    case ClientResyncMode::Manual:
+                        TESSERA_UNREACHABLE();
+                }
+                break;
+            case ClientResyncMode::RecoverOrDiscard:
+                throw ClientResetFailed(util::format("Unexpected previous '%1' mode reset from %2 did not "
+                                                     "succeed, giving up on '%3' mode to prevent a cycle",
+                                                     previous_reset->mode, previous_reset->time, mode));
         }
     }
-    if (action == PendingReset::Action::ClientResetNoRecovery) {
-        if (mode == ClientResyncMode::Recover) {
-            throw ClientResetFailed(
-                "Client reset mode is set to 'Recover' but the server does not allow recovery for this client");
-        }
-        else if (mode == ClientResyncMode::RecoverOrDiscard) {
-            logger.info(util::LogCategory::reset,
-                        "Client reset in 'RecoverOrDiscard' is choosing 'DiscardLocal' because the server does not "
-                        "permit recovery for this client");
-            mode = ClientResyncMode::DiscardLocal;
-        }
-    }
-    sync::PendingResetStore::track_reset(*wt_local, mode, action, error);
+    sync::PendingResetStore::track_reset(*wt_local, mode, error);
     // Ensure we save the tracker object even if we encounter an error and roll
     // back the client reset later
     wt_local->commit_and_continue_writing();
@@ -482,8 +459,7 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
 {
     DB& db_remote = *reset_config.fresh_copy;
     auto wt_local = db_local.start_write();
-    auto actual_mode =
-        reset_precheck_guard(wt_local, reset_config.mode, reset_config.action, reset_config.error, logger);
+    auto actual_mode = reset_precheck_guard(wt_local, reset_config.mode, reset_config.error, logger);
     bool recover_local_changes =
         actual_mode == ClientResyncMode::Recover || actual_mode == ClientResyncMode::RecoverOrDiscard;
 
@@ -506,10 +482,10 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
 
     logger.info(util::LogCategory::reset,
                 "Client reset: path_local = %1, fresh_file_ident = (ident: %2, salt: %3), "
-                "fresh_server_version = (ident: %4, salt: %5), remote_path = %6, requested_mode = %7, action = %8, "
-                "actual_mode = %9, will_recover = %10, originating_error = %11",
+                "fresh_server_version = (ident: %4, salt: %5), remote_path = %6, requested_mode = %7, "
+                "actual_mode = %8, will_recover = %9, originating_error = %10",
                 db_local.get_path(), fresh_file_ident.ident, fresh_file_ident.salt, fresh_server_version.version,
-                fresh_server_version.salt, db_remote.get_path(), reset_config.mode, reset_config.action, actual_mode,
+                fresh_server_version.salt, db_remote.get_path(), reset_config.mode, actual_mode,
                 recover_local_changes, reset_config.error);
 
     TransactionRef tr_remote;
@@ -538,15 +514,11 @@ ClientResetResult perform_client_reset_diff(DB& db_local, sync::ClientReset& res
             unrecovered.add_all(local_changes, e.what());
             // If there is an error again, it is not the recovered changes that cause it
             sync::PendingResetStore::clear_pending_reset(*wt_local);
-            sync::PendingResetStore::track_reset(*wt_local, ClientResyncMode::DiscardLocal, reset_config.action,
-                                                 reset_config.error);
+            sync::PendingResetStore::track_reset(*wt_local, ClientResyncMode::DiscardLocal, reset_config.error);
         }
     }
     else {
-        const char* reason = reset_config.action == PendingReset::Action::ClientResetNoRecovery
-                                 ? "The server does not permit to recover changes"
-                                 : "An earlier attempt to recover changes did not succeed";
-        unrecovered.add_all(local_changes, reason);
+        unrecovered.add_all(local_changes, "An earlier attempt to recover changes did not succeed");
     }
     if (!recover_local_changes)
         tr_remote = db_remote.start_read();

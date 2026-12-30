@@ -178,7 +178,7 @@ public:
 
         /// The protocol used for communicating with the server. See
         /// ProtocolEnvelope.
-        ProtocolEnvelope protocol_envelope = ProtocolEnvelope::realm;
+        ProtocolEnvelope protocol_envelope = ProtocolEnvelope::ws;
 
         /// service_identifier is a prefix that is prepended to the server_path
         /// in the HTTP GET request that initiates a sync connection. The value
