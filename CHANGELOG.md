@@ -93,6 +93,8 @@ client's file, and are uploaded after the upgrade.
 * A client whose server answers with 301 or 308 (moved permanently) reports a fatal
   `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
   tries again, with a growing delay.
+* `SyncManager::reconnect()` can no longer dead-lock with pausing or stopping a session on
+  another thread.
 * `Results::clear()` and `TableView::clear()` work for a query on a list that has an object
   more than once. They threw `KeyNotFound`.
 * Opening a synchronized Realm before the server URL is set throws an error. It ended the process.

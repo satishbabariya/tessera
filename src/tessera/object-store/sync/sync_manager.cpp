@@ -156,10 +156,17 @@ void SyncManager::set_timeouts(SyncClientTimeouts timeouts)
 
 void SyncManager::reconnect() const
 {
-    util::CheckedLockGuard lock(m_session_mutex);
-    for (auto& it : m_sessions) {
-        it.second->handle_reconnect();
+    // A session that is paused or stopped has its own lock when it calls unregister_session(), which takes this one,
+    // so handle_reconnect(), which takes the lock of the session, must not be called with this one.
+    std::vector<std::shared_ptr<SyncSession>> sessions;
+    {
+        util::CheckedLockGuard lock(m_session_mutex);
+        sessions.reserve(m_sessions.size());
+        for (auto& it : m_sessions)
+            sessions.push_back(it.second);
     }
+    for (auto& session : sessions)
+        session->handle_reconnect();
 }
 
 util::Logger::Level SyncManager::log_level() const noexcept

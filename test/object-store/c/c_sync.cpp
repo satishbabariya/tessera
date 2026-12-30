@@ -108,14 +108,24 @@ void write_item(tessera_database_t* database, int64_t id)
     REQUIRE_OK(tessera_database_commit(database));
 }
 
-size_t count_items(tessera_database_t* database)
+/// SIZE_MAX if that failed. For callbacks of sync too: Catch2's macros are not for several threads at once.
+size_t try_count_items(tessera_database_t* database)
 {
     tessera_class_key_t item;
-    REQUIRE_OK(tessera_database_find_class(database, "Item", &item));
     Owned<tessera_results_t> results;
-    REQUIRE_OK(tessera_query(database, item, nullptr, nullptr, 0, results.out()));
     size_t count;
-    REQUIRE_OK(tessera_results_count(results, &count));
+    if (tessera_database_find_class(database, "Item", &item) != TESSERA_ERR_NONE ||
+        tessera_query(database, item, nullptr, nullptr, 0, results.out()) != TESSERA_ERR_NONE ||
+        tessera_results_count(results, &count) != TESSERA_ERR_NONE)
+        return SIZE_MAX;
+    return count;
+}
+
+size_t count_items(tessera_database_t* database)
+{
+    size_t count = try_count_items(database);
+    INFO(tessera_last_error_message());
+    REQUIRE(count != SIZE_MAX);
     return count;
 }
 
@@ -172,14 +182,16 @@ struct SyncErrors {
     };
     std::mutex mutex;
     std::vector<Error> errors;
+    std::atomic<bool> always_had_session{true};
     std::atomic<int> count{0};
 
     static void call(void* userdata, tessera_sync_session_t* session, const tessera_sync_error_t* error)
     {
         auto& self = *static_cast<SyncErrors*>(userdata);
         tessera_session_state_e state;
-        CHECK(tessera_sync_session_get_state(session, &state) == TESSERA_ERR_NONE);
+        bool has_session = tessera_sync_session_get_state(session, &state) == TESSERA_ERR_NONE;
         std::lock_guard lock(self.mutex);
+        self.always_had_session = self.always_had_session && has_session;
         self.errors.push_back({error->error, error->message, error->is_fatal, error->is_client_reset,
                                error->recovery_path ? error->recovery_path : ""});
         ++self.count;
@@ -248,6 +260,7 @@ TEST_CASE("C: sync between two devices", "[sync][c]") {
             std::atomic<int> calls{0};
             std::atomic<uint64_t> transferred{0};
             std::atomic<double> estimate{0};
+            std::atomic<bool> is_plausible{true};
             std::atomic<int> freed{0};
         } progress;
         Owned<tessera_subscription_t> subscription;
@@ -255,7 +268,8 @@ TEST_CASE("C: sync between two devices", "[sync][c]") {
             session_of(database), TESSERA_SYNC_UPLOAD,
             [](void* userdata, uint64_t transferred, uint64_t transferable, double estimate) {
                 auto& progress = *static_cast<Progress*>(userdata);
-                CHECK(transferred <= transferable);
+                if (transferred > transferable)
+                    progress.is_plausible = false;
                 progress.transferred = transferred;
                 progress.estimate = estimate;
                 ++progress.calls;
@@ -275,6 +289,7 @@ TEST_CASE("C: sync between two devices", "[sync][c]") {
         eventually([&] {
             return progress.freed == 1;
         });
+        CHECK(progress.is_plausible);
     }
 
     SECTION("a copy can be synchronized") {
@@ -301,10 +316,11 @@ TEST_CASE("C: open after downloading", "[sync][c]") {
         std::promise<Owned<tessera_reference_t>> reference;
         std::atomic<int> freed{0};
         std::atomic<int> error{-1};
+        std::atomic<bool> has_message{false};
     } opened;
     auto callback = [](void* userdata, tessera_reference_t* reference, tessera_errno_e error, const char* message) {
         auto& opened = *static_cast<Opened*>(userdata);
-        CHECK((error == TESSERA_ERR_NONE) == (std::string(message) == ""));
+        opened.has_message = message && *message;
         opened.error = error;
         opened.reference.set_value(Owned<tessera_reference_t>(reference));
     };
@@ -330,6 +346,7 @@ TEST_CASE("C: open after downloading", "[sync][c]") {
         REQUIRE(future.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
         auto reference = future.get();
         CHECK(opened.error == TESSERA_ERR_NONE);
+        CHECK_FALSE(opened.has_message);
         REQUIRE(reference);
         Owned<tessera_object_t> object;
         CHECK_ERROR(tessera_reference_get_object(reference, database, object.out()), TESSERA_ERR_ILLEGAL_OPERATION);
@@ -353,6 +370,7 @@ TEST_CASE("C: open after downloading", "[sync][c]") {
             return opened.freed == 1;
         });
         CHECK(opened.error != TESSERA_ERR_NONE);
+        CHECK((opened.error == -1 || opened.has_message)); // It can be not called at all
     }
 }
 
@@ -386,6 +404,7 @@ TEST_CASE("C: access tokens", "[sync][c]") {
             return errors.count > 0;
         });
         CHECK(errors.errors[0].error == TESSERA_ERR_AUTH_ERROR);
+        CHECK(errors.always_had_session);
         CHECK_FALSE(tessera_user_is_logged_in(device.user));
         write_item(database, 1); // Still works
         REQUIRE_OK(tessera_user_log_in(device.user, "another"));
@@ -464,15 +483,16 @@ TEST_CASE("C: client reset", "[sync][c]") {
     struct Reset {
         std::atomic<int> calls{0};
         std::atomic<bool> recovered{false};
+        std::atomic<bool> before_is_frozen{false};
         std::atomic<size_t> before{0};
         std::atomic<size_t> after{0};
         std::atomic<int> freed{0};
     } reset;
     auto callback = [](void* userdata, tessera_database_t* before, tessera_database_t* after, bool recovered) {
         auto& reset = *static_cast<Reset*>(userdata);
-        CHECK(tessera_database_is_frozen(before));
-        reset.before = count_items(before);
-        reset.after = count_items(after);
+        reset.before_is_frozen = tessera_database_is_frozen(before);
+        reset.before = try_count_items(before);
+        reset.after = try_count_items(after);
         reset.recovered = recovered;
         ++reset.calls;
     };
@@ -493,6 +513,7 @@ TEST_CASE("C: client reset", "[sync][c]") {
         for (auto& error : errors.errors)
             FAIL_CHECK(error.message);
         CHECK(reset.before == 2);
+        CHECK(reset.before_is_frozen);
         CHECK(reset.recovered == recover);
         CHECK(reset.after == (recover ? 2 : 1));
         download(database);
