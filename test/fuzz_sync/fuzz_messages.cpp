@@ -261,20 +261,20 @@ std::vector<std::string> fuzz_seeds()
     _impl::ClientProtocol client;
     std::string changeset(3000, 'c');
     add_message(server_messages, [&](auto& out) {
-        client.make_pbs_bind_message(get_current_protocol_version(), out, 1, "/path", "token", true, false);
+        client.make_bind_message(out, 1, "/path", true);
     });
     add_message(server_messages, [&](auto& out) {
-        client.make_pbs_ident_message(out, 1, {2, 3}, SyncProgress{});
+        client.make_ident_message(out, 1, {2, 3}, SyncProgress{});
     });
     add_message(server_messages, [&](auto& out) {
         auto builder = client.make_upload_message_builder();
-        builder.add_changeset(2, 1, 1000, 0, BinaryData{"abc", 3});
+        builder.add_changeset(2, 1, 1000, BinaryData{"abc", 3});
         builder.make_upload_message(get_current_protocol_version(), out, 1, 2, 1, 0);
     });
     add_message(server_messages, [&](auto& out) { // Large enough to be sent compressed
         auto builder = client.make_upload_message_builder();
-        builder.add_changeset(2, 1, 1000, 0, BinaryData{changeset});
-        builder.add_changeset(3, 1, 1000, 0, BinaryData{changeset});
+        builder.add_changeset(2, 1, 1000, BinaryData{changeset});
+        builder.add_changeset(3, 1, 1000, BinaryData{changeset});
         builder.make_upload_message(get_current_protocol_version(), out, 1, 3, 1, 0);
     });
     add_message(server_messages, [&](auto& out) {
@@ -287,7 +287,7 @@ std::vector<std::string> fuzz_seeds()
         client.make_ping(out, 1000, 10);
     });
     add_message(server_messages, [&](auto& out) {
-        client.make_json_error_message(out, 1, 100, "{}");
+        client.make_error_message(out, 1, ProtocolError::bad_changeset, false, "bad");
     });
 
     _impl::ServerProtocol server;
@@ -304,7 +304,7 @@ std::vector<std::string> fuzz_seeds()
         server.make_pong(out, 1000);
     });
     add_message(client_messages, [&](auto& out) {
-        server.make_error_message(get_current_protocol_version(), out, ProtocolError::bad_syntax, "bad", 3, false, 1);
+        server.make_error_message(out, 1, ProtocolError::bad_client_file_ident, false, "bad");
     });
     add_message(client_messages, [&](auto& out) {
         server.make_log_message(out, util::Logger::Level::info, "text", 1, "id");
@@ -321,13 +321,6 @@ std::vector<std::string> fuzz_seeds()
                                          compress, *null_logger());
         });
     }
-    std::string json = R"({"tryAgain":false,"message":"m","logURL":"u","shouldClientReset":false,)"
-                       R"("isRecoveryModeDisabled":false,"action":"Warning","backoffIntervalSec":1,)"
-                       R"("backoffMaxDelaySec":2,"backoffMultiplier":3,"rejectedClientVersion":4,)"
-                       R"("compensatingWriteServerVersion":5,)"
-                       R"("rejectedUpdates":[{"reason":"r","table":"t","pk":"AQI="}]})";
-    add(client_messages, "json_error 231 " + std::to_string(json.size()) + " 1\n" + json);
-
     add(http_request, "GET /path HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\n\r\n");
     add(http_request, "POST /path HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody");
     add(http_request, "POST /path HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n");

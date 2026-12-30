@@ -106,17 +106,23 @@ namespace {
 enum class SchedStatus { done = 0, pending, in_progress };
 
 
-std::string short_token_fmt(const std::string& str, size_t cutoff = 30)
+// Returns the token of an `Authorization: Bearer <token>` header, or none if the
+// header is for another scheme. The name of the scheme is case-insensitive.
+std::optional<std::string_view> parse_bearer_token(std::string_view header_value)
 {
-    if (str.size() > cutoff) {
-        return "..." + str.substr(str.size() - cutoff);
+    constexpr std::string_view scheme = "bearer ";
+    if (header_value.size() < scheme.size())
+        return std::nullopt;
+    for (std::size_t i = 0; i < scheme.size(); ++i) {
+        char c = header_value[i];
+        if ((c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c) != scheme[i])
+            return std::nullopt;
     }
-    else {
-        return str;
-    }
+    std::size_t begin = header_value.find_first_not_of(' ', scheme.size());
+    if (begin == std::string_view::npos)
+        return std::nullopt;
+    return header_value.substr(begin, header_value.find_last_not_of(' ') + 1 - begin);
 }
-
-
 class HttpListHeaderValueParser {
 public:
     HttpListHeaderValueParser(std::string_view string) noexcept
@@ -1289,8 +1295,7 @@ public:
 
     void handle_protocol_error(Status status);
 
-    void receive_bind_message(session_ident_type, std::string path, std::string signed_user_token,
-                              bool need_client_file_ident, bool is_subserver);
+    void receive_bind_message(session_ident_type, std::string path, bool need_client_file_ident);
 
     void receive_ident_message(session_ident_type, file_ident_type client_file_ident,
                                salt_type client_file_ident_salt, version_type scan_server_version,
@@ -1307,7 +1312,7 @@ public:
 
     void receive_ping(milliseconds_type timestamp, milliseconds_type rtt);
 
-    void receive_error_message(session_ident_type, int error_code, std::string_view error_body);
+    void receive_error_message(session_ident_type, int error_code, std::string_view message);
 
     void protocol_error(ProtocolError, Session* = nullptr);
 
@@ -1316,7 +1321,7 @@ public:
     void discard_session(session_ident_type) noexcept;
 
     void send_log_message(util::Logger::Level level, const std::string&& message, session_ident_type sess_ident = 0,
-                          std::optional<std::string> co_id = std::nullopt);
+                          std::optional<std::string> connection_id = std::nullopt);
 
     /// The token verified when this connection's WebSocket handshake was
     /// accepted. Sessions consult it at BIND, which is the first point at which
@@ -1330,7 +1335,7 @@ public:
     /// Whether the token this connection was accepted with has since lapsed.
     ///
     /// Expiry was checked once, at the handshake, and never again. Because the
-    /// credential travels on the WebSocket URL rather than in a protocol
+    /// credential travels in the WebSocket handshake rather than in a protocol
     /// message -- upstream removed the REFRESH message in realm-core #5151, so
     /// a client presenting a new token reconnects rather than sending one --
     /// nothing after the upgrade ever looked at the clock. A connection held
@@ -1412,7 +1417,7 @@ private:
         session_ident_type sess_ident;
         util::Logger::Level level;
         std::string message;
-        std::optional<std::string> co_id;
+        std::optional<std::string> connection_id;
     };
 
     std::mutex m_log_mutex;
@@ -1727,22 +1732,26 @@ util::Optional<AccessToken> m_access_token;
         }
     }
 
-    /// The credential the client carries on the WebSocket handshake, as
-    /// `?access_token=<token>` appended by ClientImpl::Connection::get_http_request_path.
-    /// Returns an empty string when the parameter is absent, which is what a
-    /// client with no token produces.
-    static std::string extract_handshake_token(StringData path)
+    /// The access token of the WebSocket handshake. It is in the header
+    /// `Authorization: Bearer <token>`, or, from a client that cannot set that
+    /// header, in the query parameter `access_token`. Returns an empty string if
+    /// there is none.
+    static std::string_view extract_handshake_token(const HTTPRequest& request)
     {
+        if (auto i = request.headers.find("Authorization"); i != request.headers.end()) {
+            if (auto token = parse_bearer_token(i->second))
+                return *token;
+        }
+
         constexpr std::string_view key = "access_token=";
-        std::string_view p{path.data(), path.size()};
+        std::string_view p = request.path;
         std::size_t pos = p.find(key);
         while (pos != std::string_view::npos) {
             // Only a value introduced by ? or & is a parameter;
             // "xaccess_token=" is not one.
-            if (pos == 0 || p[pos - 1] == '?' || p[pos - 1] == '&') {
+            if (pos > 0 && (p[pos - 1] == '?' || p[pos - 1] == '&')) {
                 std::string_view rest = p.substr(pos + key.size());
-                std::size_t end = rest.find('&');
-                return std::string{end == std::string_view::npos ? rest : rest.substr(0, end)};
+                return rest.substr(0, rest.find('&'));
             }
             pos = p.find(key, pos + 1);
         }
@@ -1751,35 +1760,23 @@ util::Optional<AccessToken> m_access_token;
 
     void handle_request_for_sync(const HTTPRequest& request)
     {
-        // Authenticate the connection before upgrading it. This is where the
-        // credential is: the client appends ?access_token=<token> to the handshake
-        // URL. BIND carries no token -- upstream emptied that field in
-        // realm-core #5151 and moved authentication to the transport -- so
-        // checking here rather than per session is both correct and cheaper.
-        // See docs/findings/0b-auth-belongs-at-the-handshake.md.
+        // Authenticate the connection before upgrading it. This is the only
+        // place where the client shows its token. See
+        // docs/findings/0b-auth-belongs-at-the-handshake.md.
         const AccessControl& access_control = m_server.get_access_control();
         if (!access_control.has_public_key()) {
             // A server with no public key can verify nothing, so it
             // authenticates nobody -- the documented keyless mode, covered by
             // Sync_RunServerWithoutPublicKey. It must therefore not demand a
-            // token either.
-            //
-            // An earlier version of this checked has_public_key only *after*
-            // parsing, by way of the invalid_signature that verify_access_token
-            // reports when it has no key. That works for a token that parses
-            // and not otherwise, and a client with no token yet sends
-            // `?access_token=` with an empty value -- which is exactly what one does
-            // while its token is being refreshed. Parsing an empty string
-            // fails, so the keyless branch was never reached and the server
-            // answered 401 to a connection it was never meant to authenticate.
-            // The client retried, forever. See
+            // token either, and not look at one: a client whose token is being
+            // refreshed has none. See
             // docs/findings/0b-keyless-still-demanded-a-token.md.
             logger.warn("Accepting a connection without verifying its token: this server was "
                         "given no public key and authenticates nobody"); // Throws
         }
         else {
             AccessToken::ParseError parse_error = AccessToken::ParseError::none;
-            std::string handshake_token = extract_handshake_token(request.path);
+            std::string_view handshake_token = extract_handshake_token(request);
             util::Optional<AccessToken> token =
                 access_control.verify_access_token(handshake_token, &parse_error); // Throws
 
@@ -1820,8 +1817,8 @@ util::Optional<AccessToken> m_access_token;
                 // FIXME: Use std::string_view::begins_with() in C++20.
                 const StringData protocol{elem};
                 std::string_view prefix;
-                if (protocol.begins_with(get_pbs_websocket_protocol_prefix()))
-                    prefix = get_pbs_websocket_protocol_prefix();
+                if (protocol.begins_with(get_websocket_protocol_prefix()))
+                    prefix = get_websocket_protocol_prefix();
                 if (!prefix.empty()) {
                     auto parse_version = [&](std::string_view str) {
                         in.set_buffer(str.data(), str.data() + str.size());
@@ -1931,7 +1928,7 @@ util::Optional<AccessToken> m_access_token;
 
         std::string sec_websocket_protocol_2;
         {
-            std::string_view prefix = get_pbs_websocket_protocol_prefix();
+            std::string_view prefix = get_websocket_protocol_prefix();
             std::ostringstream out;
             out.imbue(std::locale::classic());
             out << prefix << m_negotiated_protocol_version; // Throws
@@ -2237,11 +2234,6 @@ public:
         return int(m_error_code) != 0;
     }
 
-    bool relayed_alloc_request_in_progress() const noexcept
-    {
-        return (need_client_file_ident() || m_allocated_file_ident.ident != 0);
-    }
-
     // Returns the file identifier (always a nonzero value) of the client side
     // file if ident_message_received() returns true. Otherwise it returns zero.
     file_ident_type get_client_file_ident() const noexcept
@@ -2307,14 +2299,10 @@ public:
     // Overriding memeber function in FileIdentReceiver
     void receive_file_ident(SaltedFileIdent file_ident) override final
     {
-        // Protocol state must be AllocatingIdent or WaitForUnbind
-        if (!ident_message_received()) {
-            TESSERA_ASSERT(need_client_file_ident());
-            TESSERA_ASSERT(m_send_ident_message);
-        }
-        else {
-            TESSERA_ASSERT(!m_send_ident_message);
-        }
+        // Protocol state must be AllocatingIdent
+        TESSERA_ASSERT(!ident_message_received());
+        TESSERA_ASSERT(need_client_file_ident());
+        TESSERA_ASSERT(m_send_ident_message);
         TESSERA_ASSERT(!unbind_message_received());
         TESSERA_ASSERT(!error_occurred());
         TESSERA_ASSERT(!m_error_message_sent);
@@ -2322,8 +2310,7 @@ public:
         m_file_ident_request = 0;
         m_allocated_file_ident = file_ident;
 
-        // If the protocol state was AllocatingIdent, it is now SendIdent,
-        // otherwise it continues to be WaitForUnbind.
+        // Protocol state is now SendIdent
 
         logger.debug("Acquired outbound salted file identifier (%1, %2)", file_ident.ident,
                      file_ident.salt); // Throws
@@ -2341,16 +2328,10 @@ public:
         if (TESSERA_LIKELY(!unbind_message_received())) {
             if (TESSERA_LIKELY(!error_occurred())) {
                 if (TESSERA_LIKELY(ident_message_received())) {
-                    // State is WaitForUnbind.
-                    bool relayed_alloc = (m_allocated_file_ident.ident != 0);
-                    if (TESSERA_LIKELY(!relayed_alloc)) {
-                        // Send DOWNLOAD or MARK.
-                        continue_history_scan(); // Throws
-                        // Session object may have been
-                        // destroyed at this point (suicide)
-                        return;
-                    }
-                    send_alloc_message(); // Throws
+                    // State is WaitForUnbind. Send DOWNLOAD or MARK.
+                    continue_history_scan(); // Throws
+                    // Session object may have been
+                    // destroyed at this point (suicide)
                     return;
                 }
                 // State is SendIdent
@@ -2368,26 +2349,18 @@ public:
         // This session is now destroyed!
     }
 
-    bool receive_bind_message(std::string path, std::string signed_user_token, bool need_client_file_ident,
-                              bool is_subserver, ProtocolError& error)
+    bool receive_bind_message(std::string path, bool need_client_file_ident, ProtocolError& error)
     {
-        if (logger.would_log(util::Logger::Level::info)) {
-            logger.detail("Received: BIND(server_path=%1, signed_user_token='%2', "
-                          "need_client_file_ident=%3, is_subserver=%4)",
-                          path, short_token_fmt(signed_user_token), int(need_client_file_ident),
-                          int(is_subserver)); // Throws
-        }
+        logger.detail("Received: BIND(server_path=%1, need_client_file_ident=%2)", path,
+                      int(need_client_file_ident)); // Throws
 
         ServerImpl& server = m_connection.get_server();
         _impl::VirtualPathComponents virt_path_components =
             _impl::parse_virtual_path(server.get_root_dir(), path); // Throws
 
         if (!virt_path_components.is_valid) {
-            logger.error("Bad virtual path (message_type='bind', path='%1', "
-                         "signed_user_token='%2')",
-                         path,
-                         short_token_fmt(signed_user_token)); // Throws
-            error = ProtocolError::illegal_realm_path;
+            logger.error("Bad virtual path (message_type='bind', path='%1')", path); // Throws
+            error = ProtocolError::illegal_server_path;
             return false;
         }
 
@@ -2444,7 +2417,6 @@ public:
                     m_connection.get_client_protocol_version(),
                     m_connection.get_client_user_agent()); // Throws
 
-        m_is_subserver = is_subserver;
         if (TESSERA_LIKELY(!need_client_file_ident)) {
             // Protocol state is now WaitForUnbind
             return true;
@@ -2453,8 +2425,7 @@ public:
         // FIXME: We must make a choice about client file ident for read only
         // sessions. They should have a special read-only client file ident.
         file_ident_type proxy_file = 0; // No proxy
-        ClientType client_type = (is_subserver ? ClientType::subserver : ClientType::regular);
-        m_file_ident_request = m_server_file->request_file_ident(*this, proxy_file, client_type); // Throws
+        m_file_ident_request = m_server_file->request_file_ident(*this, proxy_file, ClientType::regular); // Throws
         m_send_ident_message = true;
         // Protocol state is now AllocatingIdent
 
@@ -2483,12 +2454,11 @@ public:
         SaltedFileIdent client_file_ident_2 = {client_file_ident, client_file_ident_salt};
         DownloadCursor download_progress = {scan_server_version, scan_client_version};
         SaltedVersion server_version_2 = {latest_server_version, latest_server_version_salt};
-        ClientType client_type = (m_is_subserver ? ClientType::subserver : ClientType::regular);
         UploadCursor upload_threshold = {0, 0};
         version_type locked_server_version = 0;
         BootstrapError error_2 =
             m_server_file->bootstrap_client_session(client_file_ident_2, download_progress, server_version_2,
-                                                    client_type, upload_threshold, locked_server_version,
+                                                    ClientType::regular, upload_threshold, locked_server_version,
                                                     logger); // Throws
         switch (error_2) {
             case BootstrapError::no_error:
@@ -2524,9 +2494,8 @@ public:
                 error = ProtocolError::diverging_histories;
                 return false;
             case BootstrapError::bad_client_type:
-                logger.error("Bad client type (%1) in IDENT message", int(client_type)); // Throws
-                error = ProtocolError::bad_client_file_ident; // FIXME: Introduce new protocol-level error
-                                                              // `bad_client_type`.
+                logger.error("IDENT message for a file identifier that is not a regular client's"); // Throws
+                error = ProtocolError::bad_client_file_ident;
                 return false;
         }
 
@@ -2619,56 +2588,7 @@ public:
                       progress_client_version, progress_server_version, locked_server_version,
                       upload_changesets.size()); // Throws
 
-        // We are unable to reproduce the cursor object for the upload progress
-        // when the protocol version is less than 29, because the client does
-        // not provide the required information. When the protocol version is
-        // less than 25, we can always get a consistent cursor by taking it from
-        // the changeset that was uploaded last, but in protocol versions 25,
-        // 26, 27, and 28, things are more complicated. Here, we receive new
-        // values for `last_integrated_server_version` which we cannot afford to
-        // ignore, but we do not know what client versions they correspond
-        // to. Fortunately, we can produce a cursor that works, and is mutually
-        // consistent with previous cursors, by simply bumping
-        // `upload_progress.client_version` when
-        // `upload_progress.last_intgerated_server_version` grows.
-        //
-        // To see that this scheme works, consider the last changeset, A, that
-        // will have already been uploaded and integrated at the beginning of
-        // the next session, and the first changeset, B, that follows A in the
-        // client side history, and is not upload skippable (of local origin and
-        // nonempty). We then need to show that A will be skipped, if uploaded
-        // in the next session, but B will not.
-        //
-        // Let V be the client version produced by A, and let T be the value of
-        // `upload_progress.client_version` as determined in this session, which
-        // is used as threshold in the next session. Then we know that A is
-        // skipped during the next session if V is less than, or equal to T. If
-        // the protocol version is at least 29, the protocol requires that T is
-        // greater than, or equal to V. If the protocol version is less than 25,
-        // T will be equal to V. Finally, if the protocol version is 25, 26, 27,
-        // or 28, we construct T such that it is always greater than, or equal
-        // to V, so in all cases, A will be skipped during the next session.
-        //
-        // Let W be the client version on which B is based. We then know that B
-        // will be retained if, and only if W is greater than, or equalto T. If
-        // the protocol version is at least 29, we know that T is less than, or
-        // equal to W, since B is not integrated until the next session. If the
-        // protocol version is less tahn 25, we know that T is V. Since V must
-        // be less than, or equal to W, we again know that T is less than, or
-        // equal to W. Finally, if the protocol version is 25, 26, 27, or 28, we
-        // construct T such that it is equal to V + N, where N is the number of
-        // observed increments in `last_integrated_server_version` since the
-        // client version prodiced by A. For each of these observed increments,
-        // there must have been a distinct new client version, but all these
-        // client versions must be less than, or equal to W, since B is not
-        // integrated until the next session. Therefore, we know that T = V + N
-        // is less than, or qual to W. So, in all cases, B will not skipped
-        // during the next session.
-        int protocol_version = m_connection.get_client_protocol_version();
-        static_cast<void>(protocol_version); // No protocol diversion (yet)
-
-        UploadCursor upload_progress;
-        upload_progress = {progress_client_version, progress_server_version};
+        UploadCursor upload_progress = {progress_client_version, progress_server_version};
 
         // `upload_progress.client_version` must be nondecreasing across the
         // session.
@@ -2906,11 +2826,11 @@ public:
         ensure_enlisted_to_send();
     }
 
-    void receive_error_message(session_ident_type, int, std::string_view)
+    void receive_error_message(int error_code, std::string_view message)
     {
         TESSERA_ASSERT(!m_unbind_message_received);
 
-        logger.detail("Received: ERROR"); // Throws
+        logger.detail("Received: ERROR \"%1\" (error_code=%2)", message, error_code); // Throws
     }
 
 private:
@@ -2928,7 +2848,6 @@ private:
     util::bind_ptr<ServerFile> m_server_file;
 
     bool m_disable_download = false;
-    bool m_is_subserver = false;
 
     using file_ident_request_type = ServerFile::file_ident_request_type;
 
@@ -3203,35 +3122,6 @@ private:
         m_connection.initiate_write_output_buffer();                     // Throws
     }
 
-    void send_alloc_message()
-    {
-        // Protocol state must be WaitForUnbind
-        TESSERA_ASSERT(!m_send_ident_message);
-        TESSERA_ASSERT(ident_message_received());
-        TESSERA_ASSERT(!unbind_message_received());
-        TESSERA_ASSERT(!error_occurred());
-        TESSERA_ASSERT(!m_error_message_sent);
-
-        TESSERA_ASSERT(m_allocated_file_ident.ident != 0);
-
-        // Relayed allocations are only allowed from protocol version 23 (old protocol).
-        TESSERA_ASSERT(false);
-
-        file_ident_type file_ident = m_allocated_file_ident.ident;
-
-        logger.debug("Sending: ALLOC(file_ident=%1)", file_ident); // Throws
-
-        ServerProtocol& protocol = get_server_protocol();
-        OutputBuffer& out = m_connection.get_output_buffer();
-        protocol.make_alloc_message(out, m_session_ident, file_ident); // Throws
-        m_connection.initiate_write_output_buffer();                   // Throws
-
-        m_allocated_file_ident.ident = 0; // Consumed
-
-        // Other messages may be waiting to be sent.
-        enlist_to_send();
-    }
-
     void send_unbound_message()
     {
         // Protocol state must be SendUnbound
@@ -3256,18 +3146,15 @@ private:
         TESSERA_ASSERT(is_session_level_error(m_error_code));
 
         ProtocolError error_code = m_error_code;
-        const char* message = get_protocol_error_message(int(error_code));
-        std::size_t message_size = std::strlen(message);
+        std::string_view message = get_protocol_error_message(int(error_code));
         bool try_again = determine_try_again(error_code);
 
-        logger.detail("Sending: ERROR(error_code=%1, message_size=%2, try_again=%3)", int(error_code), message_size,
+        logger.detail("Sending: ERROR(error_code=%1, message_size=%2, try_again=%3)", int(error_code), message.size(),
                       try_again); // Throws
 
         ServerProtocol& protocol = get_server_protocol();
         OutputBuffer& out = m_connection.get_output_buffer();
-        int protocol_version = m_connection.get_client_protocol_version();
-        protocol.make_error_message(protocol_version, out, error_code, message, message_size, try_again,
-                                    m_session_ident); // Throws
+        protocol.make_error_message(out, m_session_ident, error_code, try_again, message); // Throws
         m_connection.initiate_write_output_buffer();  // Throws
 
         m_error_message_sent = true;
@@ -3494,7 +3381,7 @@ void ServerFile::add_changesets_from_downstream(file_ident_type client_file_iden
     for (std::size_t i = 0; i < num_changesets; ++i) {
         const UploadChangeset& uc = changesets[i];
         auto& changesets = list.changesets;
-        changesets.emplace_back(client_file_ident, uc.origin_timestamp, uc.origin_file_ident, uc.upload_cursor,
+        changesets.emplace_back(client_file_ident, uc.origin_timestamp, uc.upload_cursor,
                                 uc.changeset); // Throws
         num_bytes += uc.changeset.size();
         dirty = true;
@@ -3906,9 +3793,6 @@ void ServerFile::finalize_work_stage_1()
                 logger.debug("Changeset integration failed: Client file entry "
                              "expired during session"); // Throws
                 error_2 = ProtocolError::client_file_expired;
-                break;
-            case ExtendedIntegrationError::bad_origin_file_ident:
-                error_2 = ProtocolError::bad_origin_file_ident;
                 break;
             case ExtendedIntegrationError::bad_changeset:
                 error_2 = ProtocolError::bad_changeset;
@@ -4545,8 +4429,7 @@ void SyncConnection::handle_protocol_error(Status status)
 }
 
 void SyncConnection::receive_bind_message(session_ident_type session_ident, std::string path,
-                                          std::string signed_user_token, bool need_client_file_ident,
-                                          bool is_subserver)
+                                          bool need_client_file_ident)
 {
     auto p = m_sessions.emplace(session_ident, nullptr); // Throws
     bool was_inserted = p.second;
@@ -4567,9 +4450,7 @@ void SyncConnection::receive_bind_message(session_ident_type session_ident, std:
     Session& sess = *p.first->second;
     sess.initiate(); // Throws
     ProtocolError error;
-    bool success =
-        sess.receive_bind_message(std::move(path), std::move(signed_user_token), need_client_file_ident, is_subserver,
-                                  error); // Throws
+    bool success = sess.receive_bind_message(std::move(path), need_client_file_ident, error); // Throws
     if (TESSERA_UNLIKELY(!success))         // Throws
         protocol_error(error, &sess);     // Throws
 }
@@ -4703,10 +4584,9 @@ void SyncConnection::receive_ping(milliseconds_type timestamp, milliseconds_type
 }
 
 
-void SyncConnection::receive_error_message(session_ident_type session_ident, int error_code,
-                                           std::string_view error_body)
+void SyncConnection::receive_error_message(session_ident_type session_ident, int error_code, std::string_view message)
 {
-    logger.debug("Received: ERROR(error_code=%1, message_size=%2, session_ident=%3)", error_code, error_body.size(),
+    logger.debug("Received: ERROR(error_code=%1, message_size=%2, session_ident=%3)", error_code, message.size(),
                  session_ident); // Throws
     auto i = m_sessions.find(session_ident);
     if (TESSERA_UNLIKELY(i == m_sessions.end())) {
@@ -4719,13 +4599,13 @@ void SyncConnection::receive_error_message(session_ident_type session_ident, int
         return;
     }
 
-    sess.receive_error_message(session_ident, error_code, error_body); // Throws
+    sess.receive_error_message(error_code, message); // Throws
 }
 
 void SyncConnection::send_log_message(util::Logger::Level level, const std::string&& message,
-                                      session_ident_type sess_ident, std::optional<std::string> co_id)
+                                      session_ident_type sess_ident, std::optional<std::string> connection_id)
 {
-    LogMessage log_msg{sess_ident, level, std::move(message), std::move(co_id)};
+    LogMessage log_msg{sess_ident, level, std::move(message), std::move(connection_id)};
     {
         std::lock_guard lock(m_log_mutex);
         m_log_messages.push(std::move(log_msg));
@@ -4866,7 +4746,7 @@ void SyncConnection::send_log_message(const LogMessage& log_msg)
 {
     OutputBuffer& out = get_output_buffer();
     get_server_protocol().make_log_message(out, log_msg.level, log_msg.message, log_msg.sess_ident,
-                                           log_msg.co_id); // Throws
+                                           log_msg.connection_id); // Throws
 
     initiate_write_output_buffer(); // Throws
 }
@@ -4893,17 +4773,14 @@ void SyncConnection::handle_pong_output_buffer()
 
 void SyncConnection::initiate_write_error(ProtocolError error_code, session_ident_type session_ident)
 {
-    const char* message = get_protocol_error_message(int(error_code));
-    std::size_t message_size = std::strlen(message);
+    std::string_view message = get_protocol_error_message(int(error_code));
     bool try_again = determine_try_again(error_code);
 
     logger.detail("Sending: ERROR(error_code=%1, message_size=%2, try_again=%3, session_ident=%4)", int(error_code),
-                  message_size, try_again, session_ident); // Throws
+                  message.size(), try_again, session_ident); // Throws
 
     OutputBuffer& out = get_output_buffer();
-    int protocol_version = get_client_protocol_version();
-    get_server_protocol().make_error_message(protocol_version, out, error_code, message, message_size, try_again,
-                                             session_ident); // Throws
+    get_server_protocol().make_error_message(out, session_ident, error_code, try_again, message); // Throws
 
     auto handler = [this](std::error_code ec, size_t) {
         handle_write_error(ec); // Throws

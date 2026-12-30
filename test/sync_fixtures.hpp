@@ -723,7 +723,7 @@ public:
         // because that is indistinguishable from not having set one -- an
         // earlier version of this comment claimed otherwise. Clear
         // default_the_user_token instead. It matters: a client whose access
-        // token is being refreshed sends `?access_token=` with an empty value, and
+        // token is being refreshed has none to show, and
         // whether the server tolerates that is the difference between a keyless
         // server working and a keyless server refusing every connection.
         if (default_the_user_token && config.signed_user_token.empty())

@@ -73,6 +73,14 @@ public:
         return m_sv.empty();
     }
 
+    /// Everything that belongs to the message has been read, so there must be nothing left.
+    void expect_end() const
+    {
+        if (!at_end()) {
+            throw ProtocolCodecException(util::format("%1 bytes left over after the end", m_sv.size()));
+        }
+    }
+
     void advance(size_t size)
     {
         if (size > m_sv.size()) {
@@ -118,6 +126,10 @@ private:
             if (parse_res.ec != std::errc{}) {
                 throw ProtocolCodecException(util::format("error parsing boolean in header line: %1",
                                                           std::make_error_code(parse_res.ec).message()));
+            }
+
+            if (cur_arg != 0 && cur_arg != 1) {
+                throw ProtocolCodecException(util::format("expected 0 or 1 in header line, but found %1", cur_arg));
             }
 
             return {(cur_arg != 0), m_sv.substr(parse_res.ptr - m_sv.data())};
@@ -183,14 +195,14 @@ public:
 
     /// Messages sent by the client.
 
-    void make_pbs_bind_message(int protocol_version, OutputBuffer&, session_ident_type session_ident,
-                               const std::string& server_path, const std::string& signed_user_token,
-                               bool need_client_file_ident, bool is_subserver);
+    void make_bind_message(OutputBuffer&, session_ident_type session_ident, std::string_view server_path,
+                           bool need_client_file_ident);
 
-    void make_pbs_ident_message(OutputBuffer&, session_ident_type session_ident, SaltedFileIdent client_file_ident,
-                                const SyncProgress& progress);
+    void make_ident_message(OutputBuffer&, session_ident_type session_ident, SaltedFileIdent client_file_ident,
+                            const SyncProgress& progress);
 
-    void make_json_error_message(OutputBuffer&, session_ident_type, int error_code, std::string_view error_body);
+    void make_error_message(OutputBuffer&, session_ident_type session_ident, sync::ProtocolError error_code,
+                            bool try_again, std::string_view message);
 
     class UploadMessageBuilder {
     public:
@@ -198,7 +210,7 @@ public:
                              util::compression::CompressMemoryArena& compress_memory_arena);
 
         void add_changeset(version_type client_version, version_type server_version, timestamp_type origin_timestamp,
-                           file_ident_type origin_file_ident, ChunkedBinaryData changeset);
+                           ChunkedBinaryData changeset);
 
         void make_upload_message(int protocol_version, OutputBuffer&, session_ident_type session_ident,
                                  version_type progress_client_version, version_type progress_server_version,
@@ -229,7 +241,6 @@ public:
     template <class Connection>
     void parse_message_received(Connection& connection, std::string_view msg_data)
     {
-        util::Logger& logger = connection.logger;
         auto report_error = [&](const auto fmt, auto&&... args) {
             auto msg = util::format(fmt, std::forward<decltype(args)>(args)...);
             connection.handle_protocol_error(Status{ErrorCodes::SyncProtocolInvariantFailed, std::move(msg)});
@@ -257,85 +268,17 @@ public:
                 connection.receive_unbound_message(session_ident); // Throws
             }
             else if (message_type == "error") {
+                auto session_ident = msg.read_next<session_ident_type>();
                 auto error_code = msg.read_next<int>();
-                auto message_size = msg.read_next<size_t>();
                 auto is_fatal = sync::IsFatal{!msg.read_next<bool>()};
-                auto session_ident = msg.read_next<session_ident_type>('\n');
+                auto message_size = msg.read_next<size_t>('\n');
                 auto message = msg.read_sized_data<StringData>(message_size);
 
                 connection.receive_error_message(sync::ProtocolErrorInfo{error_code, message, is_fatal},
                                                  session_ident); // Throws
             }
-            else if (message_type == "log_message") { // introduced in protocol version 10
+            else if (message_type == "log_message") {
                 parse_log_message(connection, msg);
-            }
-            else if (message_type == "json_error") { // introduced in protocol 4
-                sync::ProtocolErrorInfo info{};
-                info.raw_error_code = msg.read_next<int>();
-                auto message_size = msg.read_next<size_t>();
-                auto session_ident = msg.read_next<session_ident_type>('\n');
-                auto json_raw = msg.read_sized_data<std::string_view>(message_size);
-                try {
-                    auto json = nlohmann::json::parse(json_raw);
-                    logger.trace(util::LogCategory::session, "Error message encoded as json: %1", json_raw);
-                    info.client_reset_recovery_is_disabled = json["isRecoveryModeDisabled"];
-                    info.is_fatal = sync::IsFatal{!json["tryAgain"]};
-                    info.message = json["message"];
-                    info.log_url = std::make_optional<std::string>(json["logURL"]);
-                    info.should_client_reset = std::make_optional<bool>(json["shouldClientReset"]);
-                    info.server_requests_action = string_to_action(json["action"]); // Throws
-
-                    if (auto backoff_interval = json.find("backoffIntervalSec"); backoff_interval != json.end()) {
-                        info.resumption_delay_interval.emplace();
-                        info.resumption_delay_interval->resumption_delay_interval =
-                            std::chrono::seconds{backoff_interval->get<int>()};
-                        info.resumption_delay_interval->max_resumption_delay_interval =
-                            std::chrono::seconds{json.at("backoffMaxDelaySec").get<int>()};
-                        info.resumption_delay_interval->resumption_delay_backoff_multiplier =
-                            json.at("backoffMultiplier").get<int>();
-                    }
-
-                    if (auto rejected_updates = json.find("rejectedUpdates"); rejected_updates != json.end()) {
-                        if (!rejected_updates->is_array()) {
-                            return report_error(
-                                "Compensating writes error list is not stored in an array as expected");
-                        }
-
-                        for (const auto& rejected_update : *rejected_updates) {
-                            if (!rejected_update.is_object()) {
-                                return report_error(
-                                    "Compensating write error information is not stored in an object as expected");
-                            }
-
-                            sync::CompensatingWriteErrorInfo cwei;
-                            cwei.reason = rejected_update.at("reason");
-                            cwei.object_name = rejected_update.at("table");
-                            std::string_view pk = rejected_update.at("pk").get<std::string_view>();
-                            cwei.primary_key = sync::parse_base64_encoded_primary_key(pk);
-                            info.compensating_writes.push_back(std::move(cwei));
-                        }
-
-                        // Not provided when 'write_not_allowed' (230) error is received from the server.
-                        if (auto server_version = json.find("compensatingWriteServerVersion");
-                            server_version != json.end()) {
-                            info.compensating_write_server_version =
-                                std::make_optional<version_type>(server_version->get<int64_t>());
-                        }
-                        info.compensating_write_rejected_client_version =
-                            json.at("rejectedClientVersion").get<int64_t>();
-                    }
-                }
-                catch (const nlohmann::json::exception& e) {
-                    // If any of the above json fields are not present, this is a fatal error
-                    // however, additional optional fields may be added in the future.
-                    return report_error("Failed to parse 'json_error' with error_code %1: '%2'", info.raw_error_code,
-                                        e.what());
-                }
-                catch (const sync::BadChangesetError& e) {
-                    return report_error("Bad primary key in 'json_error' with error_code %1: '%2'",
-                                        info.raw_error_code, e.what());
-                }
-                connection.receive_error_message(info, session_ident); // Throws
             }
             else if (message_type == "mark") {
                 auto session_ident = msg.read_next<session_ident_type>();
@@ -478,27 +421,6 @@ private:
         connection.receive_download_message(session_ident, message); // Throws
     }
 
-    static sync::ProtocolErrorInfo::Action string_to_action(const std::string& action_string)
-    {
-        using action = sync::ProtocolErrorInfo::Action;
-        static const std::unordered_map<std::string, action> mapping{
-            {"ProtocolViolation", action::ProtocolViolation},
-            {"ApplicationBug", action::ApplicationBug},
-            {"Warning", action::Warning},
-            {"Transient", action::Transient},
-            {"DeleteRealm", action::DeleteRealm},
-            {"ClientReset", action::ClientReset},
-            {"ClientResetNoRecovery", action::ClientResetNoRecovery},
-            {"RefreshUser", action::RefreshUser},
-            {"LogOutUser", action::LogOutUser},
-        };
-
-        if (auto action_it = mapping.find(action_string); action_it != mapping.end()) {
-            return action_it->second;
-        }
-        return action::ApplicationBug;
-    }
-
     template <typename Connection>
     void parse_log_message(Connection& connection, HeaderLineParser& msg)
     {
@@ -525,7 +447,7 @@ private:
         };
 
         // See if the log_message contains an id for the connection
-        if (auto it = message_body.find("co_id"); it != message_body.end() && it->is_string()) {
+        if (auto it = message_body.find("connection_id"); it != message_body.end() && it->is_string()) {
             connection.receive_connection_id(it->get<std::string_view>());
         }
 
@@ -537,7 +459,7 @@ private:
         }
 
         std::string_view msg_text;
-        if (auto it = message_body.find("msg"); it != message_body.end() && it->is_string()) {
+        if (auto it = message_body.find("message"); it != message_body.end() && it->is_string()) {
             msg_text = it->get<std::string_view>();
         }
 
@@ -593,8 +515,6 @@ public:
     void make_ident_message(int protocol_version, OutputBuffer&, session_ident_type session_ident,
                             file_ident_type client_file_ident, salt_type client_file_ident_salt);
 
-    void make_alloc_message(OutputBuffer&, session_ident_type session_ident, file_ident_type file_ident);
-
     void make_unbound_message(OutputBuffer&, session_ident_type session_ident);
 
 
@@ -615,13 +535,13 @@ public:
 
     void make_mark_message(OutputBuffer&, session_ident_type session_ident, request_ident_type request_ident);
 
-    void make_error_message(int protocol_version, OutputBuffer&, sync::ProtocolError error_code, const char* message,
-                            std::size_t message_size, bool try_again, session_ident_type session_ident);
+    void make_error_message(OutputBuffer&, session_ident_type session_ident, sync::ProtocolError error_code,
+                            bool try_again, std::string_view message);
 
     void make_pong(OutputBuffer&, milliseconds_type timestamp);
 
     void make_log_message(OutputBuffer& out, util::Logger::Level level, std::string message,
-                          session_ident_type sess_id = 0, std::optional<std::string> co_id = std::nullopt);
+                          session_ident_type sess_id = 0, std::optional<std::string> connection_id = std::nullopt);
 
     // Messages received by the server.
 
@@ -635,6 +555,7 @@ public:
             HeaderLineParser msg(msg_data);
             auto timestamp = msg.read_next<milliseconds_type>();
             auto rtt = msg.read_next<milliseconds_type>('\n');
+            msg.expect_end();
 
             connection.receive_ping(timestamp, rtt);
         }
@@ -649,7 +570,6 @@ public:
     struct UploadChangeset {
         UploadCursor upload_cursor;
         timestamp_type origin_timestamp;
-        file_ident_type origin_file_ident; // Zero when originating from connected client file
         BinaryData changeset;
     };
 
@@ -700,6 +620,7 @@ public:
                 // if is_body_compressed == true, we must decompress the received body.
                 if (is_body_compressed) {
                     auto compressed_body = msg.read_sized_data<BinaryData>(compressed_body_size);
+                    msg.expect_end();
                     if (!is_possible_uncompressed_size(uncompressed_body_size, compressed_body_size)) {
                         return report_error(ErrorCodes::LimitExceeded,
                                             "Impossible uncompressed body size: %1 from %2", uncompressed_body_size,
@@ -715,6 +636,11 @@ public:
                     }
 
                     msg = HeaderLineParser(std::string_view(uncompressed_body_buffer.get(), uncompressed_body_size));
+                }
+                else if (msg.bytes_remaining() != uncompressed_body_size) {
+                    return report_error(ErrorCodes::SyncProtocolInvariantFailed,
+                                        "Body size of upload message is %1, not %2 as declared",
+                                        msg.bytes_remaining(), uncompressed_body_size);
                 }
 
                 logger.debug(util::LogCategory::changeset,
@@ -736,7 +662,6 @@ public:
                         upload_changeset.upload_cursor.client_version = msg.read_next<version_type>();
                         upload_changeset.upload_cursor.last_integrated_server_version = msg.read_next<version_type>();
                         upload_changeset.origin_timestamp = msg.read_next<timestamp_type>();
-                        upload_changeset.origin_file_ident = msg.read_next<file_ident_type>();
                         changeset_size = msg.read_next<size_t>();
                     }
                     catch (const ProtocolCodecException& e) {
@@ -753,11 +678,10 @@ public:
                     if (logger.would_log(util::Logger::Level::trace)) {
                         logger.trace(util::LogCategory::changeset,
                                      "Received: UPLOAD CHANGESET(client_version=%1, server_version=%2, "
-                                     "origin_timestamp=%3, origin_file_ident=%4, changeset_size=%5)",
+                                     "origin_timestamp=%3, changeset_size=%4)",
                                      upload_changeset.upload_cursor.client_version,
                                      upload_changeset.upload_cursor.last_integrated_server_version,
-                                     upload_changeset.origin_timestamp, upload_changeset.origin_file_ident,
-                                     changeset_size); // Throws
+                                     upload_changeset.origin_timestamp, changeset_size); // Throws
                         logger.trace(util::LogCategory::changeset, "Changeset: %1",
                                      clamped_hex_dump(upload_changeset.changeset)); // Throws
                     }
@@ -771,21 +695,21 @@ public:
             else if (message_type == "mark") {
                 auto session_ident = msg.read_next<session_ident_type>();
                 auto request_ident = msg.read_next<request_ident_type>('\n');
+                msg.expect_end();
 
                 connection.receive_mark_message(session_ident, request_ident); // Throws
             }
             else if (message_type == "ping") {
                 auto timestamp = msg.read_next<milliseconds_type>();
                 auto rtt = msg.read_next<milliseconds_type>('\n');
+                msg.expect_end();
 
                 connection.receive_ping(timestamp, rtt);
             }
             else if (message_type == "bind") {
                 auto session_ident = msg.read_next<session_ident_type>();
                 auto path_size = msg.read_next<size_t>();
-                auto signed_user_token_size = msg.read_next<size_t>();
-                auto need_client_file_ident = msg.read_next<bool>();
-                auto is_subserver = msg.read_next<bool>('\n');
+                auto need_client_file_ident = msg.read_next<bool>('\n');
 
                 if (path_size == 0) {
                     return report_error(ErrorCodes::SyncProtocolInvariantFailed, "Path size in BIND message is zero");
@@ -794,16 +718,11 @@ public:
                     return report_error(ErrorCodes::SyncProtocolInvariantFailed,
                                         "Path size in BIND message is too large");
                 }
-                if (signed_user_token_size > s_max_signed_user_token_size) {
-                    return report_error(ErrorCodes::SyncProtocolInvariantFailed,
-                                        "Signed user token size in BIND message is too large");
-                }
 
                 auto path = msg.read_sized_data<std::string>(path_size);
-                auto signed_user_token = msg.read_sized_data<std::string>(signed_user_token_size);
+                msg.expect_end();
 
-                connection.receive_bind_message(session_ident, std::move(path), std::move(signed_user_token),
-                                                need_client_file_ident, is_subserver); // Throws
+                connection.receive_bind_message(session_ident, std::move(path), need_client_file_ident); // Throws
             }
             else if (message_type == "ident") {
                 auto session_ident = msg.read_next<session_ident_type>();
@@ -813,6 +732,7 @@ public:
                 auto scan_client_version = msg.read_next<version_type>();
                 auto latest_server_version = msg.read_next<version_type>();
                 auto latest_server_version_salt = msg.read_next<salt_type>('\n');
+                msg.expect_end();
 
                 connection.receive_ident_message(session_ident, client_file_ident, client_file_ident_salt,
                                                  scan_server_version, scan_client_version, latest_server_version,
@@ -820,16 +740,19 @@ public:
             }
             else if (message_type == "unbind") {
                 auto session_ident = msg.read_next<session_ident_type>('\n');
+                msg.expect_end();
 
                 connection.receive_unbind_message(session_ident); // Throws
             }
-            else if (message_type == "json_error") {
+            else if (message_type == "error") {
+                auto session_ident = msg.read_next<session_ident_type>();
                 auto error_code = msg.read_next<int>();
-                auto message_size = msg.read_next<size_t>();
-                auto session_ident = msg.read_next<session_ident_type>('\n');
-                auto json_raw = msg.read_sized_data<std::string_view>(message_size);
+                msg.read_next<bool>(); // try again
+                auto message_size = msg.read_next<size_t>('\n');
+                auto message = msg.read_sized_data<std::string_view>(message_size);
+                msg.expect_end();
 
-                connection.receive_error_message(session_ident, error_code, json_raw);
+                connection.receive_error_message(session_ident, error_code, message);
             }
             else {
                 return report_error(ErrorCodes::SyncProtocolInvariantFailed, "unknown message type %1", message_type);
@@ -845,22 +768,10 @@ public:
 
 private:
     // clang-format off
-    static constexpr std::size_t s_max_head_size              =  256;
-    static constexpr std::size_t s_max_signed_user_token_size = 2048;
-    static constexpr std::size_t s_max_client_info_size       = 1024;
-    static constexpr std::size_t s_max_path_size              = 1024;
-    static constexpr std::size_t s_max_changeset_size         = std::numeric_limits<std::size_t>::max(); // FIXME: What is a reasonable value here?
-    static constexpr std::size_t s_max_body_size              = std::numeric_limits<std::size_t>::max();
+    static constexpr std::size_t s_max_path_size = 1024;
+    static constexpr std::size_t s_max_body_size = std::numeric_limits<std::size_t>::max();
     // clang-format on
 };
-
-// make_authorization_header() makes the value of the Authorization header used in the
-// sync Websocket handshake.
-std::string make_authorization_header(const std::string& signed_user_token);
-
-// parse_authorization_header() parses the value of the Authorization header and returns
-// the signed_user_token. None is returned in case of syntax error.
-util::Optional<StringData> parse_authorization_header(const std::string& authorization_header);
 
 } // namespace tessera::_impl
 

@@ -224,8 +224,9 @@ std::unique_ptr<WebSocketInterface> EmscriptenSocketProvider::connect(std::uniqu
             protocols[i] = '#';
     }
 
-    std::string url =
-        util::format("%1://%2:%3%4", endpoint.is_ssl ? "wss" : "ws", endpoint.address, endpoint.port, endpoint.path);
+    // A browser does not let us set the Authorization header
+    std::string url = util::format("%1://%2:%3%4", endpoint.is_ssl ? "wss" : "ws", endpoint.address, endpoint.port,
+                                   endpoint.path_with_access_token());
 
     EmscriptenWebSocketCreateAttributes attr;
     emscripten_websocket_init_create_attributes(&attr);

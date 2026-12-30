@@ -118,7 +118,7 @@ struct ServerFile {
         ServerHistory::IntegratableChangesetList& list = changesets[ident.ident];
         list.upload_progress = progress;
         if (changeset)
-            list.changesets.emplace_back(ident.ident, 1, 0, progress, BinaryData{*changeset});
+            list.changesets.emplace_back(ident.ident, 1, progress, BinaryData{*changeset});
         VersionInfo version_info;
         bool backup_whole_realm;
         ServerHistory::IntegrationResult result;

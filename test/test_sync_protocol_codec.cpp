@@ -35,23 +35,22 @@ void compare_out_string(const A& expected, const B& out, TestContext& test_conte
     CHECK_EQUAL(std::string_view(expected.data(), expected.size()), std::string_view(out.data(), out.size()));
 }
 
-TEST(Protocol_Codec_Bind_PBS)
+TEST(Protocol_Codec_Bind)
 {
     auto protocol = _impl::ClientProtocol();
-    std::string expected_out_string;
     auto out = _impl::ClientProtocol::OutputBuffer();
 
-    expected_out_string = "bind 888234 0 5 1 0\ntoken";
-    protocol.make_pbs_bind_message(7, out, 888234, std::string{}, "token", true, false);
+    std::string expected_out_string = "bind 888234 0 1\n";
+    protocol.make_bind_message(out, 888234, "", true);
     compare_out_string(expected_out_string, out, test_context);
 
     out.reset();
-    expected_out_string = "bind 999123 11 12 0 1\nserver/pathtoken_string";
-    protocol.make_pbs_bind_message(8, out, 999123, "server/path", "token_string", false, true);
+    expected_out_string = "bind 999123 11 0\nserver/path";
+    protocol.make_bind_message(out, 999123, "server/path", false);
     compare_out_string(expected_out_string, out, test_context);
 }
 
-TEST(Protocol_Codec_Ident_PBS)
+TEST(Protocol_Codec_Ident)
 {
     auto protocol = _impl::ClientProtocol();
     auto out = _impl::ClientProtocol::OutputBuffer();
@@ -60,23 +59,158 @@ TEST(Protocol_Codec_Ident_PBS)
     auto progress = _impl::ClientProtocol::SyncProgress{{1, 2}, {3, 4}, {5, 6}};
 
     std::string expected_out_string = "ident 234888 999123 123999 3 4 1 2\n";
-    protocol.make_pbs_ident_message(out, 234888, file_ident, progress);
+    protocol.make_ident_message(out, 234888, file_ident, progress);
     compare_out_string(expected_out_string, out, test_context);
 }
 
-TEST(Protocol_Codec_JSON_Error)
+TEST(Protocol_Codec_Error)
 {
-    auto protocol = _impl::ClientProtocol();
     auto out = _impl::ClientProtocol::OutputBuffer();
+    _impl::ClientProtocol client;
+    client.make_error_message(out, 234888, sync::ProtocolError::bad_changeset, false, "It is\nbad");
+    compare_out_string(std::string("error 234888 212 0 9\nIt is\nbad"), out, test_context);
 
-    auto json_data = nlohmann::json();
-    json_data["valA"] = 123;
-    json_data["valB"] = "something";
-    std::string json_string = json_data.dump();
+    // The same in the other direction
+    out.reset();
+    _impl::ServerProtocol server;
+    server.make_error_message(out, 0, sync::ProtocolError::connection_closed, true, "");
+    compare_out_string(std::string("error 0 100 1 0\n"), out, test_context);
+}
 
-    std::string expected_out_string = "json_error 9099 31 234888\n{\"valA\":123,\"valB\":\"something\"}";
-    protocol.make_json_error_message(out, 234888, 9099, json_string);
-    compare_out_string(expected_out_string, out, test_context);
+namespace {
+
+// Records what the parsers make of a message
+struct MessageRecorder {
+    util::Logger& logger;
+    std::string last;
+
+    void handle_protocol_error(Status status)
+    {
+        last = "refused: " + status.reason();
+    }
+    void receive_bind_message(sync::session_ident_type session_ident, std::string path, bool need_client_file_ident)
+    {
+        last = util::format("bind %1 %2 %3", session_ident, path, need_client_file_ident);
+    }
+    void receive_error_message(sync::session_ident_type session_ident, int error_code, std::string_view message)
+    {
+        last = util::format("error %1 %2 %3", session_ident, error_code, message);
+    }
+    void receive_error_message(const sync::ProtocolErrorInfo& info, sync::session_ident_type session_ident)
+    {
+        last =
+            util::format("error %1 %2 %3 %4", session_ident, info.raw_error_code, info.message, bool(info.is_fatal));
+    }
+    void receive_connection_id(std::string_view id)
+    {
+        last = util::format("connection %1", id);
+    }
+    void receive_server_log_message(sync::session_ident_type session_ident, util::Logger::Level level,
+                                    std::string_view message)
+    {
+        last += util::format(" log %1 %2 %3", session_ident, level, message);
+    }
+    template <class... Args>
+    void receive_upload_message(sync::session_ident_type session_ident, Args&&...)
+    {
+        last = util::format("upload %1", session_ident);
+    }
+    template <class... Args>
+    void receive_download_message(Args&&...)
+    {
+    }
+    template <class... Args>
+    void receive_ident_message(Args&&...)
+    {
+    }
+    template <class... Args>
+    void receive_mark_message(Args&&...)
+    {
+        last = "mark";
+    }
+    template <class... Args>
+    void receive_ping(Args&&...)
+    {
+        last = "ping";
+    }
+    template <class... Args>
+    void receive_pong(Args&&...)
+    {
+    }
+    template <class... Args>
+    void receive_unbind_message(Args&&...)
+    {
+        last = "unbind";
+    }
+    template <class... Args>
+    void receive_unbound_message(Args&&...)
+    {
+    }
+};
+
+} // unnamed namespace
+
+TEST(Protocol_Codec_ServerRefusesWhatIsNotAMessage)
+{
+    MessageRecorder recorder{*test_context.logger, {}};
+    _impl::ServerProtocol protocol;
+    auto parse = [&](std::string_view message) {
+        recorder.last.clear();
+        protocol.parse_message_received(recorder, message);
+        return recorder.last;
+    };
+    auto refuses = [&](std::string_view message) {
+        return parse(message).substr(0, 9) == "refused: ";
+    };
+
+    CHECK_EQUAL(parse("bind 1 5 1\n/path"), "bind 1 /path true");
+    CHECK_EQUAL(parse("error 1 212 0 3\nbad"), "error 1 212 bad");
+    CHECK_EQUAL(parse("upload 1 0 0 0 0 0 0\n"), "upload 1");
+    CHECK_EQUAL(parse("upload 1 0 12 0 2 1 0\n2 1 1000 3 abc"),
+                "refused: Body size of upload message is 14, not 12 as declared");
+    CHECK_EQUAL(parse("upload 1 0 14 0 2 1 0\n2 1 1000 3 abc"), "upload 1");
+    CHECK_EQUAL(parse("mark 1 2\n"), "mark");
+    CHECK_EQUAL(parse("ping 1 2\n"), "ping");
+    CHECK_EQUAL(parse("unbind 1\n"), "unbind");
+
+    // Something left over
+    CHECK(refuses("bind 1 5 1\n/path/2"));
+    CHECK(refuses("error 1 212 0 3\nbad!"));
+    CHECK(refuses("mark 1 2\n3"));
+    CHECK(refuses("ping 1 2\n3"));
+    CHECK(refuses("unbind 1\n2"));
+    // Something missing
+    CHECK(refuses("bind 1 5 1\n/pat"));
+    CHECK(refuses("bind 1 5\n/path"));
+    CHECK(refuses("mark 1\n"));
+    // Neither yes nor no
+    CHECK(refuses("bind 1 5 2\n/path"));
+    // Messages of version 1, and those that never were
+    CHECK(refuses("bind 1 5 0 1 0\n/path"));
+    CHECK(refuses("json_error 212 2 1\n{}"));
+    CHECK(refuses("hello 1\n"));
+}
+
+TEST(Protocol_Codec_ClientReadsErrorAndLog)
+{
+    MessageRecorder recorder{*test_context.logger, {}};
+    _impl::ClientProtocol protocol;
+    auto parse = [&](std::string_view message) {
+        recorder.last.clear();
+        protocol.parse_message_received(recorder, message);
+        return recorder.last;
+    };
+    CHECK_EQUAL(parse("error 0 100 1 3\nbye"), "error 0 100 bye false");
+    CHECK_EQUAL(parse("error 7 208 0 0\n"), "error 7 208  true");
+    CHECK_EQUAL(parse("error 7 208 0 0\nx").substr(0, 9), "refused: ");
+
+    auto log = [&](std::string_view json) {
+        return parse(util::format("log_message 0 %1\n%2", json.size(), json));
+    };
+    // Keys that the client does not know are for servers that are newer
+    CHECK_EQUAL(log(R"({"connection_id":"a1","level":"info","message":"hi","new":[1]})"),
+                util::format("connection a1 log 0 %1 hi", util::Logger::Level::info));
+    CHECK_EQUAL(log("{}"), "");
 }
 
 TEST(Protocol_Codec_Upload)
@@ -89,10 +223,10 @@ TEST(Protocol_Codec_Upload)
         std::string data2 = "EEFFGGHHIIJJKKLLMMNNOOPPQQRRSSTT";
 
         std::string expected_out_string =
-            "upload 999123 0 122 0 30 17 10\n29 18 259604001718 888123 32 AABBCCDDEEFFGGHHIIJJKKLLMMNNOOPP30 19 "
-            "259604001850 888234 32 EEFFGGHHIIJJKKLLMMNNOOPPQQRRSSTT";
-        upload_message_builder.add_changeset(29, 18, 259604001718, 888123, BinaryData(data1.c_str(), data1.length()));
-        upload_message_builder.add_changeset(30, 19, 259604001850, 888234, BinaryData(data2.c_str(), data2.length()));
+            "upload 999123 0 108 0 30 17 10\n29 18 259604001718 32 AABBCCDDEEFFGGHHIIJJKKLLMMNNOOPP30 19 "
+            "259604001850 32 EEFFGGHHIIJJKKLLMMNNOOPPQQRRSSTT";
+        upload_message_builder.add_changeset(29, 18, 259604001718, BinaryData(data1.c_str(), data1.length()));
+        upload_message_builder.add_changeset(30, 19, 259604001850, BinaryData(data2.c_str(), data2.length()));
         upload_message_builder.make_upload_message(7, out, 999123, 30, 17, 10);
         compare_out_string(expected_out_string, out, test_context);
     }
@@ -102,7 +236,7 @@ TEST(Protocol_Codec_Upload)
         auto upload_message_builder = protocol.make_upload_message_builder(); // Throws
         // Create a changeset that exceeds the compression threshold (1024 bytes)
         std::string data1 = std::string(512, 'A') + std::string(512, 'B') + std::string(512, 'C');
-        std::string data2 = std::string(util::format("4 2 259609999999 123999 %1 ", data1.length())) + data1;
+        std::string data2 = std::string(util::format("4 2 259609999999 %1 ", data1.length())) + data1;
 
         std::vector<char> expected_data;
         std::vector<char> compressed;
@@ -114,7 +248,7 @@ TEST(Protocol_Codec_Upload)
         expected_data.insert(expected_data.begin(), expected_out_string.begin(), expected_out_string.end());
         expected_data.insert(expected_data.end(), compressed.begin(), compressed.end());
 
-        upload_message_builder.add_changeset(4, 2, 259609999999, 123999, BinaryData(data1.c_str(), data1.size()));
+        upload_message_builder.add_changeset(4, 2, 259609999999, BinaryData(data1.c_str(), data1.size()));
         upload_message_builder.make_upload_message(7, out, 888123, 4, 2, 0);
         compare_out_string(expected_data, out, test_context);
 

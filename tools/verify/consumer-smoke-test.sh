@@ -152,7 +152,7 @@ grep -q "no --public-key given" "$WORK/refuse.log" || {
 }
 
 # The same shape of refusal for the other credential hazard. A client sends its
-# access token in the WebSocket URL, so binding a non-loopback address without
+# access token in the WebSocket handshake, so binding a non-loopback address without
 # TLS puts credentials on the wire in the clear.
 set +e
 "$SERVER_BIN" --root "$WORK/refuse2" --authenticate-nobody --listen 0.0.0.0 \

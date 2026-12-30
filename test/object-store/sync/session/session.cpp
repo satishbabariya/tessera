@@ -430,7 +430,10 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         auto manager = SyncManager::create(SyncClientConfig{});
         REQUIRE_THROWS(manager->set_server_url(""));
         {
-            SyncTestFile config(std::make_shared<TestUser>("test", manager), "/test");
+            auto user = std::make_shared<TestUser>("test", manager);
+            // Also if the session cannot start yet, because the user needs a new token first
+            user->m_needs_new_access_token = GENERATE(false, true);
+            SyncTestFile config(user, "/test");
             REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalOperation,
                               "SyncManager::set_server_url() has not been called");
         }

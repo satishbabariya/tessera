@@ -193,9 +193,10 @@ struct TestUser : tessera::SyncUser {
     {
         return m_state;
     }
+    bool m_needs_new_access_token = false;
     bool access_token_refresh_required() const override
     {
-        return false;
+        return m_needs_new_access_token;
     }
     tessera::SyncManager* sync_manager() override
     {

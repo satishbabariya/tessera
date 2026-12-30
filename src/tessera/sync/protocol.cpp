@@ -13,14 +13,10 @@ const char* get_protocol_error_message(int error_code) noexcept
             return "Connection closed (no error)";
         case ProtocolError::other_error:
             return "Other connection level error";
-        case ProtocolError::unknown_message:
-            return "Unknown type of input message";
         case ProtocolError::bad_syntax:
-            return "Bad syntax in input message head";
+            return "Bad syntax in a message, or unknown message";
         case ProtocolError::limits_exceeded:
-            return "Limits exceeded in input message";
-        case ProtocolError::wrong_protocol_version:
-            return "Wrong protocol version (CLIENT)";
+            return "Limits exceeded in a message";
         case ProtocolError::bad_session_ident:
             return "The server has forgotten about this session (Bad session identifier in input message). "
                    "Restart the client to resume synchronization";
@@ -32,29 +28,15 @@ const char* get_protocol_error_message(int error_code) noexcept
                    "session (IDENT))";
         case ProtocolError::bad_message_order:
             return "Bad input message order";
-        case ProtocolError::bad_decompression:
-            return "The server sent an invalid DOWNLOAD message (Bad decompression of message)";
-        case ProtocolError::bad_changeset_header_syntax:
-            return "The server sent an invalid DOWNLOAD message (Bad changeset header syntax)";
-        case ProtocolError::bad_changeset_size:
-            return "The server sent an invalid DOWNLOAD message (Bad changeset size)";
 
-        case ProtocolError::session_closed:
-            return "Session closed (no error)";
         case ProtocolError::other_session_error:
             return "Other session level error";
         case ProtocolError::token_expired:
             return "Access token expired";
-        case ProtocolError::bad_authentication:
-            return "Bad user authentication (BIND)";
-        case ProtocolError::illegal_realm_path:
-            return "Illegal database path (BIND)";
-        case ProtocolError::no_such_realm:
-            return "No such database (BIND)";
+        case ProtocolError::illegal_server_path:
+            return "Illegal server path (BIND)";
         case ProtocolError::permission_denied:
             return "Permission denied (BIND)";
-        case ProtocolError::bad_server_file_ident:
-            return "The server sent an obsolete error code (Bad server file identifier (IDENT))";
         case ProtocolError::bad_client_file_ident:
             return "The server has forgotten about this client-side file (Bad client file identifier (IDENT)). "
                    "Please wipe the file on the client to resume synchronization";
@@ -72,44 +54,9 @@ const char* get_protocol_error_message(int error_code) noexcept
             return "The server sent a changeset that could not be integrated (Bad changeset (UPLOAD, ERROR)). This "
                    "is likely due to corruption of the client-side file. Please restore the file on the client by "
                    "wiping it and resuming synchronization";
-        case ProtocolError::partial_sync_disabled:
-            return "Query-based sync is disabled";
-        case ProtocolError::unsupported_session_feature:
-            return "Unsupported session-level feature";
-        case ProtocolError::bad_origin_file_ident:
-            return "The server sent an obsolete error code (Bad origin file identifier (UPLOAD))";
-        case ProtocolError::bad_client_file:
-            return "Synchronization no longer possible for client-side file. Please wipe the file on the client to "
-                   "resume synchronization";
-        case ProtocolError::server_file_deleted:
-            return "Server file was deleted while a session was bound to it";
-        case ProtocolError::client_file_blacklisted:
-            return "Client file has been blacklisted (IDENT)";
-        case ProtocolError::user_blacklisted:
-            return "User has been blacklisted (BIND)";
-        case ProtocolError::transact_before_upload:
-            return "The server sent an obsolete error code (Serialized transaction before upload completion)";
         case ProtocolError::client_file_expired:
             return "Client file has expired due to log compaction. Please wipe the file on the client to resume "
                    "synchronization";
-        case ProtocolError::user_mismatch:
-            return "User mismatch for client file identifier (IDENT)";
-        case ProtocolError::too_many_sessions:
-            return "Too many sessions in connection (BIND)";
-        case ProtocolError::invalid_schema_change:
-            return "Invalid schema change (UPLOAD)";
-        case ProtocolError::object_already_exists:
-            return "Client tried to create an object that already exists outside their view (UPLOAD)";
-        case ProtocolError::server_permissions_changed:
-            return "Server permissions for this file ident have changed since the last time it was used (IDENT)";
-        case ProtocolError::initial_sync_not_completed:
-            return "Client tried to open a session before initial sync is complete (BIND)";
-        case ProtocolError::write_not_allowed:
-            return "Client attempted a write that is disallowed by permissions, or modifies an object outside the "
-                   "current query - requires client reset";
-        case ProtocolError::compensating_write:
-            return "Client attempted a write that is disallowed by permissions, or modifies an object outside the "
-                   "current query, and the server undid the change";
         case ProtocolError::bad_progress:
             return "Bad progress information (DOWNLOAD)";
     }
@@ -131,104 +78,33 @@ Status protocol_error_to_status(ProtocolError error_code, std::string_view msg)
             case ProtocolError::connection_closed:
                 return ErrorCodes::ConnectionClosed;
             case ProtocolError::other_error:
-                return ErrorCodes::RuntimeError;
-            case ProtocolError::unknown_message:
-                [[fallthrough]];
-            case ProtocolError::bad_syntax:
-                [[fallthrough]];
-            case ProtocolError::wrong_protocol_version:
-                [[fallthrough]];
-            case ProtocolError::bad_session_ident:
-                [[fallthrough]];
-            case ProtocolError::reuse_of_session_ident:
-                [[fallthrough]];
-            case ProtocolError::bound_in_other_session:
-                [[fallthrough]];
-            case ProtocolError::bad_changeset_header_syntax:
-                [[fallthrough]];
-            case ProtocolError::bad_changeset_size:
-                [[fallthrough]];
-            case ProtocolError::bad_message_order:
-                return ErrorCodes::SyncProtocolInvariantFailed;
-            case ProtocolError::bad_decompression:
-                return ErrorCodes::RuntimeError;
-
-            case ProtocolError::session_closed:
-                return ErrorCodes::ConnectionClosed;
             case ProtocolError::other_session_error:
                 return ErrorCodes::RuntimeError;
-            case ProtocolError::illegal_realm_path:
+            case ProtocolError::bad_syntax:
+            case ProtocolError::limits_exceeded:
+            case ProtocolError::bad_session_ident:
+            case ProtocolError::reuse_of_session_ident:
+            case ProtocolError::bound_in_other_session:
+            case ProtocolError::bad_message_order:
+            case ProtocolError::bad_progress:
+                return ErrorCodes::SyncProtocolInvariantFailed;
+            case ProtocolError::token_expired:
+                return ErrorCodes::AuthError;
+            case ProtocolError::illegal_server_path:
                 return ErrorCodes::BadServerPath;
             case ProtocolError::permission_denied:
                 return ErrorCodes::SyncPermissionDenied;
             case ProtocolError::bad_client_file_ident:
-                [[fallthrough]];
             case ProtocolError::bad_server_version:
-                [[fallthrough]];
             case ProtocolError::bad_client_version:
-                [[fallthrough]];
             case ProtocolError::diverging_histories:
-                [[fallthrough]];
             case ProtocolError::client_file_expired:
-                [[fallthrough]];
-            case ProtocolError::bad_client_file:
                 return ErrorCodes::SyncClientResetRequired;
             case ProtocolError::bad_changeset:
                 return ErrorCodes::BadChangeset;
-            case ProtocolError::bad_origin_file_ident:
-                return ErrorCodes::SyncProtocolInvariantFailed;
-            case ProtocolError::user_mismatch:
-                return ErrorCodes::SyncUserMismatch;
-            case ProtocolError::invalid_schema_change:
-                return ErrorCodes::InvalidSchemaChange;
-            case ProtocolError::object_already_exists:
-                return ErrorCodes::ObjectAlreadyExists;
-            case ProtocolError::server_permissions_changed:
-                return ErrorCodes::SyncServerPermissionsChanged;
-            case ProtocolError::initial_sync_not_completed:
-                return ErrorCodes::ConnectionClosed;
-            case ProtocolError::write_not_allowed:
-                return ErrorCodes::SyncWriteNotAllowed;
-            case ProtocolError::compensating_write:
-                return ErrorCodes::SyncCompensatingWrite;
-            case ProtocolError::bad_progress:
-                return ErrorCodes::SyncProtocolInvariantFailed;
-
-            // These used to fall through to TESSERA_UNREACHABLE(), which
-            // terminated the process. A server could abort any client connected
-            // to it by sending one of twelve error codes, and two of them --
-            // token_expired and bad_authentication -- are what a server sends
-            // when it rejects a bind, so a client could not survive being told
-            // its authentication had failed. Nothing sent them, because nothing
-            // authenticated. See docs/findings/0b-client-terminates-on-errors.md.
-            case ProtocolError::token_expired:
-                [[fallthrough]];
-            case ProtocolError::bad_authentication:
-                return ErrorCodes::AuthError;
-
-            case ProtocolError::user_blacklisted:
-                [[fallthrough]];
-            case ProtocolError::client_file_blacklisted:
-                return ErrorCodes::SyncPermissionDenied;
-
-            case ProtocolError::no_such_realm:
-                [[fallthrough]];
-            case ProtocolError::server_file_deleted:
-                return ErrorCodes::SyncServerPermissionsChanged;
-
-            case ProtocolError::limits_exceeded:
-                [[fallthrough]];
-            case ProtocolError::bad_server_file_ident:
-                [[fallthrough]];
-            case ProtocolError::partial_sync_disabled:
-                [[fallthrough]];
-            case ProtocolError::unsupported_session_feature:
-                [[fallthrough]];
-            case ProtocolError::too_many_sessions:
-                [[fallthrough]];
-            case ProtocolError::transact_before_upload:
-                return ErrorCodes::SyncProtocolInvariantFailed;
         }
+        // The number comes from the peer, so it can be any. See
+        // docs/findings/0b-client-terminates-on-errors.md.
         return ErrorCodes::UnknownError;
     }();
 

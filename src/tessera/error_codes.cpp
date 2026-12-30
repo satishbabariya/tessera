@@ -53,12 +53,8 @@ ErrorCategory ErrorCodes::error_categories(Error code)
         case ConnectionClosed:
         case SyncChangesNotRecovered:
         case SyncClientResetRequired:
-        case SyncCompensatingWrite:
         case SyncPermissionDenied:
         case SyncProtocolInvariantFailed:
-        case SyncServerPermissionsChanged:
-        case SyncUserMismatch:
-        case SyncWriteNotAllowed:
         case SyncLocalClockBeforeEpoch:
             return ErrorCategory().set(ErrorCategory::runtime_error).set(ErrorCategory::sync_error);
 
@@ -229,15 +225,11 @@ static const constexpr MapElem string_to_error_code[] = {
     {"StaleAccessor", ErrorCodes::StaleAccessor},
     {"SyncChangesNotRecovered", ErrorCodes::SyncChangesNotRecovered},
     {"SyncClientResetRequired", ErrorCodes::SyncClientResetRequired},
-    {"SyncCompensatingWrite", ErrorCodes::SyncCompensatingWrite},
     {"SyncConnectFailed", ErrorCodes::SyncConnectFailed},
     {"SyncConnectTimeout", ErrorCodes::SyncConnectTimeout},
     {"SyncPermissionDenied", ErrorCodes::SyncPermissionDenied},
     {"SyncProtocolInvariantFailed", ErrorCodes::SyncProtocolInvariantFailed},
     {"SyncProtocolNegotiationFailed", ErrorCodes::SyncProtocolNegotiationFailed},
-    {"SyncServerPermissionsChanged", ErrorCodes::SyncServerPermissionsChanged},
-    {"SyncUserMismatch", ErrorCodes::SyncUserMismatch},
-    {"SyncWriteNotAllowed", ErrorCodes::SyncWriteNotAllowed},
     {"SyntaxError", ErrorCodes::SyntaxError},
     {"SystemError", ErrorCodes::SystemError},
     {"TableNameInUse", ErrorCodes::TableNameInUse},

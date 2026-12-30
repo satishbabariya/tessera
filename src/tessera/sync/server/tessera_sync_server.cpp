@@ -60,7 +60,7 @@ void usage(const char* argv0)
                  "                         verify nothing, require no token from anyone and\n"
                  "                         apply no permissions. For tests only.\n"
                  "  --allow-cleartext      bind a non-loopback address without TLS. Clients\n"
-                 "                         send their token in the WebSocket URL, so this\n"
+                 "                         send their token in the WebSocket handshake, so this\n"
                  "                         puts credentials on the wire in the clear.\n"
                  "  -h, --help             this text\n",
                  argv0);
@@ -191,8 +191,8 @@ int main(int argc, char** argv)
     const bool tls = !tls_cert_path.empty();
 
     // The second decision, and the same shape as the first. A client sends its
-    // access token in the WebSocket URL -- `?access_token=<token>`, which is how the
-    // server authenticates it at all -- so a connection without TLS carries the
+    // access token in the WebSocket handshake, which is how the server
+    // authenticates it at all, so a connection without TLS carries the
     // credential across the network in the clear. On loopback that is between a
     // process and itself; on any other interface it is on the wire.
     //
@@ -204,7 +204,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr,
                      "%s: refusing to bind %s without TLS.\n"
                      "\n"
-                     "Clients send their access token in the WebSocket URL, so a connection\n"
+                     "Clients send their access token in the WebSocket handshake, so a connection\n"
                      "without TLS puts credentials on the wire in the clear. On loopback that\n"
                      "is a process talking to itself; on %s it is not.\n"
                      "\n"

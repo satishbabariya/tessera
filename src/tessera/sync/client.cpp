@@ -1477,22 +1477,6 @@ void ClientImpl::Connection::on_idle()
 }
 
 
-std::string ClientImpl::Connection::get_http_request_path() const
-{
-    using namespace std::string_view_literals;
-    const auto param =
-        m_http_request_path_prefix.find('?') == std::string::npos ? "?access_token="sv : "&access_token="sv;
-
-    std::string path;
-    path.reserve(m_http_request_path_prefix.size() + param.size() + m_signed_access_token.size());
-    path += m_http_request_path_prefix;
-    path += param;
-    path += m_signed_access_token;
-
-    return path;
-}
-
-
 std::shared_ptr<util::Logger> ClientImpl::Connection::make_logger(connection_ident_type ident,
                                                                   std::optional<std::string_view> coid,
                                                                   std::shared_ptr<util::Logger> base_logger)

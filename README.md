@@ -102,9 +102,9 @@ test suite runs against it, including in-process client-server round trips.
 Both of the things that stood in the way are now done.
 
 **The server authenticates and authorizes, provided you give it a public key.**
-It reads the credential the client carries on the WebSocket handshake --
-`?access_token=<token>`, appended by `ClientImpl::Connection::get_http_request_path`
--- verifies it against the key passed to the `Server` constructor, and answers
+It reads the credential the client carries on the WebSocket handshake, in the
+header `Authorization: Bearer <token>` (or `?access_token=<token>` from a
+browser, which cannot set that header), verifies it against the key passed to the `Server` constructor, and answers
 HTTP 401 before upgrading the connection if the token is missing, malformed,
 unverifiable or expired. At BIND it requires `Privilege::Download` for the path
 being asked for; at UPLOAD it requires `Privilege::Upload`. Both re-check
@@ -173,15 +173,15 @@ entered it silently, on a port, would put back at the command line exactly what
 the sections above took out of the server. The smoke test asserts the refusal.
 
 It refuses a second thing for the same reason. A client sends its access token
-in the WebSocket URL -- `?access_token=<token>`, which is how the server
-authenticates it at all -- so a connection without TLS carries the credential
+in the WebSocket handshake, which is how the server
+authenticates it at all, so a connection without TLS carries the credential
 across the network in the clear:
 
 ```console
 $ tessera-sync-server --root /srv/tessera --public-key pub.pem --listen 0.0.0.0
 tessera-sync-server: refusing to bind 0.0.0.0 without TLS.
 
-Clients send their access token in the WebSocket URL, so a connection
+Clients send their access token in the WebSocket handshake, so a connection
 without TLS puts credentials on the wire in the clear. On loopback that
 is a process talking to itself; on 0.0.0.0 it is not.
 

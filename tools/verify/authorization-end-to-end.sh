@@ -200,6 +200,16 @@ else
 fi
 rm -rf "$contend_dir"
 
+# So far, only the client has connected. It must have kept its token out of the
+# URL, where proxies would log it.
+if ! grep -qi 'Authorization: <redacted>' "$WORK/srv.log"; then
+    say "the token is in the Authorization header" "FAIL: no such header"; failures=1
+elif grep -q 'access_token=' "$WORK/srv.log"; then
+    say "the token is in the Authorization header" "FAIL: it is in the URL"; failures=1
+else
+    say "the token is in the Authorization header" "yes"
+fi
+
 # Requests the server logs rather than serves. The first is a handshake whose
 # Upgrade header went missing, as behind a misconfigured proxy, which is logged
 # at error level. The second is a CONNECT with no Host, which used to fail an
@@ -208,7 +218,7 @@ raw_request() {
     ( exec 3<> "/dev/tcp/localhost/$PORT" && printf "$@" >&3 && timeout_read <&3 ) > /dev/null 2>&1 || true
 }
 timeout_read() { read -r -t 5 _ || true; }
-raw_request 'GET /tessera-sync?access_token=%s HTTP/1.1\r\nHost: localhost\r\nSec-WebSocket-Protocol: io.tessera.sync#1\r\n\r\n' "$SCOPED"
+raw_request 'GET /tessera-sync?access_token=%s HTTP/1.1\r\nHost: localhost\r\nSec-WebSocket-Protocol: io.tessera.sync#2\r\n\r\n' "$SCOPED"
 raw_request 'CONNECT x HTTP/1.1\r\n\r\n'
 
 if ! grep -q 'The HTTP request with the error is' "$WORK/srv.log" \

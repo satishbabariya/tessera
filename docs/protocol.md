@@ -1,4 +1,4 @@
-Tessera sync protocol (version 1)
+Tessera sync protocol (version 2)
 =================================
 
 This is the wire protocol spoken between the Tessera sync client
@@ -6,13 +6,8 @@ This is the wire protocol spoken between the Tessera sync client
 (`tessera-sync-server`). It covers partition-based ("full") sync only: Tessera
 does not carry flexible sync, and nothing in this document describes it.
 
-Version 1 is Tessera's first protocol version. Tessera restarted the numbering
-because no peer from before the fork can connect anyway (see
-[Protocol version](#protocol-version) below). In upstream realm-sync's terms,
-version 1 is realm-sync's version 14 with everything that only flexible sync
-used taken out. The version history in `src/tessera/sync/protocol.hpp` lists
-what that means change by change, and `docs/findings/1-protocol-v1.md` records
-how this document was reconciled with the code.
+[Protocol version](#protocol-version) says how peers agree on a version. The
+version history is in `src/tessera/sync/protocol.hpp`.
 
 The codec that implements this document is `src/tessera/sync/noinst/protocol_codec.{hpp,cpp}`.
 Where the two disagree, the codec is what peers actually speak, and the
@@ -25,9 +20,19 @@ Message framing
 Every message is carried in one binary WebSocket message. A message is a head
 of ASCII tokens separated by single spaces, ending with a newline (`\n`),
 followed by a body of zero or more bytes. The first token names the message.
-Integers in the head are written in decimal. A body's size is always given in
-the head, so the body can hold arbitrary bytes. A peer must reject a message
-with bytes left over after its declared body.
+Integers in the head are written in decimal, and a yes or no is `1` or `0`. A
+body's size is always given in the head, so the body can hold arbitrary bytes.
+
+A peer refuses a message of a kind that it does not know, one whose head has other
+tokens than specified here, and one with bytes left over after its declared body:
+it closes the connection, the server after an [ERROR](#error-1) message with code
+103. So every change to a message needs a new protocol version.
+
+There are two exceptions, which a newer peer can use without a new version. A peer
+ignores keys that it does not know in the JSON body of a
+[LOG_MESSAGE](#log_message). And it treats an [error code](#error-codes) that it
+does not know as an error of the connection or of the session, as `<session ident>`
+says, that has no other meaning.
 
 
 Protocol version
@@ -40,11 +45,10 @@ picks the newest version both sides support and names it in its handshake
 response as `io.tessera.sync#<version>`. If there is none, or the client named
 no version, the server refuses the handshake with `400 Bad Request`.
 
-Version 1 is currently the only version, so both peers send and accept
-`io.tessera.sync#1`. Tokens with any other prefix are ignored. Upstream's
-`com.mongodb.realm-sync#` prefix is not recognised, which is deliberate: a
-realm-sync peer cannot speak this protocol, and a mismatch should fail at the
-handshake rather than in the middle of a session.
+Version 2 is currently the only version, so both peers send and accept
+`io.tessera.sync#2`. Tokens with any other prefix are ignored. A realm-sync peer,
+whose prefix is `com.mongodb.realm-sync#`, cannot speak this protocol, and is
+refused at the handshake rather than in the middle of a session.
 
 
 Example
@@ -89,7 +93,8 @@ Client --> server
 
 ### HTTP REQUEST
 
-    GET <service path>?access_token=<access token> HTTP/1.1
+    GET <service path> HTTP/1.1
+    Authorization: Bearer <access token>
     Connection: Upgrade
     Host: <host name>
     Sec-WebSocket-Key: <websocket key>
@@ -119,11 +124,16 @@ Param: `<access token>` is the user's access token. This is where a
 connection is authenticated: the server verifies the token before it accepts
 the WebSocket handshake, and refuses the handshake with `401 Unauthorized` if
 the token is missing, cannot be verified or has expired. A server that was
-given no public key verifies nothing and accepts any token, including an empty
-one. The token's format is the one `src/tessera/sync/server/access_token.cpp`
+given no public key verifies nothing, and accepts a request without a token. The
+token's format is the one `src/tessera/sync/server/access_token.cpp`
 parses: either a JWT, or a Base64 JSON document and a Base64 signature joined
-by `:`. If `<service path>` already has a query string, the client appends
-`&access_token=` instead. (Upstream called this parameter `baas_at`.)
+by `:`.
+
+A client that cannot set the `Authorization` header, because it is a browser or
+because the header is for a proxy in front of the server, puts the token into the
+query parameter `access_token` of the URL instead. The server looks there if there
+is no `Authorization` header with the scheme `Bearer`. A client that can use the
+header should, because URLs end up in the logs of proxies.
 
 Param: `<host name>` is the host name of the server.
 
@@ -136,9 +146,8 @@ to the application as a connection error.
 
 ### BIND
 
-    head  =  'bind'  <session ident>  <server path size>  <signed user token size>
-                     <need client file ident>  <is subserver>
-    body  =  <server path>  <signed user token>
+    head  =  'bind'  <session ident>  <server path size>  <need client file ident>
+    body  =  <server path>
 
 The client sends a BIND message to start a new server side session. A session
 binds a client side Realm file to a server side Realm.
@@ -167,29 +176,6 @@ different session identifiers.
 Param: (`<server path size>`, `<server path>`) is a string specifying the
 virtual path by which the server identifies the Realm. The syntax of the
 server path is described in docs/server_path.md
-
-Param: (`<signed user token size>`, `<signed user token>`) is always empty
-(size `0`) in version 1. The connection was already authenticated at the
-handshake, by the token in the request URL, and the server authorises each
-BIND against that token and `<server path>`. The field is kept so that the
-message keeps its shape. (Upstream sent a token here too until realm-core
-#5151; see `docs/findings/0b-auth-belongs-at-the-handshake.md`.)
-
-Param: `<is subserver>` is an indication of whether the client acts as a
-subserver in a star topology cluster. If the client acts as a subserver with
-respect to the specified session, `<is subserver>` must be 1. Otherwise it must
-be 0. The server might use this information for auditing / debugging
-purposes. The server might place restrictions on which clients are allowed to
-declare themselves as subservers. From the point of view of this protocol
-specification, a client is allowed to behave as a subserver even though it does
-not declare itself as a subserver. That includes the use of delegated client
-file identifier allocation. On the other hand, a particular implementation of
-the server might choose to grant more rights to subservers than to regular
-clients. (Delegated allocation used a pair of ALLOC messages that version 1
-does not have.) The client is required to be consistent
-in its specification of `<is subserver>`. That is, it is a violation of the
-protocol if a client passes `1` in place of `<is subserver>` for a particular
-client-side file at one time, and `0` at another time.
 
 It is an error if a client sends a BIND message with a session identifier that
 is currently in use by another session associated with the same network
@@ -309,7 +295,7 @@ identifier.
 The client is allowed to send the UNBIND messages before it has sent an
 [IDENT](#ident) message for that session.
 
-If the client receives a session specific [ERROR](#error) message, it is
+If the client receives a session specific [ERROR](#error-1) message, it is
 supposed to respond with an UNBIND message as soon as it gets a chance, and
 before sending any other message specific to that session.
 
@@ -317,22 +303,22 @@ The client is also allowed to end the session at other times by sending an
 UNBIND message.
 
 After the client has sent the UNBIND message, and if it has not already received
-a session specific [ERROR](#error) message, it will eventually receive either
-an [UNBOUND](#unbound), or a session specific [ERROR](#error) message for that
+a session specific [ERROR](#error-1) message, it will eventually receive either
+an [UNBOUND](#unbound), or a session specific [ERROR](#error-1) message for that
 session, marking the ultimate end of that session. The client is allowed to ignore
 any message it receives after it has sent the UNBIND message, unless it is the
-terminating [UNBOUND](#unbound), or session specific [ERROR](#error) message.
+terminating [UNBOUND](#unbound), or session specific [ERROR](#error-1) message.
 
 The server will never send an [UNBOUND](#unbound) message without having first
 received an UNBIND message for that session. Also, the server will never send both
-an [UNBOUND](#unbound), and a session specific [ERROR](#error) message for the same
+an [UNBOUND](#unbound), and a session specific [ERROR](#error-1) message for the same
 session (unless across session revivals).
 
 From the point of view of the client, the *unbinding process* begins when the
 client initiates the sending of the UNBIND message, and ends when the UNBIND
 message has been sent and the client has received either an [UNBOUND](#unbound),
-or a session specific [ERROR](#error) message. Note that if the UNBIND message is
-sent in response to a session specific [ERROR](#error) message, then the unbinding
+or a session specific [ERROR](#error-1) message. Note that if the UNBIND message is
+sent in response to a session specific [ERROR](#error-1) message, then the unbinding
 process ends as soon as the client has sent the UNBIND message.
 
 After the unbinding process has ended, the client is allowed to revive the
@@ -351,7 +337,7 @@ problem has been resolved.
     body  =  [ <changeset entry> ... ]
 
     <changeset entry>  =  <client version>  <server version>  <origin timestamp>
-                          <origin file ident>  <changeset size>  <changeset>
+                          <changeset size>  <changeset>
 
 
 Param: `<is body compressed>` is 0 or 1. It is 0 if the body in uncompressed,
@@ -403,17 +389,12 @@ that was not integrated into the client-side Realm before `<client version>`. In
 general, the client should specify the latest server version that satisfies
 these criteria.
 
-Param: `<timestamp>` is the point in time where these changes were produced by
+Param: `<origin timestamp>` is the point in time where these changes were produced by
 the client, such as when a transaction is committed, measured as the number of
 milliseconds since 2015-01-01T00:00:00Z, not including leap seconds. The client
 is allowed to trust its own real-time clock as a source of this information,
 even if that clock is badly synchronized. FIXME: This needs to be made more
 precise, especially with respect to the *temporal consistency fix*.
-
-Param: `<origin file ident>` must be zero, to indicate a changeset of local
-origin, that is, one introduced by the connected client. Upstream also allowed
-file identifiers allocated for subordinate clients; version 1 has no way to
-allocate those (see [BIND](#bind)), so in practice the value is zero.
 
 The client is not allowed to send UPLOAD messages before it has sent an
 [IDENT](#ident) message for that session.
@@ -474,23 +455,26 @@ network connection. The server may need these for statistics purposes. The value
 must be a nonnegative integer strictly less than 2^63.
 
 
-### JSON_ERROR
+### ERROR
 
-    head  =  'json_error'  <error code>  <message size>  <session ident>
+    head  =  'error'  <session ident>  <error code>  <try again>  <message size>
     body  =  <message>
 
 When the client fails to integrate changesets it downloaded in a session, it
-sends a JSON_ERROR message for that session. After that it sends no further
+sends an ERROR message for that session. After that it sends no further
 UPLOAD or MARK messages in the session; the session stays bound until it is
-unbound in the usual way. The client only sends JSON_ERROR after it has sent
+unbound in the usual way. The client only sends ERROR after it has sent
 [IDENT](#ident).
-
-Param: `<error code>` is one of the [error codes](#error-codes).
 
 Param: `<session ident>` is the session the error concerns.
 
-The body is a JSON object. The client always sets `message`, a human readable
-description of the error. The server logs the message; it does not reply.
+Param: `<error code>` is one of the [error codes](#error-codes) from 200 to 299.
+
+Param: `<try again>` is `0` if the client will not try to integrate the changesets
+again, and `1` if it may.
+
+Param: (`<message size>`, `<message>`) is a human readable description of the error
+(UTF-8). The server logs it, and does not reply.
 
 
 Server --> client
@@ -680,7 +664,7 @@ request message from the client.
     body  =  none
 
 When the server receives an [UNBIND](#unbind) message for a particular session,
-and it has not already sent a session specific [ERROR](#error) message for that
+and it has not already sent a session specific [ERROR](#error-1) message for that
 session, it responds by sending an UNBOUND message. After the server has sent the
 UNBOUND message, and before the session is revived (if ever), the server promises
 to not send any further messages addressed to this session.
@@ -688,7 +672,7 @@ to not send any further messages addressed to this session.
 
 ### ERROR
 
-    head  =  'error'  <error_code>  <message size>  <try again>  <session ident>
+    head  =  'error'  <session ident>  <error code>  <try again>  <message size>
     body  =  <message>
 
 When the server encounters an error that appears to be caused by the connected
@@ -719,7 +703,7 @@ After the server has sent a session specific ERROR message, and until the
 session is revised (if ever) the server promises to not send any other message
 carrying the same session identifier.
 
-A session specific ERROR message with code 208, 209, 210, 211, 217 or 222 means
+A session specific ERROR message with code 208, 209, 210, 211 or 222 means
 that the server and the client-side file no longer have a common history. The
 client must then replace the file with a new download before it can synchronize
 again, which is known as a client reset.
@@ -743,56 +727,19 @@ later.
 After the server has sent an ERROR message, that is not session specific, it
 will shut down the sending side of the connection.
 
-Param: `<error_code>` is a numeric code indicating the servers reason to close
+Param: `<error code>` is a numeric code indicating the servers reason to close
 the connection. See below for a table of defined [error codes](#error-codes).
 
-Param: (`<message_size`, `message`) An optional human readable description of
+Param: (`<message size>`, `<message>`) is an optional human readable description of
 the error (UTF-8).
 
 Param: `<try again>` is a recommendation to the client about the reconnect
-policy. It is `0` if the client should **not** try to reestablish the connection
-later. Otherwise it is `1`.
+policy. It is `0` if the client should **not** try to reestablish the connection,
+or the session, later. Otherwise it is `1`.
 
 Param: When `<session ident>` is nonzero, this error is specific to that
 session.
 
-### JSON_ERROR
-
-    head  =  'json_error'  <error code>  <message size>  <session ident>
-    body  =  <message>
-
-A JSON_ERROR message carries the same information as an [ERROR](#error)
-message, plus instructions for the client, in a JSON body. `<error code>`,
-`<message size>` and `<session ident>` mean what they mean in ERROR, and the
-rules for what the client must do next are the same: after a session-specific
-JSON_ERROR, it sends [UNBIND](#unbind) and no other message for that session.
-
-The body is a JSON object with these keys. The first six are required; a
-JSON_ERROR without them is a protocol violation.
-
-- `message` (string): a human readable description of the error.
-- `tryAgain` (boolean): the same as `<try again>` in ERROR. `false` makes the
-  error fatal.
-- `isRecoveryModeDisabled` (boolean): if the error leads to a client reset,
-  `true` forbids the client from recovering local changes.
-- `shouldClientReset` (boolean): whether the error requires a client reset.
-- `logURL` (string): a URL for the server's logs about this error. May be
-  empty.
-- `action` (string): what the client must do. One of `ProtocolViolation`,
-  `ApplicationBug`, `Warning`, `Transient`, `DeleteRealm`, `ClientReset`,
-  `ClientResetNoRecovery`, `RefreshUser`, `RefreshLocation` and `LogOutUser`.
-  The client treats any other value as `ApplicationBug`.
-- `backoffIntervalSec`, `backoffMaxDelaySec`, `backoffMultiplier` (integers,
-  optional, all three or none): how long the client should wait before it
-  reconnects, overriding its own backoff.
-- `rejectedUpdates` (array, optional): for error 231 (compensating write), one
-  object per write the server undid, each with `reason` (string), `table`
-  (string) and `pk` (the Base64-encoded primary key). When it is present,
-  `rejectedClientVersion` (integer) is required, and
-  `compensatingWriteServerVersion` (integer) is optional.
-
-The Tessera server sends ERROR, not JSON_ERROR; JSON_ERROR is what a server
-uses when it needs the client to take a particular action.
 
 ### PONG
 
@@ -821,7 +768,7 @@ log message. This value can be `0` if the log message applies to the connection.
 
 The body of the message is required and will be in JSON format with the following keys
 currently supported:
-    - `co_id` is a string value that identifies the connection on the server, so that
+    - `connection_id` is a string value that identifies the connection on the server, so that
       client and server logs can be matched up. This value is optional, but cannot be empty.
       The client puts it in its log when first received and in every subsequent server log
       message output.
@@ -829,88 +776,54 @@ currently supported:
       message by the client. Valid values are: `fatal`, `error`, `warn`, `info`, `detail`,
       `debug`, and `trace`. This value is optional and will default to `debug` if empty or not
       provided.
-    - `msg` is a string value containing the server log message to be output in the client
+    - `message` is a string value containing the server log message to be output in the client
       debug log. This value is optional and nothing will be added to the client debug log if
       empty or not provided.
 
-The Tessera server sends `co_id` in its first LOG_MESSAGE on a connection.
+The Tessera server sends `connection_id` in its first LOG_MESSAGE on a connection.
 
 Error codes
 -----------
 
-The codes carried by [ERROR](#error) and [JSON_ERROR](#json_error) messages.
-They are also `realm_sync_errno_connection` and `realm_sync_errno_session` in
+The codes carried by ERROR messages, [from the client](#error) and
+[from the server](#error-1). They are also
+`realm_sync_errno_connection` and `realm_sync_errno_session` in
 `src/tessera/error_codes.h`, and `ProtocolError` in
 `src/tessera/sync/protocol.hpp`.
 
-Some codes are not part of version 1. A server speaking version 1 must not send
-them, and the numbers will not be reused for anything else. They are marked
-below: *flexible sync* for codes that only flexible sync used, and *obsolete*
-for codes whose message or feature no longer exists. The flexible-sync codes
-are gone from the code as well, so a Tessera client does not recognise them.
+### Connection level errors
 
-### Connection level and protocol errors
-
-| Code | Description | Version 1
-|------|-------------|----------
+| Code | Description |
+|------|-------------|
 | 100  | Connection closed (no error) |
 | 101  | Other connection level error |
-| 102  | Unknown type of input message |
-| 103  | Bad syntax in input message head |
-| 104  | Limits exceeded in input message |
-| 105  | Wrong protocol version | obsolete: versions are negotiated at the handshake
-| 106  | Bad session identifier in input message |
+| 103  | Bad syntax in a message, or unknown message |
+| 104  | Limits exceeded in a message |
+| 106  | Bad session identifier in a message |
 | 107  | Overlapping reuse of session identifier (BIND) |
 | 108  | Client file bound in other session (IDENT) |
-| 109  | Bad input message order |
-| 110  | Error in decompression (UPLOAD) |
-| 111  | Bad syntax in a changeset header (UPLOAD) |
-| 112  | Bad size specified in changeset header (UPLOAD) |
-| 113  | Connected with wrong wire protocol, should switch to FLX sync | flexible sync
-| 114  | Connected with wrong wire protocol, should switch to PBS | flexible sync
-
-Code 199 is reserved as an "unknown connection error" in tests.
+| 109  | Bad message order |
 
 ### Session level errors
 
-| Code | Description | Version 1
-|------|-------------|----------
-| 200  | Session closed (no error) |
+| Code | Description |
+|------|-------------|
 | 201  | Other session level error |
-| 202  | Access token expired |
-| 203  | Bad user authentication (BIND) |
-| 204  | Illegal Realm path (BIND) |
-| 205  | No such Realm (BIND) |
+| 202  | Access token expired (BIND, UPLOAD) |
+| 204  | Illegal server path (BIND) |
 | 206  | Permission denied (BIND, UPLOAD) |
-| 207  | Bad server file identifier (IDENT) | obsolete
 | 208  | Bad client file identifier (IDENT) |
 | 209  | Bad server version (IDENT, UPLOAD) |
 | 210  | Bad client version (IDENT, UPLOAD) |
 | 211  | Diverging histories (IDENT) |
-| 212  | Bad changeset (UPLOAD) |
-| 214  | Partial sync disabled (BIND) | obsolete: query-based sync was removed upstream
-| 215  | Unsupported session-level feature |
-| 216  | Bad origin file identifier (UPLOAD) |
-| 217  | Synchronization no longer possible for client-side file |
-| 218  | Server file was deleted while session was bound to it |
-| 219  | Client file has been blacklisted (IDENT) |
-| 220  | User has been blacklisted (BIND) |
-| 221  | Serialized transaction before upload completion | obsolete: there is no TRANSACT message
-| 222  | Client file has expired |
-| 223  | User mismatch for client file identifier (IDENT) |
-| 224  | Too many sessions in connection (BIND) |
-| 225  | Invalid schema change (UPLOAD) |
-| 226  | Client query is invalid or malformed | flexible sync
-| 227  | Client tried to create an object that already exists outside their view (UPLOAD) |
-| 228  | Server permissions for this file ident have changed since the last time it was used (IDENT) |
-| 229  | Client tried to open a session before initial sync is complete (BIND) |
-| 230  | Client attempted a write that is disallowed by permissions; requires client reset (UPLOAD) |
-| 231  | Client attempted a write that is disallowed by permissions, and the server undid it; see `rejectedUpdates` in [JSON_ERROR](#json_error) (UPLOAD) |
-| 232  | Server migrated from PBS to FLX | flexible sync
-| 233  | Bad progress information (ERROR) |
-| 234  | Server rolled back to PBS after FLX migration | flexible sync
-| 235  | Client opened a session with an invalid schema version | flexible sync
-| 236  | Client opened a session with a new schema version | flexible sync
+| 212  | Bad changeset (UPLOAD, DOWNLOAD) |
+| 222  | Client file has expired (IDENT, UPLOAD) |
+| 233  | Bad progress information (DOWNLOAD), from the client only |
 
-Code 213 is unassigned. Code 299 is reserved as an "unknown session error" in
-tests.
+### Numbers that are not to be used
+
+102, 105, 110 to 114, 200, 203, 205, 207, 213 to 221, 223 to 232, and 234 to 236
+had a meaning in realm-sync or in version 1. No Tessera peer had a reason to
+send them. New codes take other numbers.
+
+Codes 199 and 299 are reserved as an "unknown error" in tests.

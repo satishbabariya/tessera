@@ -196,7 +196,7 @@ ServerHistory::IntegratableChangesets upload(file_ident_type client, version_typ
     UploadCursor cursor{client_version, server_version};
     ServerHistory::IntegratableChangesets result;
     auto& list = result[client];
-    list.changesets.emplace_back(client, 1, 0, cursor, BinaryData{changeset.data(), changeset.size()});
+    list.changesets.emplace_back(client, 1, cursor, BinaryData{changeset.data(), changeset.size()});
     list.upload_progress = cursor;
     list.locked_server_version = server_version;
     return result;

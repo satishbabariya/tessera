@@ -7,23 +7,33 @@ namespace tessera::_impl {
 
 using OutputBuffer = util::ResettableExpandableBufferOutputStream;
 
-// Client protocol
+namespace {
 
-void ClientProtocol::make_pbs_bind_message(int protocol_version, OutputBuffer& out, session_ident_type session_ident,
-                                           const std::string& server_path, const std::string& signed_user_token,
-                                           bool need_client_file_ident, bool is_subserver)
+// ERROR is the same message in both directions
+void write_error_message(OutputBuffer& out, sync::session_ident_type session_ident, sync::ProtocolError error_code,
+                         bool try_again, std::string_view message)
 {
-    static_cast<void>(protocol_version);
-    out << "bind " << session_ident << " " << server_path.size() << " " << signed_user_token.size() << " "
-        << int(need_client_file_ident) << " " << int(is_subserver) << "\n"; // Throws
+    out << "error " << session_ident << " " << int(error_code) << " " << int(try_again) << " " << message.size()
+        << "\n";                               // Throws
+    out.write(message.data(), message.size()); // Throws
     TESSERA_ASSERT(!out.fail());
-
-    out.write(server_path.data(), server_path.size());             // Throws
-    out.write(signed_user_token.data(), signed_user_token.size()); // Throws
 }
 
-void ClientProtocol::make_pbs_ident_message(OutputBuffer& out, session_ident_type session_ident,
-                                            SaltedFileIdent client_file_ident, const SyncProgress& progress)
+} // unnamed namespace
+
+// Client protocol
+
+void ClientProtocol::make_bind_message(OutputBuffer& out, session_ident_type session_ident,
+                                       std::string_view server_path, bool need_client_file_ident)
+{
+    out << "bind " << session_ident << " " << server_path.size() << " " << int(need_client_file_ident)
+        << "\n";                                       // Throws
+    out.write(server_path.data(), server_path.size()); // Throws
+    TESSERA_ASSERT(!out.fail());
+}
+
+void ClientProtocol::make_ident_message(OutputBuffer& out, session_ident_type session_ident,
+                                        SaltedFileIdent client_file_ident, const SyncProgress& progress)
 {
     out << "ident " << session_ident << " " << client_file_ident.ident << " " << client_file_ident.salt << " "
         << progress.download.server_version << " " << progress.download.last_integrated_client_version << " "
@@ -31,11 +41,10 @@ void ClientProtocol::make_pbs_ident_message(OutputBuffer& out, session_ident_typ
     TESSERA_ASSERT(!out.fail());
 }
 
-void ClientProtocol::make_json_error_message(OutputBuffer& out, session_ident_type session, int error_code,
-                                             std::string_view error_body)
+void ClientProtocol::make_error_message(OutputBuffer& out, session_ident_type session_ident,
+                                        sync::ProtocolError error_code, bool try_again, std::string_view message)
 {
-    out << "json_error " << error_code << " " << error_body.size() << " " << session << "\n" << error_body; // throws
-    TESSERA_ASSERT(!out.fail());
+    write_error_message(out, session_ident, error_code, try_again, message); // Throws
 }
 
 ClientProtocol::UploadMessageBuilder::UploadMessageBuilder(
@@ -50,12 +59,11 @@ ClientProtocol::UploadMessageBuilder::UploadMessageBuilder(
 
 void ClientProtocol::UploadMessageBuilder::add_changeset(version_type client_version, version_type server_version,
                                                          timestamp_type origin_timestamp,
-                                                         file_ident_type origin_file_ident,
                                                          ChunkedBinaryData changeset)
 {
-    m_body_buffer << client_version << " " << server_version << " " << origin_timestamp << " " << origin_file_ident
-                  << " " << changeset.size() << " "; // Throws
-    changeset.write_to(m_body_buffer);               // Throws
+    m_body_buffer << client_version << " " << server_version << " " << origin_timestamp << " " << changeset.size()
+                  << " ";              // Throws
+    changeset.write_to(m_body_buffer); // Throws
     TESSERA_ASSERT(!m_body_buffer.fail());
 
     ++m_num_changesets;
@@ -143,12 +151,6 @@ void ServerProtocol::make_ident_message(int protocol_version, OutputBuffer& out,
     out << "ident " << session_ident << " " << client_file_ident << " " << client_file_ident_salt << "\n"; // Throws
 }
 
-void ServerProtocol::make_alloc_message(OutputBuffer& out, session_ident_type session_ident,
-                                        file_ident_type file_ident)
-{
-    out << "alloc " << session_ident << " " << file_ident << "\n"; // Throws
-}
-
 
 /// insert_single_changeset_download_message() inserts a single changeset and
 /// the associated meta data into the output buffer.
@@ -229,15 +231,10 @@ void ServerProtocol::make_mark_message(OutputBuffer& out, session_ident_type ses
 }
 
 
-void ServerProtocol::make_error_message(int protocol_version, OutputBuffer& out, sync::ProtocolError error_code,
-                                        const char* message, std::size_t message_size, bool try_again,
-                                        session_ident_type session_ident)
+void ServerProtocol::make_error_message(OutputBuffer& out, session_ident_type session_ident,
+                                        sync::ProtocolError error_code, bool try_again, std::string_view message)
 {
-    static_cast<void>(protocol_version);
-    sync::ProtocolError error_code_2 = error_code;
-    out << "error " << int(error_code_2) << " " << message_size << " " << int(try_again) << " " << session_ident
-        << "\n";                      // Throws
-    out.write(message, message_size); // Throws
+    write_error_message(out, session_ident, error_code, try_again, message); // Throws
 }
 
 
@@ -247,37 +244,16 @@ void ServerProtocol::make_pong(OutputBuffer& out, milliseconds_type timestamp)
 }
 
 void ServerProtocol::make_log_message(OutputBuffer& out, util::Logger::Level level, std::string message,
-                                      session_ident_type sess_id, std::optional<std::string> co_id)
+                                      session_ident_type sess_id, std::optional<std::string> connection_id)
 {
     nlohmann::json log_msg_json;
     log_msg_json["level"] = util::Logger::level_to_string(level);
-    log_msg_json["msg"] = message;
-    if (co_id) {
-        log_msg_json["co_id"] = *co_id;
+    log_msg_json["message"] = message;
+    if (connection_id) {
+        log_msg_json["connection_id"] = *connection_id;
     }
     std::string json_data_stg = log_msg_json.dump();
     out << "log_message " << sess_id << " " << json_data_stg.length() << "\n" << json_data_stg;
-}
-
-std::string make_authorization_header(const std::string& signed_user_token)
-{
-    return "Bearer " + signed_user_token;
-}
-
-
-util::Optional<StringData> parse_authorization_header(const std::string& authorization_header)
-{
-    StringData prefix = "Bearer ";
-    // Token contains at least three characters. Stricter checks are possible, but do
-    // not belong here.
-    if (authorization_header.size() < prefix.size() + 4)
-        return util::none;
-
-    if (authorization_header.compare(0, prefix.size(), prefix) != 0)
-        return util::none;
-
-    std::size_t token_size = authorization_header.size() - prefix.size();
-    return StringData{authorization_header.data() + prefix.size(), token_size};
 }
 
 } // namespace tessera::_impl

@@ -4,8 +4,28 @@
 
 ### Breaking changes
 
-This release removes what the API had only for MongoDB's App Services, which Tessera
-never had. The sync protocol and the file formats are as they were.
+This release removes what the API and the sync protocol had only for MongoDB's App
+Services, which Tessera never had. The file formats are as they were.
+
+**Upgrade clients and servers together.** The sync protocol is version 2, and there is
+no version that both 0.12.0 and this release speak. The server refuses other clients
+with "400 Bad Request" at the handshake. Changes that were not uploaded yet stay in the
+client's file, and are uploaded after the upgrade.
+
+* The protocol lost the fields that were always empty, and has one message for errors
+  instead of two. A message with something left over at its end is refused. See
+  [docs/protocol.md](docs/protocol.md).
+* The access token is in the header `Authorization: Bearer <token>` of the handshake.
+  It was in the URL, which proxies log. It still is in a browser, which cannot set the
+  header, and if you set `Authorization` in `custom_http_headers` yourself. A proxy in
+  front of the server must pass the header on. If you have your own
+  `SyncSocketProvider`, send `WebSocketEndpoint::access_token` as this header, or
+  connect to `path_with_access_token()`; `path` does not contain the token any more.
+* `SyncError` lost `simple_message` (use `status.reason()`), `logURL` and
+  `compensating_writes_info`. The error codes `SyncCompensatingWrite`,
+  `SyncServerPermissionsChanged`, `SyncUserMismatch` and `SyncWriteNotAllowed` are gone,
+  and so are 25 values of `sync::ProtocolError`. No Tessera server caused them.
+  `ProtocolError::illegal_realm_path` is `illegal_server_path`.
 
 * `SyncManager::set_sync_route(url, verified)` is `set_server_url(url)`, and
   `sync_route()` is `server_url()`. There is no `verified` any more: the client
@@ -44,6 +64,8 @@ never had. The sync protocol and the file formats are as they were.
 * A client whose server answers with 301 or 308 (moved permanently) stops with a
   fatal `SyncConnectFailed` that says so. It tried again without telling anyone.
 * Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
+* A client no longer takes an unknown error of the connection for a violation of the
+  protocol. It does what the server says about trying again.
 
 ## 0.12.0 (2026-12-30)
 

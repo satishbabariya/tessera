@@ -3,6 +3,7 @@
 #include <condition_variable>
 
 #include <tessera/binary_data.hpp>
+#include <tessera/sync/socket_provider.hpp>
 #include <tessera/sync/server/crypto_server.hpp>
 #include <tessera/sync/client.hpp>
 #include <tessera/sync/server/access_token.hpp>
@@ -339,6 +340,43 @@ TEST(Sync_Auth_APathScopedTokenIsRefusedElsewhere)
 }
 
 
+// The token is normally in the Authorization header. If the application needs
+// that header for something else, such as a proxy with a password, or if it is a
+// browser that cannot set it, the token is in the URL.
+TEST(Sync_Auth_TheTokenGoesInTheUrlIfTheHeaderIsTaken)
+{
+    TEST_DIR(dir);
+    TEST_CLIENT_DB(db);
+    bool did_fail = false;
+    {
+        fixtures::ClientServerFixture fixture(dir, test_context);
+        fixture.set_client_side_error_handler([&](Status, bool) {
+            did_fail = true;
+            fixture.stop();
+        });
+        fixture.start();
+        Session::Config config;
+        config.signed_user_token = fixtures::g_signed_test_user_token_for_path;
+        config.custom_http_headers["authorization"] = "Basic dXNlcjpwYXNzd29yZA==";
+        Session session = fixture.make_session(db, "/valid", std::move(config));
+        session.wait_for_download_complete_or_client_stopped();
+    }
+    CHECK_NOT(did_fail);
+}
+
+
+TEST(Sync_Auth_PathWithAccessToken)
+{
+    WebSocketEndpoint endpoint;
+    endpoint.path = "/tessera-sync";
+    CHECK_EQUAL(endpoint.path_with_access_token(), "/tessera-sync");
+    endpoint.access_token = "abc";
+    CHECK_EQUAL(endpoint.path_with_access_token(), "/tessera-sync?access_token=abc");
+    endpoint.path = "/tessera-sync?a=b";
+    CHECK_EQUAL(endpoint.path_with_access_token(), "/tessera-sync?a=b&access_token=abc");
+}
+
+
 TEST(Sync_Auth_APathScopedTokenWorksOnItsOwnPath)
 {
     TEST_DIR(dir);
@@ -423,7 +461,7 @@ TEST(Sync_Auth_AReadOnlyTokenMayStillBindAndDownload)
 // A server given no public key can verify nothing, so it authenticates nobody.
 // It must therefore not demand a token either -- and the case that matters is
 // not an unsigned token but *no* token, because a client whose access token is
-// being refreshed sends `?access_token=` with an empty value.
+// being refreshed has none to show.
 //
 // This is the shape that hung ObjectStoreTests. The keyless branch used to be
 // reached by way of the invalid_signature that verify_access_token reports when
@@ -442,7 +480,7 @@ TEST(Sync_Auth_AKeylessServerAcceptsAClientWithNoToken)
         fixtures::ClientServerFixture::Config config;
         config.server_public_key_path = {}; // keyless
         fixtures::ClientServerFixture fixture(dir, test_context, std::move(config));
-        fixture.default_the_user_token = false; // send `?access_token=` with nothing after it
+        fixture.default_the_user_token = false;
         fixture.set_client_side_error_handler([&](Status, bool) {
             did_fail = true;
             fixture.stop();
@@ -482,8 +520,8 @@ TEST(Sync_Auth_AVerifyingServerRejectsAClientWithNoToken)
 // The handshake can only answer "is this token valid *now*". A connection then
 // stays open, and until these tests the answer was never asked again: a session
 // bound with a token expiring a second later kept every privilege it had for as
-// long as the socket lived. The credential travels on the WebSocket URL rather
-// than in a protocol message -- upstream removed REFRESH in realm-core #5151 --
+// long as the socket lived. The credential travels in the WebSocket handshake
+// rather than in a protocol message -- upstream removed REFRESH in realm-core #5151 --
 // so nothing after the upgrade had any reason to look at the clock.
 //
 // Sending token_expired is only survivable because of the mapping added in
