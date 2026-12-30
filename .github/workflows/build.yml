@@ -88,7 +88,7 @@ jobs:
       # a layering violation should not wait on a full build to be reported.
       - name: Invariant checks
         run: |
-          tools/check-copyright-notices.sh 545
+          tools/check-copyright-notices.sh 543
           tools/check-no-vendor-hosts.sh
           tools/check-actions-are-pinned.sh
           tools/check-layering.sh
