@@ -21,7 +21,7 @@
 #include <tessera/object-store/binding_context.hpp>
 #include <tessera/object-store/impl/collection_notifier.hpp>
 #include <tessera/object-store/index_set.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/db.hpp>
 
@@ -71,8 +71,8 @@ KVOAdapter::KVOAdapter(std::vector<BindingContext::ObserverState>& observers, Bi
     std::sort(begin(tables_needed), end(tables_needed));
     tables_needed.erase(std::unique(begin(tables_needed), end(tables_needed)), end(tables_needed));
 
-    auto realm = context->realm.lock();
-    auto& group = realm->read_group();
+    auto database = context->database.lock();
+    auto& group = database->read_group();
     for (auto& observer : observers) {
         auto table = group.get_table(TableKey(observer.table_key));
         for (auto key : table->get_column_keys()) {
@@ -242,7 +242,7 @@ public:
         return true;
     }
 
-    // Removing or renaming things while a Realm is open is never supported
+    // Removing or renaming things while a database is open is never supported
     bool erase_class(TableKey)
     {
         schema_error();
@@ -538,7 +538,7 @@ void advance_with_notifications(BindingContext* context, const std::shared_ptr<T
         if (context && old_version != new_version)
             context->did_change({}, {});
         // Each of these places where we call back to the user could close the
-        // Realm. Just return early if that happens.
+        // database. Just return early if that happens.
         if (sg->get_transact_stage() == DB::transact_Ready)
             return;
         if (context)

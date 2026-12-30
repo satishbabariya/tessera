@@ -18,14 +18,14 @@
 
 #include <tessera/object-store/sync/async_open_task.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
 #include <tessera/object-store/thread_safe_reference.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
 namespace tessera {
 
-AsyncOpenTask::AsyncOpenTask(Private, std::shared_ptr<_impl::RealmCoordinator> coordinator,
+AsyncOpenTask::AsyncOpenTask(Private, std::shared_ptr<_impl::DatabaseCoordinator> coordinator,
                              std::shared_ptr<tessera::SyncSession> session)
     : m_coordinator(coordinator)
     , m_session(session)
@@ -42,7 +42,7 @@ void AsyncOpenTask::start(AsyncOpenCallback callback)
 
     std::shared_ptr<AsyncOpenTask> self(shared_from_this());
     session->wait_for_download_completion([callback = std::move(callback), self, this](Status status) mutable {
-        std::shared_ptr<_impl::RealmCoordinator> coordinator;
+        std::shared_ptr<_impl::DatabaseCoordinator> coordinator;
         {
             util::CheckedLockGuard lock(m_mutex);
             if (!m_session)
@@ -121,7 +121,7 @@ void AsyncOpenTask::unregister_download_progress_notifier(uint64_t token)
 }
 
 void AsyncOpenTask::async_open_complete(AsyncOpenCallback&& callback,
-                                        std::shared_ptr<_impl::RealmCoordinator> coordinator, Status status)
+                                        std::shared_ptr<_impl::DatabaseCoordinator> coordinator, Status status)
 {
     {
         util::CheckedLockGuard lock(m_mutex);
@@ -136,14 +136,14 @@ void AsyncOpenTask::async_open_complete(AsyncOpenCallback&& callback,
     }
 
     if (status.is_ok()) {
-        ThreadSafeReference realm;
+        ThreadSafeReference database;
         try {
-            realm = coordinator->get_unbound_realm();
+            database = coordinator->get_unbound_database();
         }
         catch (...) {
             return callback({}, std::current_exception());
         }
-        return callback(std::move(realm), nullptr);
+        return callback(std::move(database), nullptr);
     }
     return callback({}, std::make_exception_ptr(Exception(status)));
 }

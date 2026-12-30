@@ -31,7 +31,7 @@
 #include <tessera/object-store/object.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <tessera/group.hpp>
@@ -95,7 +95,7 @@ class CreatePolicyRecordingContext {
 public:
     CreatePolicyRecordingContext(CreatePolicyRecordingContext&, Obj, Property const&) {}
     CreatePolicyRecordingContext() = default;
-    CreatePolicyRecordingContext(std::shared_ptr<Realm>, const ObjectSchema*) {}
+    CreatePolicyRecordingContext(std::shared_ptr<Database>, const ObjectSchema*) {}
 
     util::Optional<std::any> value_for_property(std::any&, const Property&, size_t) const
     {
@@ -156,7 +156,7 @@ public:
 
 TEST_CASE("object") {
     using namespace std::string_literals;
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
@@ -287,8 +287,8 @@ TEST_CASE("object") {
          }},
     };
     config.schema_version = 0;
-    auto r = Realm::get_shared_realm(config);
-    auto& coordinator = *_impl::RealmCoordinator::get_coordinator(config.path);
+    auto r = Database::get_shared_database(config);
+    auto& coordinator = *_impl::DatabaseCoordinator::get_coordinator(config.path);
 
     TestContext d(r);
     auto create = [&](std::any&& value, CreatePolicy policy = CreatePolicy::ForceCreate) {
@@ -320,7 +320,7 @@ TEST_CASE("object") {
             table->create_object_with_primary_key(pks[i]).set("value 1", i).set("value 2", i);
         r->commit_transaction();
 
-        auto r2 = coordinator.get_realm();
+        auto r2 = coordinator.get_database();
 
         CollectionChangeSet change;
         auto obj = *table->begin();
@@ -378,7 +378,7 @@ TEST_CASE("object") {
                     change = std::move(c);
                 },
                 {});
-            // Delete via a different Realm as begin_transaction() will wait
+            // Delete via a different database as begin_transaction() will wait
             // for the notifier to run
             r2->begin_transaction();
             r2->read_group().get_table("class_table")->begin()->remove();
@@ -1773,10 +1773,10 @@ TEST_CASE("object") {
 
     SECTION("create only requires properties explicitly in the schema") {
         config.schema = Schema{{"all types", {{"_id", PropertyType::Int, Property::IsPrimary{true}}}}};
-        auto subset_realm = Realm::get_shared_realm(config);
-        subset_realm->begin_transaction();
-        REQUIRE_NOTHROW(Object::create(d, subset_realm, "all types", std::any(AnyDict{{"_id", INT64_C(123)}})));
-        subset_realm->commit_transaction();
+        auto subset_database = Database::get_shared_database(config);
+        subset_database->begin_transaction();
+        REQUIRE_NOTHROW(Object::create(d, subset_database, "all types", std::any(AnyDict{{"_id", INT64_C(123)}})));
+        subset_database->commit_transaction();
 
         r->refresh();
         auto obj = *r->read_group().get_table("class_all types")->begin();
@@ -2018,8 +2018,8 @@ TEST_CASE("object") {
         v2["array 1"] = AnyVector{AnyDict{{"_id", INT64_C(3)}, {"value", INT64_C(1)}}};
         v2["array 2"] = AnyVector{AnyDict{{"_id", INT64_C(4)}, {"value", INT64_C(2)}}};
 
-        auto r1 = Realm::get_shared_realm(config1);
-        auto r2 = Realm::get_shared_realm(config2);
+        auto r1 = Database::get_shared_database(config1);
+        auto r2 = Database::get_shared_database(config2);
 
         TestContext c1(r1);
         TestContext c2(r2);
@@ -2054,7 +2054,7 @@ TEST_CASE("object") {
 
 TEST_CASE("Multithreaded object notifications") {
     InMemoryTestFile config;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{"object", {{"value", PropertyType::Int}}}});
 
     r->begin_transaction();
@@ -2075,7 +2075,7 @@ TEST_CASE("Multithreaded object notifications") {
     JoiningThread thread([&] {
         // Not actually frozen, but we need to disable thread-checks for libuv platforms
         config.scheduler = util::Scheduler::make_frozen(VersionID());
-        auto r = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
         auto obj = *r->read_group().get_table("class_object")->begin();
         for (int i = 0; i <= end_value; ++i) {
             r->begin_transaction();
@@ -2132,13 +2132,13 @@ TEST_CASE("Embedded Object") {
     config.schema_mode = SchemaMode::Automatic;
     config.schema = schema;
 
-    auto realm = Realm::get_shared_realm(config);
-    CppContext ctx(realm);
+    auto database = Database::get_shared_database(config);
+    CppContext ctx(database);
 
     auto create = [&](std::any&& value, CreatePolicy policy = CreatePolicy::UpdateAll) {
-        realm->begin_transaction();
-        auto obj = Object::create(ctx, realm, *realm->schema().find("all types"), value, policy);
-        realm->commit_transaction();
+        database->begin_transaction();
+        auto obj = Object::create(ctx, database, *database->schema().find("all types"), value, policy);
+        database->commit_transaction();
         return obj;
     };
 
@@ -2167,24 +2167,24 @@ TEST_CASE("Embedded Object") {
         });
 
         SECTION("throws when given a managed object") {
-            realm->begin_transaction();
+            database->begin_transaction();
             REQUIRE_EXCEPTION(obj.set_property_value(ctx, "object", obj.get_property_value<std::any>(ctx, "object")),
                               InvalidArgument, "Cannot set a link to an existing managed embedded object");
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("replaces object when given a dictionary and CreatePolicy::UpdateAll") {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto old_linked = util::any_cast<Object>(obj.get_property_value<std::any>(ctx, "object"));
             obj.set_property_value(ctx, "object", std::any(AnyDict{{"value", INT64_C(40)}}));
             auto new_linked = util::any_cast<Object>(obj.get_property_value<std::any>(ctx, "object"));
             REQUIRE_FALSE(old_linked.is_valid());
             REQUIRE(new_linked.get_obj().get<int64_t>("value") == 40);
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("mutates existing object when given a dictionary and CreatePolicy::UpdateModified") {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto old_linked = util::any_cast<Object>(obj.get_property_value<std::any>(ctx, "object"));
             obj.set_property_value(ctx, "object", std::any(AnyDict{{"value", INT64_C(40)}}),
                                    CreatePolicy::UpdateModified);
@@ -2192,17 +2192,17 @@ TEST_CASE("Embedded Object") {
             REQUIRE(old_linked.is_valid());
             REQUIRE(old_linked.get_obj() == new_linked.get_obj());
             REQUIRE(new_linked.get_obj().get<int64_t>("value") == 40);
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("can set embedded link to null") {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto old_linked = util::any_cast<Object>(obj.get_property_value<std::any>(ctx, "object"));
             obj.set_property_value(ctx, "object", std::any());
             auto new_linked = obj.get_property_value<std::any>(ctx, "object");
             REQUIRE_FALSE(old_linked.is_valid());
             REQUIRE_FALSE(new_linked.has_value());
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
     }
 
@@ -2211,22 +2211,22 @@ TEST_CASE("Embedded Object") {
             {"_id", INT64_C(1)},
             {"array", AnyVector{AnyDict{{"value", INT64_C(1)}}, AnyDict{{"value", INT64_C(2)}}}},
         });
-        List list(realm, obj.get_obj().get_linklist("array"));
+        List list(database, obj.get_obj().get_linklist("array"));
         auto obj2 = create(AnyDict{
             {"_id", INT64_C(2)},
             {"array", AnyVector{AnyDict{{"value", INT64_C(1)}}, AnyDict{{"value", INT64_C(2)}}}},
         });
-        List list2(realm, obj2.get_obj().get_linklist("array"));
+        List list2(database, obj2.get_obj().get_linklist("array"));
 
         SECTION("throws when given a managed object") {
-            realm->begin_transaction();
+            database->begin_transaction();
             REQUIRE_THROWS_WITH(obj.set_property_value(ctx, "array", std::any{AnyVector{list2.get(0)}}),
                                 "Cannot add an existing managed embedded object to a List.");
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("replaces objects when given a dictionary and CreatePolicy::UpdateAll") {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto old_obj_1 = list.get(0);
             auto old_obj_2 = list.get(1);
             obj.set_property_value(ctx, "array",
@@ -2239,11 +2239,11 @@ TEST_CASE("Embedded Object") {
             REQUIRE(list.get(0).get<int64_t>("value") == 1);
             REQUIRE(list.get(1).get<int64_t>("value") == 2);
             REQUIRE(list.get(2).get<int64_t>("value") == 3);
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("mutates existing objects when given a dictionary and CreatePolicy::UpdateModified") {
-            realm->begin_transaction();
+            database->begin_transaction();
             auto old_obj_1 = list.get(0);
             auto old_obj_2 = list.get(1);
             obj.set_property_value(ctx, "array",
@@ -2256,14 +2256,14 @@ TEST_CASE("Embedded Object") {
             REQUIRE(old_obj_1.get<int64_t>("value") == 1);
             REQUIRE(old_obj_2.get<int64_t>("value") == 2);
             REQUIRE(list.get(2).get<int64_t>("value") == 3);
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
 
         SECTION("clears list when given null") {
-            realm->begin_transaction();
+            database->begin_transaction();
             obj.set_property_value(ctx, "array", std::any());
             REQUIRE(list.size() == 0);
-            realm->cancel_transaction();
+            database->cancel_transaction();
         }
     }
 
@@ -2274,8 +2274,8 @@ TEST_CASE("Embedded Object") {
             {"array", AnyVector{AnyDict{{"value", INT64_C(20)}}, AnyDict{{"value", INT64_C(30)}}}},
         });
 
-        auto array_table = realm->read_group().get_table("class_array target");
-        Results result(realm, array_table);
+        auto array_table = database->read_group().get_table("class_array target");
+        Results result(database, array_table);
 
         bool obj_callback_called = false;
         auto token = obj.add_notification_callback([&](CollectionChangeSet) {
@@ -2285,7 +2285,7 @@ TEST_CASE("Embedded Object") {
         auto token1 = result.add_notification_callback([&](CollectionChangeSet) {
             list_callback_called = true;
         });
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
 
         // Update with identical value
         create(
@@ -2297,7 +2297,7 @@ TEST_CASE("Embedded Object") {
 
         obj_callback_called = false;
         list_callback_called = false;
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
         REQUIRE(!obj_callback_called);
         REQUIRE(!list_callback_called);
 
@@ -2311,7 +2311,7 @@ TEST_CASE("Embedded Object") {
 
         obj_callback_called = false;
         list_callback_called = false;
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
         REQUIRE(!obj_callback_called);
         REQUIRE(list_callback_called);
     }
@@ -2323,7 +2323,7 @@ TEST_CASE("Embedded Object") {
             {"array", AnyVector{AnyDict{{"value", INT64_C(20)}}, AnyDict{{"value", INT64_C(30)}}}},
         });
 
-        CppContext ctx(realm);
+        CppContext ctx(database);
         auto child = util::any_cast<Object>(parent.get_property_value<std::any>(ctx, "object"));
 
         int calls = 0;
@@ -2332,13 +2332,13 @@ TEST_CASE("Embedded Object") {
                 REQUIRE_INDICES(c.deletions, 0);
             }
         });
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
         REQUIRE(calls == 1);
 
-        realm->begin_transaction();
+        database->begin_transaction();
         parent.get_obj().remove();
-        realm->commit_transaction();
-        advance_and_notify(*realm);
+        database->commit_transaction();
+        advance_and_notify(*database);
         REQUIRE(calls == 2);
     }
 }
@@ -2355,7 +2355,7 @@ TEST_CASE("Typed Object") {
                                 {"_id", PropertyType::Int, Property::IsPrimary{true}},
                                 {"string", PropertyType::String},
                             }}};
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     UnmanagedObject unmanaged{"StringObject", AnyDict{{"_id", INT64_C(2)}, {"string", std::string("hello")}}};
@@ -2429,9 +2429,9 @@ TEST_CASE("KeyPath generation - star notation") {
     config.schema_mode = SchemaMode::Automatic;
     config.schema = schema;
 
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
 
-    auto kpa = realm->create_key_path_array("Person", {"*.*.*"});
+    auto kpa = database->create_key_path_array("Person", {"*.*.*"});
     CHECK(kpa.size() == 8);
     // {class_Person:name}
     // {class_Person:age}
@@ -2441,31 +2441,31 @@ TEST_CASE("KeyPath generation - star notation") {
     // {class_Person:children}{class_Child:{class_Person:children}->}{class_Person:name}
     // {class_Person:children}{class_Child:{class_Person:children}->}{class_Person:age}
     // {class_Person:children}{class_Child:{class_Person:children}->}{class_Person:children}
-    // realm->print_key_path_array(kpa);
+    // database->print_key_path_array(kpa);
 
-    kpa = realm->create_key_path_array("Person", {"*.name"});
+    kpa = database->create_key_path_array("Person", {"*.name"});
     CHECK(kpa.size() == 1);
     // {class_Person:children}{class_Child:name}
-    // realm->print_key_path_array(kpa);
+    // database->print_key_path_array(kpa);
 
-    kpa = realm->create_key_path_array("Person", {"*.*.breed"});
+    kpa = database->create_key_path_array("Person", {"*.*.breed"});
     CHECK(kpa.size() == 1);
     // {class_Person:children}{class_Child:favoritePet}{class_Pet:breed}
-    // realm->print_key_path_array(kpa);
+    // database->print_key_path_array(kpa);
 
-    kpa = realm->create_key_path_array("Child", {"*.name"});
+    kpa = database->create_key_path_array("Child", {"*.name"});
     CHECK(kpa.size() == 2);
     // {class_Child:favoritePet}{class_Pet:name}
     // {class_Child:{class_Person:children}->}{class_Person:name}
-    // realm->print_key_path_array(kpa);
+    // database->print_key_path_array(kpa);
 
-    kpa = realm->create_key_path_array("Person", {"children.*.breed"});
+    kpa = database->create_key_path_array("Person", {"children.*.breed"});
     CHECK(kpa.size() == 1);
     // {class_Person:children}{class_Child:favoritePet}{class_Pet:breed}
-    // realm->print_key_path_array(kpa);
+    // database->print_key_path_array(kpa);
 
-    CHECK_THROWS_AS(realm->create_key_path_array("Person", {"children.favoritePet.colour"}), InvalidArgument);
-    CHECK_THROWS_AS(realm->create_key_path_array("Person", {"*.myPet.breed"}), InvalidArgument);
+    CHECK_THROWS_AS(database->create_key_path_array("Person", {"children.favoritePet.colour"}), InvalidArgument);
+    CHECK_THROWS_AS(database->create_key_path_array("Person", {"*.myPet.breed"}), InvalidArgument);
 }
 
 #endif // TESSERA_ENABLE_SYNC

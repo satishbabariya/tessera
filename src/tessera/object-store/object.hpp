@@ -38,11 +38,11 @@ class ObjectNotifier;
 /// around what unbox() should do.
 struct CreatePolicy {
     /// If given something that is not a managed Object, should an object be
-    /// created in the Realm? False for pure lookup functions such as find(),
+    /// created in the database? False for pure lookup functions such as find(),
     /// index_of() and queries, true for everything else.
     bool create : 1;
-    /// Should the input object be copied into the Realm even if it is already
-    /// an object managed by the current Realm? True for realm.create(), false
+    /// Should the input object be copied into the database even if it is already
+    /// an object managed by the current database? True for database.create(), false
     /// for things like setting a link property.
     bool copy : 1;
     /// If the object has a primary key and an object with the same primary key
@@ -71,11 +71,11 @@ struct CreatePolicy {
 class Object {
 public:
     Object();
-    Object(const std::shared_ptr<Realm>& r, Obj const& o);
-    Object(const std::shared_ptr<Realm>& r, ObjectSchema const& s, Obj const& o);
-    Object(const std::shared_ptr<Realm>& r, StringData object_type, ObjKey key);
-    Object(const std::shared_ptr<Realm>& r, StringData object_type, size_t index);
-    Object(const std::shared_ptr<Realm>& r, ObjLink link);
+    Object(const std::shared_ptr<Database>& r, Obj const& o);
+    Object(const std::shared_ptr<Database>& r, ObjectSchema const& s, Obj const& o);
+    Object(const std::shared_ptr<Database>& r, StringData object_type, ObjKey key);
+    Object(const std::shared_ptr<Database>& r, StringData object_type, size_t index);
+    Object(const std::shared_ptr<Database>& r, ObjLink link);
 
     Object(Object const&);
     Object(Object&&);
@@ -84,13 +84,13 @@ public:
 
     ~Object();
 
-    std::shared_ptr<Realm> const& realm() const
+    std::shared_ptr<Database> const& database() const
     {
-        return m_realm;
+        return m_database;
     }
-    std::shared_ptr<Realm> const& get_realm() const
+    std::shared_ptr<Database> const& get_database() const
     {
-        return m_realm;
+        return m_database;
     }
     ObjectSchema const& get_object_schema() const
     {
@@ -113,9 +113,9 @@ public:
         return m_obj.is_valid();
     }
 
-    // Freeze a copy of this object in the context of the frozen Realm.
-    // Equivalent to producing a thread-safe reference and resolving it in the frozen realm.
-    Object freeze(std::shared_ptr<Realm> frozen_realm) const;
+    // Freeze a copy of this object in the context of the frozen database.
+    // Equivalent to producing a thread-safe reference and resolving it in the frozen database.
+    Object freeze(std::shared_ptr<Database> frozen_database) const;
 
     // Returns whether or not this Object is frozen.
     bool is_frozen() const noexcept;
@@ -169,36 +169,37 @@ public:
 
     // create an Object from a native representation
     template <typename ValueType, typename ContextType>
-    static Object create(ContextType& ctx, std::shared_ptr<Realm> const& realm, const ObjectSchema& object_schema,
+    static Object create(ContextType& ctx, std::shared_ptr<Database> const& database,
+                         const ObjectSchema& object_schema, ValueType value,
+                         CreatePolicy policy = CreatePolicy::ForceCreate, ObjKey current_obj = ObjKey(),
+                         Obj* = nullptr);
+
+    template <typename ValueType, typename ContextType>
+    static Object create(ContextType& ctx, std::shared_ptr<Database> const& database, StringData object_type,
                          ValueType value, CreatePolicy policy = CreatePolicy::ForceCreate,
                          ObjKey current_obj = ObjKey(), Obj* = nullptr);
 
     template <typename ValueType, typename ContextType>
-    static Object create(ContextType& ctx, std::shared_ptr<Realm> const& realm, StringData object_type,
-                         ValueType value, CreatePolicy policy = CreatePolicy::ForceCreate,
-                         ObjKey current_obj = ObjKey(), Obj* = nullptr);
-
-    template <typename ValueType, typename ContextType>
-    static Object get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> const& realm,
+    static Object get_for_primary_key(ContextType& ctx, std::shared_ptr<Database> const& database,
                                       const ObjectSchema& object_schema, ValueType primary_value);
 
     template <typename ValueType, typename ContextType>
-    static Object get_for_primary_key(ContextType& ctx, std::shared_ptr<Realm> const& realm, StringData object_type,
-                                      ValueType primary_value);
+    static Object get_for_primary_key(ContextType& ctx, std::shared_ptr<Database> const& database,
+                                      StringData object_type, ValueType primary_value);
 
     void verify_attached() const;
 
 private:
     friend class Results;
 
-    std::shared_ptr<Realm> m_realm;
+    std::shared_ptr<Database> m_database;
     Obj m_obj;
     const ObjectSchema* m_object_schema;
     _impl::CollectionNotifier::Handle<_impl::ObjectNotifier> m_notifier;
 
-    Object(std::shared_ptr<Realm> r, const ObjectSchema* s, Obj const& o);
+    Object(std::shared_ptr<Database> r, const ObjectSchema* s, Obj const& o);
     template <typename Key>
-    Object(const std::shared_ptr<Realm>& r, const ObjectSchema* s, Key key);
+    Object(const std::shared_ptr<Database>& r, const ObjectSchema* s, Key key);
 
     template <typename ValueType, typename ContextType>
     void set_property_value_impl(ContextType& ctx, const Property& property, ValueType value, CreatePolicy policy,

@@ -604,8 +604,8 @@ void RecoverLocalChangesetsHandler::copy_lists_with_unrecoverable_changes()
             ConstTableRef remote_table = remote_list.get_table();
             ColKey local_col_key = local_list.get_col_key();
             ColKey remote_col_key = remote_list.get_col_key();
-            InterRealmValueConverter value_converter(local_table, local_col_key, remote_table, remote_col_key,
-                                                     &embedded_object_tracker);
+            InterDatabaseValueConverter value_converter(local_table, local_col_key, remote_table, remote_col_key,
+                                                        &embedded_object_tracker);
             m_logger.debug(util::LogCategory::reset, "Recovery overwrites list for '%1' size: %2 -> %3", path_str,
                            remote_list.size(), local_list.size());
             value_converter.copy_list(local_list, remote_list);

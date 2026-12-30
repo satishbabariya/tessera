@@ -36,9 +36,9 @@ private:
     std::vector<EmbeddedToCheck> embedded_pending;
 };
 
-struct InterRealmValueConverter {
-    InterRealmValueConverter(ConstTableRef src_table, ColKey src_col, ConstTableRef dst_table, ColKey dst_col,
-                             EmbeddedObjectConverter* ec);
+struct InterDatabaseValueConverter {
+    InterDatabaseValueConverter(ConstTableRef src_table, ColKey src_col, ConstTableRef dst_table, ColKey dst_col,
+                                EmbeddedObjectConverter* ec);
     void track_new_embedded(const Obj& src, const Obj& dst) const;
     struct ConversionResult {
         Mixed converted_value;
@@ -46,7 +46,7 @@ struct InterRealmValueConverter {
         Obj src_embedded_to_check;
     };
 
-    // convert `src` to the destination Realm and compare that value with `dst`
+    // convert `src` to the destination database and compare that value with `dst`
     // If `converted_src_out` is provided, it will be set to the converted src value
     int cmp_src_to_dst(Mixed src, Mixed dst, ConversionResult* converted_src_out = nullptr,
                        bool* did_update_out = nullptr) const;
@@ -85,13 +85,14 @@ private:
     const bool m_primitive_types_only;
 };
 
-struct InterRealmObjectConverter {
-    InterRealmObjectConverter(ConstTableRef table_src, TableRef table_dst, EmbeddedObjectConverter* embedded_tracker);
+struct InterDatabaseObjectConverter {
+    InterDatabaseObjectConverter(ConstTableRef table_src, TableRef table_dst,
+                                 EmbeddedObjectConverter* embedded_tracker);
     void copy(const Obj& src, Obj& dst, bool* update_out);
 
 private:
     EmbeddedObjectConverter* m_embedded_tracker;
-    std::vector<InterRealmValueConverter> m_columns_cache;
+    std::vector<InterDatabaseValueConverter> m_columns_cache;
 };
 
 } // namespace tessera::converters

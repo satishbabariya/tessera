@@ -181,7 +181,7 @@ DispatchQueueScheduler::DispatchQueueScheduler(dispatch_queue_t queue)
         auto cls = object_getClass(reinterpret_cast<id>(queue));
         if (cls != class_dispatch_queue_serial && cls != class_dispatch_queue_main) {
             auto msg = util::format(
-                "Invalid queue '%1' (%2): Realms can only be confined to serial queues or the main queue.",
+                "Invalid queue '%1' (%2): Databases can only be confined to serial queues or the main queue.",
                 dispatch_queue_get_label(queue) ?: "<nil>", class_getName(cls));
             throw InvalidArgument(msg);
         }

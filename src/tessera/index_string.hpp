@@ -112,7 +112,7 @@ private:
     void _index_string_find_all_prefix(std::set<int64_t>& result, StringData str, const char* header) const;
 };
 
-// 16 is the biggest element size of any non-string/binary Realm type
+// 16 is the biggest element size of any non-string/binary database type
 constexpr size_t string_conversion_buffer_size = 16;
 using StringConversionBuffer = std::array<char, string_conversion_buffer_size>;
 static_assert(sizeof(UUID::UUIDBytes) <= string_conversion_buffer_size,

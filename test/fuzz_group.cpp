@@ -262,7 +262,7 @@ void parse_and_apply_instructions(std::string& in, const std::string& path, std:
         *log << "SHARED_GROUP_TEST_PATH(path);\n";
 
         *log << "const char* key = " << printable_key << ";\n";
-        *log << "std::unique_ptr<Replication> hist(make_in_realm_history());\n";
+        *log << "std::unique_ptr<Replication> hist(make_in_database_history());\n";
 
         *log << "DBRef db = DB::create(*hist, path, DBOptions(key));\n";
         *log << "auto wt = db->start_write();\n";
@@ -272,7 +272,7 @@ void parse_and_apply_instructions(std::string& in, const std::string& path, std:
         *log << "\n";
     }
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
 
     DBOptions options(encryption_key);
     DBRef db = DB::create(*hist, path, options);
@@ -399,7 +399,7 @@ void parse_and_apply_instructions(std::string& in, const std::string& path, std:
                     ColKey col = column_keys[get_next(s) % column_keys.size()];
                     // We don't need to check if the column is of a type that is indexable or if it has index on or
                     // off
-                    // because Realm will just do a no-op at worst (no exception or assert).
+                    // because Tessera will just do a no-op at worst (no exception or assert).
                     if (log) {
                         *log << "wt->get_table(" << table_key << ")->remove_search_index(" << col << ");\n";
                     }
@@ -795,7 +795,7 @@ int run_fuzzy(int argc, const char* argv[])
             }
             else {
                 std::cout << file_name << std::endl;
-                tessera::test_util::RealmPathInfo test_context{name};
+                tessera::test_util::DatabasePathInfo test_context{name};
                 SHARED_GROUP_TEST_PATH(path);
 
                 std::string contents((std::istreambuf_iterator<char>(in)), (std::istreambuf_iterator<char>()));
@@ -812,7 +812,7 @@ int run_fuzzy(int argc, const char* argv[])
             exit(1);
         }
 
-        tessera::test_util::RealmPathInfo test_context{name};
+        tessera::test_util::DatabasePathInfo test_context{name};
         SHARED_GROUP_TEST_PATH(path);
 
         std::string contents((std::istreambuf_iterator<char>(in)), (std::istreambuf_iterator<char>()));

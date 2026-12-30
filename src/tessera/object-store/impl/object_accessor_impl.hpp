@@ -46,8 +46,8 @@ public:
     // used when recurring into a link or array property during object creation
     // (i.e. prop.type will always be Object or Array).
     CppContext(CppContext& c, Obj parent, Property const& prop)
-        : realm(c.realm)
-        , object_schema(prop.type == PropertyType::Object ? &*realm->schema().find(prop.object_type)
+        : database(c.database)
+        , object_schema(prop.type == PropertyType::Object ? &*database->schema().find(prop.object_type)
                                                           : c.object_schema)
         , m_parent(std::move(parent))
         , m_property(&prop)
@@ -55,8 +55,8 @@ public:
     }
 
     CppContext() = default;
-    CppContext(std::shared_ptr<Realm> realm, const ObjectSchema* os = nullptr)
-        : realm(std::move(realm))
+    CppContext(std::shared_ptr<Database> database, const ObjectSchema* os = nullptr)
+        : database(std::move(database))
         , object_schema(os)
     {
     }
@@ -244,9 +244,9 @@ public:
     // versions of the numeric types, minus `List` and `Results`.
     //
     // `create` and `update` are only applicable to `unbox<Obj>`. If
-    // `create` is false then when given something which is not a managed Realm
+    // `create` is false then when given something which is not a managed database
     // object `unbox()` should simply return a detached obj, while if it's
-    // true then `unbox()` should create a new object in the context's Realm
+    // true then `unbox()` should create a new object in the context's database
     // using the provided value. If `update` is true then upsert semantics
     // should be used for this.
     // If `update_only_diff` is true, only properties that are different from
@@ -294,7 +294,7 @@ public:
     }
 
 private:
-    std::shared_ptr<Realm> realm;
+    std::shared_ptr<Database> database;
     const ObjectSchema* object_schema = nullptr;
     Obj m_parent;
     const Property* m_property = nullptr;
@@ -303,7 +303,7 @@ private:
 inline std::any CppContext::box(Obj obj) const
 {
     TESSERA_ASSERT(object_schema);
-    return Object(realm, *object_schema, obj);
+    return Object(database, *object_schema, obj);
 }
 
 template <>
@@ -335,7 +335,7 @@ inline Obj CppContext::unbox(std::any& v, CreatePolicy policy, ObjKey current_ob
         return Obj();
 
     TESSERA_ASSERT(object_schema);
-    return Object::create(const_cast<CppContext&>(*this), realm, *object_schema, v, policy, current_obj).get_obj();
+    return Object::create(const_cast<CppContext&>(*this), database, *object_schema, v, policy, current_obj).get_obj();
 }
 
 template <>
@@ -421,8 +421,8 @@ inline Mixed CppContext::unbox(std::any& v, CreatePolicy policy, ObjKey) const
         }
         else if (this_type == typeid(UnmanagedObject)) {
             UnmanagedObject unmanaged_obj = util::any_cast<UnmanagedObject>(v);
-            auto os = realm->schema().find(unmanaged_obj.object_type);
-            CppContext child_ctx(realm, &*os);
+            auto os = database->schema().find(unmanaged_obj.object_type);
+            CppContext child_ctx(database, &*os);
             auto obj = child_ctx.unbox<Obj>(unmanaged_obj.properties, policy, ObjKey());
             return Mixed(obj);
         }

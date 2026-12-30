@@ -28,7 +28,7 @@
 #include <tessera/disable_sync_to_disk.hpp>
 #include <tessera/history.hpp>
 #include <tessera/string_data.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/util/base64.hpp>
 #include <tessera/util/file.hpp>
 
@@ -230,9 +230,9 @@ void SyncServer::stop()
         m_thread.join();
 }
 
-std::string SyncServer::url_for_realm(StringData realm_name) const
+std::string SyncServer::url_for_database(StringData database_name) const
 {
-    return util::format("%1/%2", m_url, realm_name);
+    return util::format("%1/%2", m_url, database_name);
 }
 
 int SyncServer::port() const
@@ -247,11 +247,11 @@ struct WaitForSessionState {
     Status status = Status::OK();
 };
 
-static Status wait_for_session(Realm& realm, void (SyncSession::*fn)(util::UniqueFunction<void(Status)>&&),
+static Status wait_for_session(Database& database, void (SyncSession::*fn)(util::UniqueFunction<void(Status)>&&),
                                std::chrono::seconds timeout)
 {
     auto shared_state = std::make_shared<WaitForSessionState>();
-    auto& session = *realm.sync_session();
+    auto& session = *database.sync_session();
     auto delay = TEST_TIMEOUT_EXTRA > 0 ? timeout + std::chrono::seconds(TEST_TIMEOUT_EXTRA) : timeout;
     (session.*fn)([weak_state = std::weak_ptr<WaitForSessionState>(shared_state)](Status s) {
         auto shared_state = weak_state.lock();
@@ -273,14 +273,14 @@ static Status wait_for_session(Realm& realm, void (SyncSession::*fn)(util::Uniqu
     return shared_state->status;
 }
 
-bool wait_for_upload(Realm& realm, std::chrono::seconds timeout)
+bool wait_for_upload(Database& database, std::chrono::seconds timeout)
 {
-    return !wait_for_session(realm, &SyncSession::wait_for_upload_completion, timeout).is_ok();
+    return !wait_for_session(database, &SyncSession::wait_for_upload_completion, timeout).is_ok();
 }
 
-bool wait_for_download(Realm& realm, std::chrono::seconds timeout)
+bool wait_for_download(Database& database, std::chrono::seconds timeout)
 {
-    return !wait_for_session(realm, &SyncSession::wait_for_download_completion, timeout).is_ok();
+    return !wait_for_session(database, &SyncSession::wait_for_download_completion, timeout).is_ok();
 }
 
 
@@ -359,7 +359,7 @@ public:
                 m_signal.load();
             }
 
-            auto c = reinterpret_cast<_impl::RealmCoordinator*>(value);
+            auto c = reinterpret_cast<_impl::DatabaseCoordinator*>(value);
             c->on_change();
             m_signal.store(1, std::memory_order_relaxed);
         }
@@ -371,7 +371,7 @@ public:
         m_thread.join();
     }
 
-    void on_change(const std::shared_ptr<_impl::RealmCoordinator>& c)
+    void on_change(const std::shared_ptr<_impl::DatabaseCoordinator>& c)
     {
         auto& it = m_published_coordinators[c.get()];
         if (it.lock()) {
@@ -390,30 +390,30 @@ public:
 private:
     std::atomic<uintptr_t> m_signal{0};
     std::thread m_thread;
-    std::map<_impl::RealmCoordinator*, std::weak_ptr<_impl::RealmCoordinator>> m_published_coordinators;
+    std::map<_impl::DatabaseCoordinator*, std::weak_ptr<_impl::DatabaseCoordinator>> m_published_coordinators;
 } s_worker;
 
-void on_change_but_no_notify(Realm& realm)
+void on_change_but_no_notify(Database& database)
 {
-    s_worker.on_change(_impl::RealmCoordinator::get_existing_coordinator(realm.config().path));
+    s_worker.on_change(_impl::DatabaseCoordinator::get_existing_coordinator(database.config().path));
 }
 
-void advance_and_notify(Realm& realm)
+void advance_and_notify(Database& database)
 {
-    on_change_but_no_notify(realm);
-    realm.notify();
+    on_change_but_no_notify(database);
+    database.notify();
 }
 
 #else // TESSERA_HAVE_CLANG_FEATURE(thread_sanitizer)
 
-void on_change_but_no_notify(Realm& realm)
+void on_change_but_no_notify(Database& database)
 {
-    _impl::RealmCoordinator::get_coordinator(realm.config().path)->on_change();
+    _impl::DatabaseCoordinator::get_coordinator(database.config().path)->on_change();
 }
 
-void advance_and_notify(Realm& realm)
+void advance_and_notify(Database& database)
 {
-    on_change_but_no_notify(realm);
-    realm.notify();
+    on_change_but_no_notify(database);
+    database.notify();
 }
 #endif

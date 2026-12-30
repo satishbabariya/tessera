@@ -99,12 +99,12 @@ public:
     /// cannot deliver notifications.
     static std::shared_ptr<Scheduler> make_generic();
 
-    /// Create a scheduler for frozen Realms. This scheduler does not support
+    /// Create a scheduler for frozen databases. This scheduler does not support
     /// notifications and does not perform any thread checking.
     static std::shared_ptr<Scheduler> make_frozen(VersionID version);
 
     /// Create a dummy scheduler which does not support any scheduler
-    /// functionality. This should be used only for Realms opened internally
+    /// functionality. This should be used only for databases opened internally
     /// and not exposed in SDKs.
     static std::shared_ptr<Scheduler> make_dummy();
 

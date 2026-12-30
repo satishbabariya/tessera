@@ -29,14 +29,14 @@ static SectionedResults::SectionKeyFunc builtin_comparison(Results& results, Res
         case Results::SectionedResultsOperator::FirstLetter:
             if (results.get_type() == PropertyType::Object) {
                 auto col_key = results.get_table()->get_column_key(prop_name);
-                return [col_key](Mixed value, const SharedRealm& realm) {
+                return [col_key](Mixed value, const SharedDatabase& database) {
                     auto link = value.get_link();
-                    auto v = realm->read_group().get_object(link).get<StringData>(col_key);
+                    auto v = database->read_group().get_object(link).get<StringData>(col_key);
                     return v.size() > 0 ? v.prefix(1) : "";
                 };
             }
             else {
-                return [](Mixed value, const SharedRealm&) {
+                return [](Mixed value, const SharedDatabase&) {
                     auto v = value.get_string();
                     return v.size() > 0 ? v.prefix(1) : "";
                 };
@@ -423,7 +423,7 @@ void SectionedResults::calculate_sections()
     m_row_to_index_path.resize(size);
 
     for (size_t i = 0; i < size; ++i) {
-        Mixed key = m_callback(m_results.get_any(i), m_results.get_realm());
+        Mixed key = m_callback(m_results.get_any(i), m_results.get_database());
         // Disallow links as section keys. It would be uncommon to use them to begin with
         // and if the object acting as the key was deleted bad things would happen.
         if (key.is_type(type_Link, type_TypedLink)) {
@@ -522,9 +522,9 @@ SectionedResults SectionedResults::snapshot()
     return copy(m_results.snapshot());
 }
 
-SectionedResults SectionedResults::freeze(std::shared_ptr<Realm> const& frozen_realm)
+SectionedResults SectionedResults::freeze(std::shared_ptr<Database> const& frozen_database)
 {
-    return copy(m_results.freeze(frozen_realm));
+    return copy(m_results.freeze(frozen_database));
 }
 
 bool SectionedResults::is_valid() const

@@ -83,8 +83,8 @@ public:
     Results filter(Query q) const;
 
     // Returns a frozen copy of this List.
-    // Equivalent to producing a thread-safe reference and resolving it in the frozen realm.
-    List freeze(std::shared_ptr<Realm> const& frozen_realm) const;
+    // Equivalent to producing a thread-safe reference and resolving it in the frozen database.
+    List freeze(std::shared_ptr<Database> const& frozen_database) const;
 
     bool operator==(List const& rgt) const noexcept;
 

@@ -49,7 +49,7 @@ TEST_CASE("SyncSession: management by SyncUser", "[sync][session]") {
 
     TestSyncManager tsm;
     auto& server = tsm.sync_server();
-    const std::string realm_base_url = server.base_url();
+    const std::string database_base_url = server.base_url();
 
     auto check_for_sessions = [](TestUser& user, size_t count, SyncSession::State state) {
         auto sessions = user.sync_manager()->get_all_sessions_for(user);
@@ -434,7 +434,7 @@ TEST_CASE("sync: error handling", "[sync][session]") {
             // Also if the session cannot start yet, because the user needs a new token first
             user->m_needs_new_access_token = GENERATE(false, true);
             SyncTestFile config(user, "/test");
-            REQUIRE_EXCEPTION(Realm::get_shared_realm(config), IllegalOperation,
+            REQUIRE_EXCEPTION(Database::get_shared_database(config), IllegalOperation,
                               "SyncManager::set_server_url() has not been called");
         }
         manager->tear_down_for_testing();
@@ -502,7 +502,7 @@ TEST_CASE("sync: stop policy behavior", "[sync][session]") {
     };
 
     std::atomic<bool> error_handler_invoked(false);
-    Realm::Config config;
+    Database::Config config;
     auto user = tsm.fake_user();
 
     auto create_session = [&](SyncSessionStopPolicy stop_policy) {
@@ -517,7 +517,7 @@ TEST_CASE("sync: stop policy behavior", "[sync][session]") {
         });
 
         // Add an object so there's something to upload
-        auto r = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
         TableRef table = ObjectStore::table_for_object_type(r->read_group(), "object");
         r->begin_transaction();
         table->create_object_with_primary_key(0);
@@ -551,7 +551,7 @@ TEST_CASE("sync: stop policy behavior", "[sync][session]") {
         SECTION("transitions back to Active if the session is revived") {
             std::shared_ptr<SyncSession> session2;
             {
-                auto realm = Realm::get_shared_realm(config);
+                auto database = Database::get_shared_database(config);
                 session2 = user->sync_manager()->get_existing_session(config.path);
             }
             REQUIRE(session->state() == SyncSession::State::Active);
@@ -598,7 +598,7 @@ TEST_CASE("session restart", "[sync][session]") {
 
     TestSyncManager tsm({}, {false});
     auto& server = tsm.sync_server();
-    Realm::Config config;
+    Database::Config config;
     auto schema = Schema{
         {"object",
          {
@@ -619,18 +619,18 @@ TEST_CASE("session restart", "[sync][session]") {
     server.start();
 
     // Add an object so there's something to upload
-    auto realm = Realm::get_shared_realm(config);
-    TableRef table = ObjectStore::table_for_object_type(realm->read_group(), "object");
-    realm->begin_transaction();
+    auto database = Database::get_shared_database(config);
+    TableRef table = ObjectStore::table_for_object_type(database->read_group(), "object");
+    database->begin_transaction();
     table->create_object_with_primary_key(0);
-    realm->commit_transaction();
+    database->commit_transaction();
 
     // Close the current session and start a new one
     // The stop policy is ignored when closing the current session
     session->restart_session();
 
     REQUIRE(session->state() == SyncSession::State::Active);
-    REQUIRE(!wait_for_upload(*realm));
+    REQUIRE(!wait_for_upload(*database));
 }
 
 TEST_CASE("sync: non-synced metadata table doesn't result in non-additive schema changes", "[sync][session]") {
@@ -641,7 +641,7 @@ TEST_CASE("sync: non-synced metadata table doesn't result in non-additive schema
     TestSyncManager tsm;
     auto user = tsm.fake_user();
     ;
-    // Create a synced Realm containing a class with two properties.
+    // Create a synced database containing a class with two properties.
     {
         SyncTestFile config1(user, "schema-version-test");
         config1.schema_version = 1;
@@ -652,20 +652,20 @@ TEST_CASE("sync: non-synced metadata table doesn't result in non-additive schema
               {"property2", PropertyType::Int}}},
         };
 
-        auto realm1 = Realm::get_shared_realm(config1);
-        wait_for_upload(*realm1);
+        auto database1 = Database::get_shared_database(config1);
+        wait_for_upload(*database1);
     }
 
-    // Download the existing Realm into a second local file without specifying a schema,
+    // Download the existing database into a second local file without specifying a schema,
     // mirroring how `openAsync` works.
     SyncTestFile config2(user, "schema-version-test");
     config2.schema_version = 1;
     {
-        auto realm2 = Realm::get_shared_realm(config2);
-        wait_for_download(*realm2);
+        auto database2 = Database::get_shared_database(config2);
+        wait_for_download(*database2);
     }
 
-    // Open the just-downloaded Realm while specifying a schema that contains a class with
+    // Open the just-downloaded database while specifying a schema that contains a class with
     // only a single property. This should not result in us trying to remove `property2`,
     // and will throw an exception if it does.
     {
@@ -676,6 +676,6 @@ TEST_CASE("sync: non-synced metadata table doesn't result in non-additive schema
             {"object", {{"_id", PropertyType::Int, Property::IsPrimary{true}}, {"property1", PropertyType::Int}}},
         };
 
-        auto realm3 = Realm::get_shared_realm(config3);
+        auto database3 = Database::get_shared_database(config3);
     }
 }

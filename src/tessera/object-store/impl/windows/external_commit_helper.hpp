@@ -22,9 +22,9 @@
 #include <windows.h>
 
 namespace tessera {
-struct RealmConfig;
+struct DatabaseConfig;
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 
 namespace win32 {
 template <class T, void (*Initializer)(T&)>
@@ -102,7 +102,7 @@ private:
 
 class ExternalCommitHelper {
 public:
-    ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig&);
+    ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig&);
     ~ExternalCommitHelper();
 
     void notify_others();
@@ -110,7 +110,7 @@ public:
 private:
     void listen();
 
-    RealmCoordinator& m_parent;
+    DatabaseCoordinator& m_parent;
 
     // The listener thread
     std::thread m_thread;

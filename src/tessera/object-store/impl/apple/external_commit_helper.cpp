@@ -17,7 +17,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include <tessera/object-store/impl/external_commit_helper.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 #include <tessera/db_options.hpp>
 #include <tessera/util/fifo_helper.hpp>
@@ -67,7 +67,7 @@ void ExternalCommitHelper::FdHolder::close()
 }
 
 // Inter-thread and inter-process notifications of changes are done using a
-// named pipe in the filesystem next to the Realm file. Everyone who wants to be
+// named pipe in the filesystem next to the database file. Everyone who wants to be
 // notified of commits waits for data to become available on the pipe, and anyone
 // who commits a write transaction writes data to the pipe after releasing the
 // write lock. Note that no one ever actually *reads* from the pipe: the data
@@ -79,7 +79,7 @@ void ExternalCommitHelper::FdHolder::close()
 // its sources for work to do, which in the case of CFRunLoopSource is just
 // checking if CFRunLoopSourceSignal has been called since the last time it ran,
 // and if so invokes the function pointer supplied when the source is created,
-// which in our case just invokes `[realm handleExternalChange]`.
+// which in our case just invokes `[database handleExternalChange]`.
 
 // Listening for external changes is done using kqueue() on a background thread.
 // kqueue() lets us efficiently wait until the amount of data which can be read
@@ -89,7 +89,7 @@ void ExternalCommitHelper::FdHolder::close()
 // signal the runloop source and wake up the target runloop, and when data is
 // written to the anonymous pipe the background thread removes the runloop
 // source from the runloop and and shuts down.
-ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig& config)
+ExternalCommitHelper::ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig& config)
     : m_parent(parent)
 {
     m_kq = kqueue();
@@ -102,14 +102,14 @@ ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const Realm
 
     // Object Store needs to create a named pipe in order to coordinate notifications.
     // This can be a problem on some file systems (e.g. FAT32) or due to security policies in SELinux. Most commonly
-    // it is a problem when saving Realms on external storage:
+    // it is a problem when saving databases on external storage:
     // https://stackoverflow.com/questions/2740321/how-to-create-named-pipe-mkfifo-in-android
     //
     // For this reason we attempt to create this file in a temporary location known to be safe to write these files.
     //
     // In order of priority we attempt to write the file in the following locations:
-    //  1) Next to the Realm file itself
-    //  2) A location defined by `Realm::Config::fifo_files_fallback_path`
+    //  1) Next to the database file itself
+    //  2) A location defined by `Database::Config::fifo_files_fallback_path`
     //  3) A location defined by `DBOptions::set_sys_tmp_dir()`
     //
     // Core has a similar policy for its named pipes.

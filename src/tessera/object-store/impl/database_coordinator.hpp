@@ -19,7 +19,7 @@
 #ifndef TESSERA_COORDINATOR_HPP
 #define TESSERA_COORDINATOR_HPP
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/util/checked_mutex.hpp>
 #include <tessera/version_id.hpp>
@@ -37,65 +37,65 @@ class Transaction;
 namespace _impl {
 class CollectionNotifier;
 class ExternalCommitHelper;
-class WeakRealmNotifier;
+class WeakDatabaseNotifier;
 
-// RealmCoordinator manages the weak cache of Realm instances and communication
-// between per-thread Realm instances for a given file
-class RealmCoordinator : public std::enable_shared_from_this<RealmCoordinator>, DB::CommitListener {
+// DatabaseCoordinator manages the weak cache of Database instances and communication
+// between per-thread Database instances for a given file
+class DatabaseCoordinator : public std::enable_shared_from_this<DatabaseCoordinator>, DB::CommitListener {
     struct Private {};
 
 public:
     // Get the coordinator for the given path, creating it if neccesary
-    static std::shared_ptr<RealmCoordinator> get_coordinator(StringData path);
+    static std::shared_ptr<DatabaseCoordinator> get_coordinator(StringData path);
     // Get the coordinator for the given config, creating it if neccesary
-    static std::shared_ptr<RealmCoordinator> get_coordinator(const Realm::Config&);
+    static std::shared_ptr<DatabaseCoordinator> get_coordinator(const Database::Config&);
     // Get the coordinator for the given path, or null if there is none
-    static std::shared_ptr<RealmCoordinator> get_existing_coordinator(StringData path);
+    static std::shared_ptr<DatabaseCoordinator> get_existing_coordinator(StringData path);
 
-    // Get a shared Realm with the given configuration
-    // If the Realm is already opened on another thread, validate that the given
+    // Get a shared database with the given configuration
+    // If the database is already opened on another thread, validate that the given
     // configuration is compatible with the existing one.
-    // If no version is provided a live thread-confined Realm is returned.
-    // Otherwise, a frozen Realm at the given version is returned. This
+    // If no version is provided a live thread-confined database is returned.
+    // Otherwise, a frozen database at the given version is returned. This
     // can be read from any thread.
-    std::shared_ptr<Realm> get_realm(Realm::Config config, util::Optional<VersionID> version)
-        REQUIRES(!m_realm_mutex, !m_schema_cache_mutex);
-    std::shared_ptr<Realm> get_realm(std::shared_ptr<util::Scheduler> = nullptr)
-        REQUIRES(!m_realm_mutex, !m_schema_cache_mutex);
+    std::shared_ptr<Database> get_database(Database::Config config, util::Optional<VersionID> version)
+        REQUIRES(!m_database_mutex, !m_schema_cache_mutex);
+    std::shared_ptr<Database> get_database(std::shared_ptr<util::Scheduler> = nullptr)
+        REQUIRES(!m_database_mutex, !m_schema_cache_mutex);
 
-    // Return a frozen copy of the source Realm. May return a cached instance
-    // if the source Realm has caching enabled.
-    std::shared_ptr<Realm> freeze_realm(const Realm& source_realm) REQUIRES(!m_realm_mutex);
+    // Return a frozen copy of the source database. May return a cached instance
+    // if the source database has caching enabled.
+    std::shared_ptr<Database> freeze_database(const Database& source_database) REQUIRES(!m_database_mutex);
 
 #if TESSERA_ENABLE_SYNC
-    // Get a thread-local shared Realm with the given configuration
-    // If the Realm is not already present, it will be fully downloaded before being returned.
-    // If the Realm is already on disk, it will be fully synchronized before being returned.
+    // Get a thread-local shared database with the given configuration
+    // If the database is not already present, it will be fully downloaded before being returned.
+    // If the database is already on disk, it will be fully synchronized before being returned.
     // Timeouts and interruptions are not handled by this method and must be handled by upper layers.
-    std::shared_ptr<AsyncOpenTask> get_synchronized_realm(Realm::Config config)
-        REQUIRES(!m_realm_mutex, !m_schema_cache_mutex);
+    std::shared_ptr<AsyncOpenTask> get_synchronized_database(Database::Config config)
+        REQUIRES(!m_database_mutex, !m_schema_cache_mutex);
 
-    std::shared_ptr<SyncSession> sync_session() REQUIRES(!m_realm_mutex)
+    std::shared_ptr<SyncSession> sync_session() REQUIRES(!m_database_mutex)
     {
-        util::CheckedLockGuard lock(m_realm_mutex);
+        util::CheckedLockGuard lock(m_database_mutex);
         return m_sync_session;
     }
 #endif
 
-    // Get the existing cached Realm if it exists for the specified scheduler or config.scheduler
-    std::shared_ptr<Realm> get_cached_realm(Realm::Config const& config,
-                                            std::shared_ptr<util::Scheduler> scheduler = nullptr)
-        REQUIRES(!m_realm_mutex);
-    // Get a Realm which is not bound to the current execution context
-    ThreadSafeReference get_unbound_realm() REQUIRES(!m_realm_mutex);
+    // Get the existing cached database if it exists for the specified scheduler or config.scheduler
+    std::shared_ptr<Database> get_cached_database(Database::Config const& config,
+                                                  std::shared_ptr<util::Scheduler> scheduler = nullptr)
+        REQUIRES(!m_database_mutex);
+    // Get a database which is not bound to the current execution context
+    ThreadSafeReference get_unbound_database() REQUIRES(!m_database_mutex);
 
-    // Bind an unbound Realm to a specific execution context. The Realm must
+    // Bind an unbound database to a specific execution context. The database must
     // be managed by this coordinator.
-    void bind_to_context(Realm& realm) REQUIRES(!m_realm_mutex);
+    void bind_to_context(Database& database) REQUIRES(!m_database_mutex);
 
-    Realm::Config get_config() const REQUIRES(!m_realm_mutex)
+    Database::Config get_config() const REQUIRES(!m_database_mutex)
     {
-        util::CheckedLockGuard lock(m_realm_mutex);
+        util::CheckedLockGuard lock(m_database_mutex);
         return m_config;
     }
 
@@ -112,17 +112,17 @@ public:
     {
         return m_config.in_memory;
     }
-    // Returns the number of versions in the Realm file.
+    // Returns the number of versions in the database file.
     uint_fast64_t get_number_of_versions() const
     {
         return m_db->get_number_of_versions();
     }
 
     // To avoid having to re-read and validate the file's schema every time a
-    // new read transaction is begun, RealmCoordinator maintains a cache of the
+    // new read transaction is begun, DatabaseCoordinator maintains a cache of the
     // most recently seen file schema and the range of transaction versions
     // which it applies to. Note that this schema may not be identical to that
-    // of any Realm instances managed by this coordinator, as individual Realms
+    // of any Database instances managed by this coordinator, as individual databases
     // may only be using a subset of it.
 
     // Get the latest cached schema and the transaction version which it applies
@@ -139,12 +139,12 @@ public:
     void clear_schema_cache_and_set_schema_version(uint64_t new_schema_version) REQUIRES(!m_schema_cache_mutex);
 
 
-    // Asynchronously call notify() on every Realm instance for this coordinator's
+    // Asynchronously call notify() on every Database instance for this coordinator's
     // path, including those in other processes
-    void send_commit_notifications(Realm&);
+    void send_commit_notifications(Database&);
     void wake_up_notifier_worker();
 
-    // Clear the weak Realm cache for all paths
+    // Clear the weak database cache for all paths
     // Should only be called in test code, as continuing to use the previously
     // cached instances will have odd results
     static void clear_cache();
@@ -152,47 +152,47 @@ public:
     // Clears all caches on existing coordinators
     static void clear_all_caches();
 
-    // Verify that there are no Realms open for any paths
-    static void assert_no_open_realms() noexcept;
+    // Verify that there are no databases open for any paths
+    static void assert_no_open_databases() noexcept;
 
-    explicit RealmCoordinator(Private);
-    RealmCoordinator(const RealmCoordinator&) = delete;
-    RealmCoordinator& operator=(const RealmCoordinator&) = delete;
-    ~RealmCoordinator();
+    explicit DatabaseCoordinator(Private);
+    DatabaseCoordinator(const DatabaseCoordinator&) = delete;
+    DatabaseCoordinator& operator=(const DatabaseCoordinator&) = delete;
+    ~DatabaseCoordinator();
 
-    // Called by Realm's destructor to ensure the cache is cleaned up promptly
+    // Called by Database's destructor to ensure the cache is cleaned up promptly
     // Do not call directly
-    void unregister_realm(Realm* realm) REQUIRES(!m_realm_mutex, !m_notifier_mutex);
+    void unregister_database(Database* database) REQUIRES(!m_database_mutex, !m_notifier_mutex);
 
     // Called by m_notifier when there's a new commit to send notifications for
-    void on_change() REQUIRES(!m_realm_mutex, !m_notifier_mutex, !m_running_notifiers_mutex);
+    void on_change() REQUIRES(!m_database_mutex, !m_notifier_mutex, !m_running_notifiers_mutex);
 
     static void register_notifier(std::shared_ptr<CollectionNotifier> notifier);
 
     TransactionRef begin_read(VersionID version = {}, bool frozen_transaction = false);
 
-    // Returns true if there are any versions after the Realm's read version
-    bool can_advance(Realm& realm);
+    // Returns true if there are any versions after the database's read version
+    bool can_advance(Database& database);
 
-    // Advance the Realm to the most recent transaction version which all async
+    // Advance the database to the most recent transaction version which all async
     // work is complete for
-    void advance_to_ready(Realm& realm) REQUIRES(!m_notifier_mutex);
+    void advance_to_ready(Database& database) REQUIRES(!m_notifier_mutex);
 
-    // Advance the Realm to the most recent transaction version, running the
+    // Advance the database to the most recent transaction version, running the
     // async notifiers if they aren't ready for that version
     // returns true if actually changed the version
-    bool advance_to_latest(Realm& realm) REQUIRES(!m_notifier_mutex, !m_running_notifiers_mutex);
+    bool advance_to_latest(Database& database) REQUIRES(!m_notifier_mutex, !m_running_notifiers_mutex);
 
-    // Deliver any notifications which are ready for the Realm's version
-    void process_available_async(Realm& realm) REQUIRES(!m_notifier_mutex);
+    // Deliver any notifications which are ready for the database's version
+    void process_available_async(Database& database) REQUIRES(!m_notifier_mutex);
 
-    // Deliver notifications for the Realm, blocking if some aren't ready yet
-    // The calling Realm must be in a write transaction
-    void promote_to_write(Realm& realm) REQUIRES(!m_notifier_mutex);
+    // Deliver notifications for the database, blocking if some aren't ready yet
+    // The calling database must be in a write transaction
+    void promote_to_write(Database& database) REQUIRES(!m_notifier_mutex);
 
-    // Commit a Realm's current write transaction and send notifications to all
-    // other Realm instances for that path, including in other processes
-    void commit_write(Realm& realm, bool commit_to_disk = true) REQUIRES(!m_notifier_mutex);
+    // Commit a database's current write transaction and send notifications to all
+    // other Database instances for that path, including in other processes
+    void commit_write(Database& database, bool commit_to_disk = true) REQUIRES(!m_notifier_mutex);
 
     void enable_wait_for_change();
     bool wait_for_change(std::shared_ptr<Transaction> tr);
@@ -204,7 +204,7 @@ public:
 
     // Close the DB, delete the file, and then reopen it. This operation is *not*
     // implemented in a safe manner and will only work in fairly specific circumstances
-    void delete_and_reopen() REQUIRES(!m_realm_mutex);
+    void delete_and_reopen() REQUIRES(!m_database_mutex);
 
     using NotifierVector = std::vector<std::shared_ptr<_impl::CollectionNotifier>>;
     // Called by NotifierPackage in the cases where we don't know what version
@@ -221,7 +221,7 @@ public:
         return std::move(util::CheckedUniqueLock(m_running_notifiers_mutex).native_handle());
     }
 
-    void async_request_write_mutex(Realm& realm);
+    void async_request_write_mutex(Database& database);
 
     bool try_claim_sync_agent()
     {
@@ -229,8 +229,8 @@ public:
     }
 
 private:
-    friend Realm::Internal;
-    Realm::Config m_config;
+    friend Database::Internal;
+    Database::Config m_config;
     std::shared_ptr<DB> m_db;
 
     util::CheckedMutex m_schema_cache_mutex;
@@ -239,8 +239,8 @@ private:
     uint64_t m_schema_transaction_version_min GUARDED_BY(m_schema_cache_mutex) = 0;
     uint64_t m_schema_transaction_version_max GUARDED_BY(m_schema_cache_mutex) = 0;
 
-    util::CheckedMutex m_realm_mutex;
-    std::vector<WeakRealmNotifier> m_weak_realm_notifiers GUARDED_BY(m_realm_mutex);
+    util::CheckedMutex m_database_mutex;
+    std::vector<WeakDatabaseNotifier> m_weak_database_notifiers GUARDED_BY(m_database_mutex);
 
     util::CheckedMutex m_notifier_mutex;
     NotifierVector m_new_notifiers GUARDED_BY(m_notifier_mutex);
@@ -263,20 +263,21 @@ private:
 
 
     // returns true the first time the database is opened, false otherwise.
-    bool open_db() REQUIRES(m_realm_mutex);
+    bool open_db() REQUIRES(m_database_mutex);
 
-    void set_config(const Realm::Config&) REQUIRES(m_realm_mutex, !m_schema_cache_mutex);
-    void init_external_helpers() REQUIRES(m_realm_mutex);
+    void set_config(const Database::Config&) REQUIRES(m_database_mutex, !m_schema_cache_mutex);
+    void init_external_helpers() REQUIRES(m_database_mutex);
     void on_commit(DB::version_type) override;
-    std::shared_ptr<Realm> do_get_cached_realm(Realm::Config const& config,
-                                               std::shared_ptr<util::Scheduler> scheduler = nullptr)
-        REQUIRES(m_realm_mutex);
-    void do_get_realm(Realm::Config&& config, std::shared_ptr<Realm>& realm, util::Optional<VersionID> version,
-                      util::CheckedUniqueLock& realm_lock) REQUIRES(m_realm_mutex);
+    std::shared_ptr<Database> do_get_cached_database(Database::Config const& config,
+                                                     std::shared_ptr<util::Scheduler> scheduler = nullptr)
+        REQUIRES(m_database_mutex);
+    void do_get_database(Database::Config&& config, std::shared_ptr<Database>& database,
+                         util::Optional<VersionID> version, util::CheckedUniqueLock& database_lock)
+        REQUIRES(m_database_mutex);
     void run_async_notifiers() REQUIRES(!m_notifier_mutex, m_running_notifiers_mutex);
     void clean_up_dead_notifiers() REQUIRES(m_notifier_mutex);
 
-    NotifierVector notifiers_for_realm(Realm&) REQUIRES(m_notifier_mutex);
+    NotifierVector notifiers_for_database(Database&) REQUIRES(m_notifier_mutex);
 };
 
 void translate_file_exception(StringData path, bool immutable = false);

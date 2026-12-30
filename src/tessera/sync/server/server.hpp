@@ -41,13 +41,13 @@ private:
 };
 
 
-/// \brief Server of the Realm synchronization protocol.
+/// \brief Server of the Tessera synchronization protocol.
 ///
-/// Instances of this class are servers of the WebSocket-based Realm
+/// Instances of this class are servers of the WebSocket-based database
 /// synchronization protocol (`/docs/protocol.md`), and are generally referred to
 /// simply as *sync servers*.
 ///
-/// No agent external to a sync server is allowed to open Realm files belonging
+/// No agent external to a sync server is allowed to open database files belonging
 /// to that sync server (in \a root_dir as passed to the constructor) while that
 /// sync server is running.
 class Server {
@@ -69,10 +69,10 @@ public:
     struct Config {
         Config() {}
 
-        /// The maximum number of Realm files that will be kept open
+        /// The maximum number of database files that will be kept open
         /// concurrently by each major thread inside the server. The server
         /// currently has two major threads (foreground and background). The
-        /// server keeps a cache of open Realm files for efficiency reasons (one
+        /// server keeps a cache of open database files for efficiency reasons (one
         /// for each major thread).
         long max_open_files = 256;
 
@@ -233,7 +233,7 @@ public:
         /// system clock.
         const Clock* history_clock = nullptr;
 
-        /// Disable sync to disk (fsync(), msync()) for all realm files managed
+        /// Disable sync to disk (fsync(), msync()) for all database files managed
         /// by this server.
         ///
         /// Testing/debugging feature. Should never be enabled in production.
@@ -324,7 +324,7 @@ public:
     /// This function exists mainly for debugging purposes.
     void close_connections();
 
-    /// Map the specified virtual Realm path to a real file system path. The
+    /// Map the specified virtual database path to a real file system path. The
     /// returned path will be absolute if, and only if the root directory path
     /// passed to the server constructor was absolute.
     ///
@@ -336,7 +336,7 @@ public:
     /// the life of the server object.
     bool map_virtual_to_real_path(const std::string& virt_path, std::string& real_path);
 
-    /// Inform the server about an external change to one of the Realm files
+    /// Inform the server about an external change to one of the database files
     /// managed by the server.
     ///
     /// This function is fully thread-safe and may be called at any time during

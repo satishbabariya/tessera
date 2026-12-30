@@ -1,9 +1,9 @@
 
-add_executable(InspectorInspectClientRealm "inspect_client_realm.cpp")
-set_target_properties(InspectorInspectClientRealm PROPERTIES
+add_executable(InspectorInspectClientDatabase "inspect_client_database.cpp")
+set_target_properties(InspectorInspectClientDatabase PROPERTIES
                       OUTPUT_NAME "tessera-inspect-client-db"
                       DEBUG_POSTFIX "${CMAKE_DEBUG_POSTFIX}")
-target_link_libraries(InspectorInspectClientRealm Sync Storage)
+target_link_libraries(InspectorInspectClientDatabase Sync Storage)
 
 add_executable(InspectorPrintChangeset "print_changeset.cpp")
 set_target_properties(InspectorPrintChangeset PROPERTIES
@@ -26,7 +26,7 @@ target_link_libraries(HistCommand Sync Storage)
 install(TARGETS
     HistCommand
     ApplyToStateCommand
-    InspectorInspectClientRealm
+    InspectorInspectClientDatabase
     InspectorPrintChangeset
     COMPONENT runtime
     DESTINATION bin

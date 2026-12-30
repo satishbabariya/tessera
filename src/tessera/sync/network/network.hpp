@@ -95,7 +95,7 @@ namespace tessera::sync::network {
 ///
 /// There is a crucial difference between the two libraries in regards to the
 /// guarantees that are provided about the cancelability of asynchronous
-/// operations. The Realm networking library (this library) considers an
+/// operations. The database networking library (this library) considers an
 /// asynchronous operation to be complete precisely when the completion handler
 /// starts to execute, and it guarantees that such an operation is cancelable up
 /// until that point in time. In particular, if `cancel()` is called on a socket
@@ -1406,7 +1406,7 @@ enum class ResolveErrors {
 };
 
 /// The error category associated with ResolveErrors. The name of this category is
-/// `realm.sync.network.resolve`.
+/// `database.sync.network.resolve`.
 const std::error_category& resolve_error_category() noexcept;
 
 std::error_code make_error_code(ResolveErrors err);

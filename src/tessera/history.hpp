@@ -24,7 +24,7 @@
 namespace tessera {
 
 class Replication;
-std::unique_ptr<Replication> make_in_realm_history();
+std::unique_ptr<Replication> make_in_database_history();
 
 } // namespace tessera
 

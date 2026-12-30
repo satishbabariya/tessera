@@ -1297,7 +1297,7 @@ void SlabAlloc::update_reader_view(size_t file_size)
     // Addition of a new mapping may require a completely new fast mapping table.
     //
     // Being used in a multithreaded scenario, the old mappings must be retained open,
-    // until the realm version for which they were established has been closed/detached.
+    // until the database version for which they were established has been closed/detached.
     //
     // This assumes that only write transactions call do_alloc() or do_free() or needs to
     // translate refs in the slab area, and that all these uses are serialized, whether

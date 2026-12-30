@@ -14,7 +14,7 @@ set(SOURCES
     schema.cpp
     sectioned_results.cpp
     set.cpp
-    shared_db.cpp
+    database.cpp
     thread_safe_reference.cpp
 
     impl/collection_change_builder.cpp
@@ -22,10 +22,10 @@ set(SOURCES
     impl/deep_change_checker.cpp
     impl/list_notifier.cpp
     impl/object_notifier.cpp
-    impl/realm_coordinator.cpp
+    impl/database_coordinator.cpp
     impl/results_notifier.cpp
     impl/transact_log_handler.cpp
-    impl/weak_realm_notifier.cpp
+    impl/weak_database_notifier.cpp
     util/scheduler.cpp
     util/uuid.cpp
 
@@ -54,7 +54,7 @@ set(HEADERS
     schema.hpp
     sectioned_results.hpp
     set.hpp
-    shared_db.hpp
+    database.hpp
     thread_safe_reference.hpp
 
     impl/apple/external_commit_helper.hpp
@@ -70,10 +70,10 @@ set(HEADERS
     impl/notification_wrapper.hpp
     impl/object_accessor_impl.hpp
     impl/object_notifier.hpp
-    impl/realm_coordinator.hpp
+    impl/database_coordinator.hpp
     impl/results_notifier.hpp
     impl/transact_log_handler.hpp
-    impl/weak_realm_notifier.hpp
+    impl/weak_database_notifier.hpp
 
     util/aligned_union.hpp
     util/atomic_shared_ptr.hpp
@@ -177,7 +177,7 @@ set_target_properties(ObjectStore PROPERTIES OUTPUT_NAME "tessera-object-store")
 # thirteen headers under impl/ came to ship in the package.
 #
 # Nothing installed includes any of them, checked header by header, and `impl`
-# says what they are. A consumer that reaches for realm_coordinator.hpp or
+# says what they are. A consumer that reaches for database_coordinator.hpp or
 # transact_log_helper.hpp is reaching past the API into machinery that changes
 # without notice, and shipping them advertises that as supported.
 #
@@ -201,10 +201,10 @@ set(OBJECT_STORE_INTERNAL_HEADERS
     impl/notification_wrapper.hpp
     impl/object_accessor_impl.hpp
     impl/object_notifier.hpp
-    impl/realm_coordinator.hpp
+    impl/database_coordinator.hpp
     impl/results_notifier.hpp
     impl/transact_log_handler.hpp
-    impl/weak_realm_notifier.hpp
+    impl/weak_database_notifier.hpp
 
     # The sync half, found the same way. sync/impl/sync_client.hpp was the only
     # installed header reaching any of these, and nothing installed reaches it:

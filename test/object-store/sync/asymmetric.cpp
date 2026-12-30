@@ -13,7 +13,7 @@
 #include <tessera/group.hpp>
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/schema.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
 #include <tessera/util/hex_dump.hpp>
 #include <tessera/util/logger.hpp>
@@ -76,23 +76,23 @@ std::string as_logged_hex(const std::string& s)
 TEST_CASE("asymmetric tables: objects reach the server and leave the client", "[sync][asymmetric]") {
     TestSyncManager tsm;
     SyncTestFile config(tsm, "partition", schema);
-    auto realm = Realm::get_shared_realm(config);
+    auto database = Database::get_shared_database(config);
 
-    realm->begin_transaction();
-    auto table = realm->read_group().get_table("class_reading");
+    database->begin_transaction();
+    auto table = database->read_group().get_table("class_reading");
     for (int64_t i = 0; i < 5; ++i) {
         auto obj = table->create_object_with_primary_key(i);
         obj.set("value", i * 10);
         obj.create_and_set_linked_object(table->get_column_key("location")).set("name", "site");
     }
-    realm->commit_transaction();
+    database->commit_transaction();
 
     // Removed locally as soon as the write commits...
     CHECK(table->size() == 0);
-    CHECK(realm->read_group().get_table("class_location")->size() == 0);
+    CHECK(database->read_group().get_table("class_location")->size() == 0);
 
     // ...and present on the server once uploaded, embedded objects included.
-    REQUIRE_FALSE(wait_for_upload(*realm));
+    REQUIRE_FALSE(wait_for_upload(*database));
     CHECK(objects_on_server(tsm, "partition", "class_reading") == 5);
     CHECK(Group(tsm.sync_server().local_root_dir() + "/partition.tess").get_table("class_location")->size() == 5);
 }
@@ -100,7 +100,7 @@ TEST_CASE("asymmetric tables: objects reach the server and leave the client", "[
 TEST_CASE("asymmetric tables: no client downloads them", "[sync][asymmetric]") {
     TestSyncManager tsm;
     SyncTestFile writer_config(tsm, "partition", schema);
-    auto writer = Realm::get_shared_realm(writer_config);
+    auto writer = Database::get_shared_database(writer_config);
     REQUIRE_FALSE(wait_for_upload(*writer));
 
     // What a fresh client downloads from this partition: the writer's
@@ -116,10 +116,10 @@ TEST_CASE("asymmetric tables: no client downloads them", "[sync][asymmetric]") {
                 *changesets += data.num_changesets;
             return SyncClientHookAction::NoAction;
         };
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE_FALSE(wait_for_download(*realm));
-        realm->refresh();
-        CHECK(realm->read_group().get_table("class_reading")->size() == 0);
+        auto database = Database::get_shared_database(config);
+        REQUIRE_FALSE(wait_for_download(*database));
+        database->refresh();
+        CHECK(database->read_group().get_table("class_reading")->size() == 0);
         return changesets->load();
     };
     const size_t schema_only = changesets_a_new_client_downloads();
@@ -155,7 +155,7 @@ TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table",
         return capture;
     });
     SyncTestFile writer_config(tsm, "partition", mixed);
-    auto writer = Realm::get_shared_realm(writer_config);
+    auto writer = Database::get_shared_database(writer_config);
     writer->begin_transaction();
     writer->read_group()
         .get_table("class_event")
@@ -168,7 +168,7 @@ TEST_CASE("asymmetric tables: a transaction that also writes an ordinary table",
 
     capture->capturing = true;
     SyncTestFile reader_config(tsm, "partition", mixed);
-    auto reader = Realm::get_shared_realm(reader_config);
+    auto reader = Database::get_shared_database(reader_config);
     REQUIRE_FALSE(wait_for_download(*reader));
     reader->refresh();
     auto notes = reader->read_group().get_table("class_note");

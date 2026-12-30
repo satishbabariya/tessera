@@ -1117,7 +1117,7 @@ std::tuple<double, double, double> timer_two_clients(TestContext& test_context, 
 
 /// timer_multi_clients handles \a nclients clients and one server.
 /// First, the clients create the same schema and synchronizes it with the server.
-/// Each of the clients insert \a nrows empty rows in their Realm.
+/// Each of the clients insert \a nrows empty rows in their database.
 /// Next everything is synced across all peers.
 /// The return value is the duration of the server computation in milliseconds.
 double timer_multi_clients(TestContext& test_context, const std::string path_add_on, int nclients, int nrows)

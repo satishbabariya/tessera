@@ -99,7 +99,7 @@ void ClientHistory::set_history_adjustments(
     // Client progress versions are set to 0 to signal to the server that we've
     // reset our versioning. If we send the actual values, the server would
     // complain that the versions (probably) don't correspond to the ones sent
-    // when downloading the fresh realm.
+    // when downloading the fresh database.
     root.set(s_progress_download_client_version_iip,
              RefOrTagged::make_tagged(0)); // Throws
     root.set(s_progress_upload_client_version_iip,
@@ -349,7 +349,7 @@ void ClientHistory::set_sync_progress(const SyncProgress& progress, uint64_t dow
     // Note: This transaction produces an empty changeset. Empty changesets are
     // not uploaded to the server.
     version_type new_version = wt->commit(); // Throws
-    version_info.realm_version = new_version;
+    version_info.database_version = new_version;
     version_info.sync_version = {new_version, 0};
 }
 
@@ -464,7 +464,7 @@ void ClientHistory::integrate_server_changesets(const SyncProgress& progress, ui
             changesets_to_integrate, transact, logger, downloaded_bytes_in_transaction);
 
         // downloaded_bytes always contains the total number of downloaded bytes
-        // from the Realm. downloaded_bytes must be persisted in the Realm, since
+        // from the database. downloaded_bytes must be persisted in the database, since
         // the downloaded changesets are trimmed after use, and since it would be
         // expensive to traverse the entire history.
         Array& root = m_arrays->root;
@@ -511,7 +511,7 @@ void ClientHistory::integrate_server_changesets(const SyncProgress& progress, ui
 
     TESSERA_ASSERT(new_version.version > 0);
     TESSERA_ASSERT(transact->get_transact_stage() == DB::transact_Reading);
-    version_info.realm_version = new_version.version;
+    version_info.database_version = new_version.version;
     version_info.sync_version = {new_version.version, 0};
 }
 
@@ -810,8 +810,8 @@ Replication::version_type ClientHistory::add_changeset(BinaryData ct_changeset, 
     entry.changeset = sync_changeset;
     add_sync_history_entry(entry); // Throws
 
-    // uploadable_bytes is updated at every local Realm change. The total
-    // number of uploadable bytes must be persisted in the Realm, since the
+    // uploadable_bytes is updated at every local database change. The total
+    // number of uploadable bytes must be persisted in the database, since the
     // synchronization history is trimmed. Even if the synchronization
     // history wasn't trimmed, it would be expensive to traverse the entire
     // history at every access to uploadable bytes.
@@ -1107,7 +1107,7 @@ void ClientHistory::fix_up_client_file_ident_in_stored_changesets(Transaction& g
     Array& root = m_arrays->root;
     uint64_t uploadable_bytes = root.get_as_ref_or_tagged(s_progress_uploadable_bytes_iip).get_as_int();
     for (size_t i = 0; i < sync_history_size(); ++i) {
-        // We could have opened a pre-provisioned realm file. In this case we can skip the entries downloaded
+        // We could have opened a pre-provisioned database file. In this case we can skip the entries downloaded
         // from the server.
         if (m_arrays->origin_file_idents.get(i) != 0)
             continue;
@@ -1312,7 +1312,7 @@ void ClientHistory::verify() const
 {
 #ifdef TESSERA_DEBUG
     // The size of the continuous transactions history can only be zero when the
-    // Realm is in the initial empty state where top-ref is null.
+    // database is in the initial empty state where top-ref is null.
     TESSERA_ASSERT(ct_history_size() != 0 || m_ct_history_base_version == s_initial_version + 0);
 
     if (!m_arrays) {
@@ -1428,7 +1428,7 @@ ClientHistory::Arrays::Arrays(Allocator& alloc, Group* parent, ref_type ref)
 
     Array cooked_history{alloc};
     cooked_history.set_parent(&root, s_cooked_history_iip);
-    // We should have no cooked history in existing Realms.
+    // We should have no cooked history in existing databases.
     TESSERA_ASSERT(cooked_history.get_ref_from_parent() == 0);
 }
 

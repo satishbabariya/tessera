@@ -5,7 +5,7 @@
 int main(int argc, char** argv)
 {
     const char* path = argc > 1 ? argv[1] : "/tmp/tessera-readme-example.tess";
-    auto db = tessera::DB::create(tessera::make_in_realm_history(), path);
+    auto db = tessera::DB::create(tessera::make_in_database_history(), path);
 
     {
         auto wt = db->start_write();

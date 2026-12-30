@@ -44,7 +44,7 @@ enum class SchemaMode : uint8_t {
     //
     // This mode does not automatically remove tables which are not
     // present in the schema that must be manually done in the migration
-    // function, to support sharing a Realm file between processes using
+    // function, to support sharing a database file between processes using
     // different class subsets.
     //
     // This mode allows using schemata with different subsets of tables
@@ -58,14 +58,14 @@ enum class SchemaMode : uint8_t {
     // are allowed to be missing from the file.
     Immutable,
 
-    // Open the Realm in read-only mode, transactions are not allowed to
-    // be performed on the Realm instance. The schema of the existing Realm
-    // file won't be changed through this Realm instance. Extra tables and
-    // extra properties are allowed in the existing Realm schema. The
+    // Open the database in read-only mode, transactions are not allowed to
+    // be performed on the Database instance. The schema of the existing database
+    // file won't be changed through this Database instance. Extra tables and
+    // extra properties are allowed in the existing database schema. The
     // difference of indexes is allowed as well. Other schema differences
     // than those will cause an exception. This is different from Immutable
-    // mode, sync Realm can be opened with ReadOnly mode. Changes
-    // can be made to the Realm file through another writable Realm instance.
+    // mode, sync database can be opened with ReadOnly mode. Changes
+    // can be made to the database file through another writable Database instance.
     // Thus, notifications are also allowed in this mode.
     ReadOnly,
 
@@ -92,7 +92,7 @@ enum class SchemaMode : uint8_t {
     // Previously called Additive.
     //
     // This mode allows updating the schema with additive changes even
-    // if the Realm is already open on another thread.
+    // if the database is already open on another thread.
     AdditiveDiscovered,
 
     // The same additive properties as AdditiveDiscovered, except
@@ -115,15 +115,15 @@ enum class SchemaMode : uint8_t {
 // properties not in the schema.
 //
 // Most schema modes allow the requested schema to be a subset of the actual
-// schema of the Realm file. By default, any properties or object types not in
-// the requested schema are simply ignored entirely and the Realm's in-memory
+// schema of the database file. By default, any properties or object types not in
+// the requested schema are simply ignored entirely and the database's in-memory
 // schema will always exactly match the requested one.
 struct SchemaSubsetMode {
-    // Add additional tables present in the Realm file to the schema. This is
+    // Add additional tables present in the database file to the schema. This is
     // applicable to all schema modes except for Manual and ResetFile.
     bool include_types : 1;
 
-    // Add additional columns in the tables present in the Realm file to the
+    // Add additional columns in the tables present in the database file to the
     // object schema for those types. The additional properties are always
     // added to the end of persisted_properties. This is only applicable to
     // Additive and ReadOnly schema modes.
@@ -131,12 +131,12 @@ struct SchemaSubsetMode {
 
     // The reported schema will always exactly match the requested one.
     static const SchemaSubsetMode Strict;
-    // Additional object classes present in the Realm file are added to the
+    // Additional object classes present in the database file are added to the
     // requested schema, but all object types present in the requested schema
     // will always exactly match even if there are additional columns in the
     // tables.
     static const SchemaSubsetMode AllClasses;
-    // Additional properties present in the Realm file are added to the
+    // Additional properties present in the database file are added to the
     // requested schema, but tables not present in the schema are ignored.
     static const SchemaSubsetMode AllProperties;
     // Always report the complete schema.

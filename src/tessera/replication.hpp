@@ -87,7 +87,7 @@ public:
     /// Implicit nullifications due to removal of target row. This is redundant
     /// information from the point of view of replication, as the removal of the
     /// target row will reproduce the implicit nullifications in the target
-    /// Realm anyway. The purpose of this instruction is to allow observers
+    /// database anyway. The purpose of this instruction is to allow observers
     /// (reactor pattern) to be explicitly notified about the implicit
     /// nullifications.
 
@@ -116,23 +116,23 @@ public:
     /// From the point of view of the Replication class, a write transaction
     /// has the following steps:
     ///
-    /// 1. The parent Transaction acquires exclusive write access to the local Realm.
+    /// 1. The parent Transaction acquires exclusive write access to the local database.
     /// 2. initiate_transact() is called and succeeds.
-    /// 3. Mutations in the Realm occur, each of which is reported to
+    /// 3. Mutations in the database occur, each of which is reported to
     ///    Replication via one of the member functions at the top of the class
     ///    (`set()` and friends).
     /// 4. prepare_commit() is called as the first phase of two-phase commit.
     ///    This writes the produced replication log to whatever form of persisted
     ///    storage the specific Replication subclass uses. As this may be the
-    ///    Realm file itself, this must be called while the write transaction is
+    ///    database file itself, this must be called while the write transaction is
     ///    still active. After this function is called, no more modifications
     ///    which require replication may be performed until the next transaction
     ///    is initiated. If this step fails (by throwing an exception), the
     ///    transaction cannot be committed and must be rolled back.
-    /// 5. The parent Transaction object performs the commit operation on the local Realm.
+    /// 5. The parent Transaction object performs the commit operation on the local database.
     /// 6. finalize_commit() is called by the Transaction object. With
-    ///    out-of-Realm replication logs this was used to mark the logs written in
-    ///    step 4 as being valid. With modern in-Realm storage it is merely used
+    ///    out-of-database replication logs this was used to mark the logs written in
+    ///    step 4 as being valid. With modern in-database storage it is merely used
     ///    to clean up temporary state.
     ///
     /// In previous versions every call to initiate_transact() had to be
@@ -171,28 +171,28 @@ public:
     /// until initiation of the commit operation).
     BinaryData get_uncommitted_changes() const noexcept;
 
-    /// CAUTION: These values are stored in Realm files, so value reassignment
+    /// CAUTION: These values are stored in database files, so value reassignment
     /// is not allowed.
     enum HistoryType {
         /// No history available. No support for either continuous transactions
         /// or inter-client synchronization.
         hist_None = 0,
 
-        /// Out-of-Realm history supporting continuous transactions.
+        /// Out-of-database history supporting continuous transactions.
         ///
         /// NOTE: This history type is no longer in use. The value needs to stay
-        /// reserved in case someone tries to open an old Realm file.
-        hist_OutOfRealm = 1,
+        /// reserved in case someone tries to open an old database file.
+        hist_OutOfDatabase = 1,
 
-        /// In-Realm history supporting continuous transactions
-        /// (make_in_realm_history()).
-        hist_InRealm = 2,
+        /// In-database history supporting continuous transactions
+        /// (make_in_database_history()).
+        hist_InDatabase = 2,
 
-        /// In-Realm history supporting continuous transactions and client-side
+        /// In-database history supporting continuous transactions and client-side
         /// synchronization protocol (tessera::sync::ClientHistory).
         hist_SyncClient = 3,
 
-        /// In-Realm history supporting continuous transactions and server-side
+        /// In-database history supporting continuous transactions and server-side
         /// synchronization protocol (tessera::_impl::ServerHistory).
         hist_SyncServer = 4
     };
@@ -203,7 +203,7 @@ public:
     /// implementation, or \ref hist_None if no history is maintained by it.
     ///
     /// This type is used to ensure that all session participants agree on
-    /// history type, and that the Realm file contains a compatible type of
+    /// history type, and that the database file contains a compatible type of
     /// history, at the beginning of a new session.
     ///
     /// As a special case, if there is no top array (Group::m_top) at the
@@ -212,33 +212,33 @@ public:
     /// allowed for the session initiator. Note that this case only arises if
     /// there was no preceding session, or if no transaction was sucessfully
     /// committed during any of the preceding sessions. As soon as a transaction
-    /// is successfully committed, the Realm contains at least a top array, and
+    /// is successfully committed, the database contains at least a top array, and
     /// from that point on, the history type is generally fixed, although still
     /// subject to certain allowed changes (as mentioned below).
     ///
-    /// For the sake of backwards compatibility with older Realm files that does
+    /// For the sake of backwards compatibility with older database files that does
     /// not store any history type, the following rule shall apply:
     ///
-    ///   - If the top array of a Realm file (Group::m_top) does not contain a
+    ///   - If the top array of a database file (Group::m_top) does not contain a
     ///     history type, because it is too short, it shall be understood as
     ///     implicitly storing the type \ref hist_None.
     ///
     /// Note: In what follows, the meaning of *preceding session* is: The last
-    /// preceding session that modified the Realm by sucessfully committing a
+    /// preceding session that modified the database by sucessfully committing a
     /// new snapshot.
     ///
-    /// It shall be allowed to switch to a \ref hist_InRealm history if the
+    /// It shall be allowed to switch to a \ref hist_InDatabase history if the
     /// stored history type is \ref hist_None. This can be done simply by adding
-    /// a new history to the Realm file. This is possible because histories of
+    /// a new history to the database file. This is possible because histories of
     /// this type a transient in nature, and need not survive from one session
     /// to the next.
     ///
-    /// On the other hand, as soon as a history of type \ref hist_InRealm is
-    /// added to a Realm file, that history type is binding for all subsequent
+    /// On the other hand, as soon as a history of type \ref hist_InDatabase is
+    /// added to a database file, that history type is binding for all subsequent
     /// sessions. In theory, this constraint is not necessary, and a later
     /// switch to \ref hist_None would be possible because of the transient
-    /// nature of it, however, because the \ref hist_InRealm history remains in
-    /// the Realm file, there are practical complications, and for that reason,
+    /// nature of it, however, because the \ref hist_InDatabase history remains in
+    /// the database file, there are practical complications, and for that reason,
     /// such switching shall not be supported.
     ///
     /// The \ref hist_SyncClient history type can only be used if the stored
@@ -255,7 +255,7 @@ public:
     /// returned by get_history_type() (which is possible due to particular
     /// allowed changes of history type), the actual history type (as returned
     /// by get_history_type()) used during that session, must be stored in the
-    /// Realm during the first successfully committed transaction in that
+    /// database during the first successfully committed transaction in that
     /// session. But note that there is still no need to expand the top array to
     /// store the history type \ref hist_None, due to the rule mentioned above.
     ///

@@ -212,11 +212,11 @@ std::string TokenUser::create_file_action(SyncFileAction action, std::string_vie
                                           std::optional<std::string> requested_recovery_dir)
 {
     std::string recovery_path;
-    if (action == SyncFileAction::BackUpThenDeleteRealm) {
+    if (action == SyncFileAction::BackUpThenDeleteDatabase) {
         std::string dir = requested_recovery_dir.value_or(
-            util::File::resolve("recovered-realms", util::File::parent_dir(std::string(original_path))));
+            util::File::resolve("recovered-databases", util::File::parent_dir(std::string(original_path))));
         util::try_make_dir(dir);
-        recovery_path = util::reserve_unique_file_name(dir, util::create_timestamped_template("recovered_realm"));
+        recovery_path = util::reserve_unique_file_name(dir, util::create_timestamped_template("recovered_database"));
     }
 
     util::CheckedLockGuard lock(m_mutex);
@@ -224,7 +224,7 @@ std::string TokenUser::create_file_action(SyncFileAction action, std::string_vie
     if (it != m_file_actions.end()) {
         // A second reset before the first was acted on. Keep the stronger
         // action: a backup is never downgraded to a plain delete.
-        if (it->action == SyncFileAction::BackUpThenDeleteRealm)
+        if (it->action == SyncFileAction::BackUpThenDeleteDatabase)
             return it->recovery_path;
         m_file_actions.erase(it);
     }
@@ -263,7 +263,7 @@ bool TokenUser::run_file_action(std::string_view original_path)
 
     bool done = false;
     DB::call_with_lock(action.original_path, [&](const std::string& path) {
-        if (action.action == SyncFileAction::BackUpThenDeleteRealm && util::File::exists(path)) {
+        if (action.action == SyncFileAction::BackUpThenDeleteDatabase && util::File::exists(path)) {
             if (!util::File::copy(path, action.recovery_path))
                 return;
         }
@@ -299,10 +299,10 @@ void TokenUser::load_file_actions()
             FileAction action;
             action.original_path = path_from_json(entry.at("original_path"), dir);
             if (entry.at("action") == "delete") {
-                action.action = SyncFileAction::DeleteRealm;
+                action.action = SyncFileAction::DeleteDatabase;
             }
             else if (entry.at("action") == "back_up_then_delete") {
-                action.action = SyncFileAction::BackUpThenDeleteRealm;
+                action.action = SyncFileAction::BackUpThenDeleteDatabase;
                 action.recovery_path = path_from_json(entry.at("recovery_path"), dir);
             }
             else {
@@ -330,7 +330,7 @@ bool TokenUser::save_file_actions(const std::vector<FileAction>& actions) const 
         for (const FileAction& action : actions) {
             nlohmann::json entry;
             entry["original_path"] = path_to_json(action.original_path, dir);
-            if (action.action == SyncFileAction::BackUpThenDeleteRealm) {
+            if (action.action == SyncFileAction::BackUpThenDeleteDatabase) {
                 entry["action"] = "back_up_then_delete";
                 entry["recovery_path"] = path_to_json(action.recovery_path, dir);
             }

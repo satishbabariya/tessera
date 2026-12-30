@@ -47,37 +47,37 @@ struct DBOptions {
     {
     }
 
-    /// The persistence level of the Realm file. See Durability.
+    /// The persistence level of the database file. See Durability.
     Durability durability = Durability::Full;
 
-    /// The key to encrypt and decrypt the Realm file with, or nullptr to
+    /// The key to encrypt and decrypt the database file with, or nullptr to
     /// indicate that encryption should not be used.
     const char* encryption_key;
 
     /// If \a allow_file_format_upgrade is set to `true`, this function will
-    /// automatically upgrade the file format used in the specified Realm file
+    /// automatically upgrade the file format used in the specified database file
     /// if necessary (and if it is possible). In order to prevent this, set \a
     /// allow_upgrade to `false`.
     ///
     /// If \a allow_upgrade is set to `false`, only two outcomes are possible:
     ///
-    /// - the specified Realm file is already using the latest file format, and
+    /// - the specified database file is already using the latest file format, and
     ///   can be used, or
     ///
-    /// - the specified Realm file uses a deprecated file format, resulting a
+    /// - the specified database file uses a deprecated file format, resulting a
     ///   the throwing of FileFormatUpgradeRequired.
 
     /// Optionally allows a custom function to be called immediately after the
-    /// Realm file is upgraded. The two parameters in the function are the
+    /// database file is upgraded. The two parameters in the function are the
     /// previous version and the version just upgraded to, respectively.
-    /// If the callback function throws, the Realm file will safely abort the
+    /// If the callback function throws, the database file will safely abort the
     /// upgrade (rollback the transaction) but the DB will not be opened.
     std::function<void(int, int)> upgrade_callback;
 
     /// Optionally supply a logger
     std::shared_ptr<util::Logger> logger;
 
-    /// A path to a directory where Realm can write temporary files or pipes to.
+    /// A path to a directory where Tessera can write temporary files or pipes to.
     /// This string should include a trailing slash '/'.
     std::string temp_dir = sys_tmp_dir;
 
@@ -100,7 +100,7 @@ struct DBOptions {
     /// a performance impact.
     bool enable_async_writes = false;
 
-    /// If set, opening a file which is not a Realm file or cannot be decrypted
+    /// If set, opening a file which is not a database file or cannot be decrypted
     /// will clear and reinitialize the file.
     bool clear_on_invalid_file = false;
 

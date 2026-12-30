@@ -262,7 +262,7 @@ TEST(Query_TableInitialization)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    auto repl = make_in_realm_history();
+    auto repl = make_in_database_history();
     DBRef sg = DB::create(*repl, path, DBOptions(DBOptions::Durability::MemOnly));
     auto wt = sg->start_write();
 

@@ -22,15 +22,15 @@
 #include "unit_test.hpp"
 
 #define ONLY(name)                                                                                                   \
-    tessera::test_util::SetTestOnly realm_set_test_only__##name(#name);                                                \
+    tessera::test_util::SetTestOnly database_set_test_only__##name(#name);                                           \
     TEST(name)
 
 #define NONCONCURRENT_ONLY(name)                                                                                     \
-    tessera::test_util::SetTestOnly realm_set_test_only__##name(#name);                                                \
+    tessera::test_util::SetTestOnly database_set_test_only__##name(#name);                                           \
     NONCONCURRENT_TEST(name)
 
 #define ONLY_TYPES(name, ...)                                                                                        \
-    tessera::test_util::SetTestOnly realm_set_test_only__##name(#name "*");                                            \
+    tessera::test_util::SetTestOnly database_set_test_only__##name(#name "*");                                       \
     TEST_TYPES(name, __VA_ARGS__)
 
 namespace tessera {

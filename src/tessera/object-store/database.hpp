@@ -37,7 +37,7 @@ class BindingContext;
 class DB;
 class Group;
 class Obj;
-class Realm;
+class Database;
 class Replication;
 class StringData;
 class Table;
@@ -45,8 +45,8 @@ class ThreadSafeReference;
 class Transaction;
 class SyncSession;
 struct SyncConfig;
-typedef std::shared_ptr<Realm> SharedRealm;
-typedef std::weak_ptr<Realm> WeakRealm;
+typedef std::shared_ptr<Database> SharedDatabase;
+typedef std::weak_ptr<Database> WeakDatabase;
 
 namespace util {
 class Scheduler;
@@ -55,27 +55,27 @@ class Scheduler;
 namespace _impl {
 class AnyHandover;
 class CollectionNotifier;
-class RealmCoordinator;
-class RealmFriend;
+class DatabaseCoordinator;
+class DatabaseFriend;
 } // namespace _impl
 
 // A callback function to be called during a migration for Automatic and
-// Manual schema modes. It is passed a SharedRealm at the version before
-// the migration, the SharedRealm in the migration, and a mutable reference
-// to the realm's Schema. Updating the schema with changes made within the
+// Manual schema modes. It is passed a SharedDatabase at the version before
+// the migration, the SharedDatabase in the migration, and a mutable reference
+// to the database's Schema. Updating the schema with changes made within the
 // migration function is only required if you wish to use the ObjectStore
 // functions which take a Schema from within the migration function.
-using MigrationFunction = std::function<void(SharedRealm old_realm, SharedRealm realm, Schema&)>;
+using MigrationFunction = std::function<void(SharedDatabase old_database, SharedDatabase database, Schema&)>;
 
 // A callback function to be called the first time when a schema is created.
-// It is passed a SharedRealm which is in a write transaction with the schema
+// It is passed a SharedDatabase which is in a write transaction with the schema
 // initialized. So it is possible to create some initial objects inside the callback
-// with the given SharedRealm. Those changes will be committed together with the
+// with the given SharedDatabase. Those changes will be committed together with the
 // schema creation in a single transaction.
-using DataInitializationFunction = std::function<void(SharedRealm realm)>;
+using DataInitializationFunction = std::function<void(SharedDatabase database)>;
 
-// A callback function called when opening a SharedRealm when no cached
-// version of this Realm exists. It is passed the total bytes allocated for
+// A callback function called when opening a SharedDatabase when no cached
+// version of this database exists. It is passed the total bytes allocated for
 // the file (file size) and the total bytes used by data in the file.
 // Return `true` to indicate that an attempt to compact the file should be made
 // if it is possible to do so.
@@ -85,14 +85,14 @@ using DataInitializationFunction = std::function<void(SharedRealm realm)>;
 // because it's not crash safe! It may corrupt your database if something fails
 using ShouldCompactOnLaunchFunction = std::function<bool(uint64_t total_bytes, uint64_t used_bytes)>;
 
-struct RealmConfig {
+struct DatabaseConfig {
     // Path and binary data are mutually exclusive
     std::string path;
-    BinaryData realm_data;
+    BinaryData database_data;
     // User-supplied encryption key. Must be either empty or 64 bytes.
     std::vector<char> encryption_key;
 
-    // Core and Object Store will in some cases need to create named pipes alongside the Realm file.
+    // Core and Object Store will in some cases need to create named pipes alongside the database file.
     // But on some filesystems this can be a problem (e.g. external storage on Android that uses FAT32).
     // In order to work around this, a separate path can be specified for these files.
     std::string fifo_files_fallback_path;
@@ -104,15 +104,15 @@ struct RealmConfig {
     // Optional schema for the file.
     // If the schema and schema version are supplied, update_schema() is
     // called with the supplied schema, version and migration function when
-    // the Realm is actually opened and not just retrieved from the cache
+    // the database is actually opened and not just retrieved from the cache
     util::Optional<Schema> schema;
     uint64_t schema_version = uint64_t(-1);
     MigrationFunction migration_function;
 
     DataInitializationFunction initialization_function;
 
-    // A callback function called when opening a SharedRealm when no cached
-    // version of this Realm exists. It is passed the total bytes allocated for
+    // A callback function called when opening a SharedDatabase when no cached
+    // version of this database exists. It is passed the total bytes allocated for
     // the file (file size) and the total bytes used by data in the file.
     // Return `true` to indicate that an attempt to compact the file should be made
     // if it is possible to do so.
@@ -134,27 +134,27 @@ struct RealmConfig {
 
     bool needs_file_format_upgrade() const;
 
-    // If false, always return a new Realm instance, and don't return
-    // that Realm instance for other requests for a cached Realm. Useful
-    // for dynamic Realms and for tests that need multiple instances on
+    // If false, always return a new Database instance, and don't return
+    // that Database instance for other requests for a cached database. Useful
+    // for dynamic databases and for tests that need multiple instances on
     // one thread
     bool cache = false;
 
     // Throw an exception rather than automatically upgrading the file
     // format. Used by the browser to warn the user that it'll modify
 
-    // The Scheduler which this Realm should be bound to. If not supplied,
+    // The Scheduler which this database should be bound to. If not supplied,
     // a default one for the current thread will be used.
     std::shared_ptr<util::Scheduler> scheduler;
 
-    /// A data structure storing data used to configure the Realm for sync support.
+    /// A data structure storing data used to configure the database for sync support.
     std::shared_ptr<SyncConfig> sync_config;
 
-    // Open the Realm using the sync history mode even if a sync
+    // Open the database using the sync history mode even if a sync
     // configuration is not supplied.
     bool force_sync_history = false;
 
-    // Maximum number of active versions in the Realm file allowed before an exception
+    // Maximum number of active versions in the database file allowed before an exception
     // is thrown.
     uint_fast64_t max_number_of_active_versions = std::numeric_limits<uint_fast64_t>::max();
 
@@ -176,47 +176,47 @@ struct RealmConfig {
     //
     // If the file is invalid or can't be decrypted with the given encryption
     // key, clear it and reinitialize it as a new file. This is used for the
-    // sync metadata realm which is automatically deleted if it can't be used.
+    // sync metadata database which is automatically deleted if it can't be used.
     bool clear_on_invalid_file = false;
 };
 
-class Realm : public std::enable_shared_from_this<Realm> {
+class Database : public std::enable_shared_from_this<Database> {
     struct Private {};
 
 public:
-    using Config = RealmConfig;
+    using Config = DatabaseConfig;
 
-    // Returns a thread-confined live Realm for the given configuration
-    static SharedRealm get_shared_realm(Config config);
+    // Returns a thread-confined live database for the given configuration
+    static SharedDatabase get_shared_database(Config config);
 
-    // Get a Realm for the given scheduler (or current thread if `none`)
+    // Get a database for the given scheduler (or current thread if `none`)
     // from the thread safe reference.
-    static SharedRealm get_shared_realm(ThreadSafeReference, std::shared_ptr<util::Scheduler> = nullptr);
+    static SharedDatabase get_shared_database(ThreadSafeReference, std::shared_ptr<util::Scheduler> = nullptr);
 
 #if TESSERA_ENABLE_SYNC
-    // Open a synchronized Realm and make sure it is fully up to date before
+    // Open a synchronized database and make sure it is fully up to date before
     // returning it.
     //
     // It is possible to both cancel the download and listen to download progress
     // using the `AsyncOpenTask` returned. Note that the download doesn't actually
     // start until you call `AsyncOpenTask::start(callback)`
-    static std::shared_ptr<AsyncOpenTask> get_synchronized_realm(Config config);
+    static std::shared_ptr<AsyncOpenTask> get_synchronized_database(Config config);
 
     std::shared_ptr<SyncSession> sync_session() const;
 #endif
 
-    // Returns a frozen Realm for the given Realm. This Realm can be accessed from any thread.
-    static SharedRealm get_frozen_realm(Config config, VersionID version);
+    // Returns a frozen database for the given database. This database can be accessed from any thread.
+    static SharedDatabase get_frozen_database(Config config, VersionID version);
 
-    // Updates a Realm to a given schema, using the Realm's pre-set schema mode.
+    // Updates a database to a given schema, using the database's pre-set schema mode.
     void update_schema(Schema schema, uint64_t version = 0, MigrationFunction migration_function = nullptr,
                        DataInitializationFunction initialization_function = nullptr, bool in_transaction = false);
 
     void rename_property(Schema schema, StringData object_type, StringData old_name, StringData new_name);
 
-    // Set the schema used for this Realm, but do not update the file's schema
+    // Set the schema used for this database, but do not update the file's schema
     // if it is not compatible (and instead throw an error).
-    // Cannot be called multiple times on a single Realm instance or an instance
+    // Cannot be called multiple times on a single Database instance or an instance
     // which has already had update_schema() called on it.
     void set_schema_subset(Schema schema);
 
@@ -247,7 +247,7 @@ public:
 
     // Asynchronous (write)transaction.
     // * 'the_write_block' is queued for execution on the scheduler
-    //   associated with the current realm. It will run after the write
+    //   associated with the current database. It will run after the write
     //   mutex has been acquired.
     // * If 'notify_only' is false, 'the_block' should end by calling commit_transaction(),
     //   cancel_transaction() or async_commit_transaction().
@@ -265,7 +265,7 @@ public:
 
     // Asynchronous commit.
     // * 'the_done_block' is queued for execution on the scheduler associated with
-    //   the current realm. It will run after the commit has reached stable storage.
+    //   the current database. It will run after the commit has reached stable storage.
     // * The call returns immediately allowing the caller to proceed while
     //   the I/O is performed on a dedicated background thread.
     // * Callbacks to 'the_done_block' will occur in the order of async_commit()
@@ -291,19 +291,19 @@ public:
         m_async_exception_handler = std::move(hndlr);
     }
 
-    // Returns a frozen copy for the current version of this Realm
-    // If called from within a write transaction, the returned Realm will
+    // Returns a frozen copy for the current version of this database
+    // If called from within a write transaction, the returned database will
     // reflect the state at the beginning of the write transaction. Any
     // accumulated state changes will not be part of it. To obtain a frozen
     // transaction reflecting a current write transaction, you need to first
     // commit the write and then freeze.
     // possible better name: freeze_at_transaction_start ?
-    SharedRealm freeze();
+    SharedDatabase freeze();
 
-    // Returns `true` if the Realm is frozen, `false` otherwise.
+    // Returns `true` if the database is frozen, `false` otherwise.
     bool is_frozen() const;
 
-    // Returns true if the Realm is either in a read or frozen transaction
+    // Returns true if the database is either in a read or frozen transaction
     bool is_in_read_transaction() const
     {
         return m_transaction != nullptr;
@@ -313,12 +313,12 @@ public:
         return m_schema_transaction_version;
     }
 
-    // Returns the number of versions in the Realm file.
+    // Returns the number of versions in the database file.
     uint_fast64_t get_number_of_versions() const;
 
     VersionID read_transaction_version() const;
     Group& read_group();
-    // Get the version of the current read or frozen transaction, or `none` if the Realm
+    // Get the version of the current read or frozen transaction, or `none` if the database
     // is not in a read transaction
     util::Optional<VersionID> current_transaction_version() const;
     // Get the version of the latest snapshot
@@ -350,34 +350,34 @@ public:
     bool compact();
 
     /**
-     * Copy this Realm's data into another Realm file.
+     * Copy this database's data into another database file.
      *
      * If the file at `config.path` already exists and \a merge_into_existing
-     * is true, the contents of this Realm will be copied into the existing
-     * Realm at that path. If \a merge_into_existing is false, an exception
+     * is true, the contents of this database will be copied into the existing
+     * database at that path. If \a merge_into_existing is false, an exception
      * will be thrown instead.
      *
      * If the destination file does not exist, the action performed depends on
      * the type of the source and destination files. If the destination
-     * configuration is a non-sync local Realm configuration, a compacted copy
+     * configuration is a non-sync local database configuration, a compacted copy
      * of the current Transaction's data (which includes uncommitted changes if
      * applicable!) is written in streaming form, with no history.
      *
-     * If the target configuration is a sync configuration and the source Realm
-     * is a local Realm, a sync Realm with no file identifier is created and
-     * sync history is synthesized for all of the current objects in the Realm.
+     * If the target configuration is a sync configuration and the source database
+     * is a local database, a sync database with no file identifier is created and
+     * sync history is synthesized for all of the current objects in the database.
      *
-     * If the target configuration is a sync configuration and the source Realm
-     * is also a sync Realm, a sync Realm with no file identifier is created,
+     * If the target configuration is a sync configuration and the source database
+     * is also a sync database, a sync database with no file identifier is created,
      * but the existing history is retained instead of synthesizing new
-     * history. This mode requires that the source Realm does not have any
+     * history. This mode requires that the source database does not have any
      * unuploaded changesets, and will thrown an exception if that is not the
      * case.
      *
-     * @param config The realm configuration that specifies what file should be
-     *               produced. This can be a local or a synced Realm, encrypted or not.
+     * @param config The database configuration that specifies what file should be
+     *               produced. This can be a local or a synced database, encrypted or not.
      * @param merge_into_existing If true, converting into an existing file
-     *                            will write this Realm's data into that file
+     *                            will write this database's data into that file
      *                            rather than throwing an exception.
      */
     void convert(const Config& config, bool merge_into_existing = true);
@@ -395,8 +395,8 @@ public:
         return m_scheduler;
     }
 
-    // Close this Realm. Continuing to use a Realm after closing it will throw Exception(ClosedRealm)
-    // Closing a Realm will wait for any asynchronous writes which have been commited but not synced
+    // Close this database. Continuing to use a database after closing it will throw Exception(ClosedDatabase)
+    // Closing a database will wait for any asynchronous writes which have been commited but not synced
     // to sync. Asynchronous writes which have not yet started are canceled.
     void close();
     bool is_closed() const
@@ -405,34 +405,34 @@ public:
     }
 
     /**
-     * Deletes the following files for the given `realm_file_path` if they exist:
-     * - the Realm file itself
+     * Deletes the following files for the given `database_file_path` if they exist:
+     * - the database file itself
      * - the .management folder
      * - the .note file
      * - the .log file
      *
-     * The .lock file for this Realm cannot and will not be deleted as this is unsafe.
-     * If a different process / thread is accessing the Realm at the same time a corrupt state
+     * The .lock file for this database cannot and will not be deleted as this is unsafe.
+     * If a different process / thread is accessing the database at the same time a corrupt state
      * could be the result and checking for a single process state is not possible here.
      *
-     * @param realm_file_path The path to the Realm file. All files will be derived from this.
-     * @param[out] did_delete_realm If non-null, set to true if the primary Realm file was deleted.
+     * @param database_file_path The path to the database file. All files will be derived from this.
+     * @param[out] did_delete_database If non-null, set to true if the primary database file was deleted.
      *
      * @throws PermissionDenied if the operation was not permitted.
      * @throws AccessError for any other error while trying to delete the file or folder.
-     * @throws Exception(DeleteOnOpenRealm) if the function was called on an open Realm.
+     * @throws Exception(DeleteOnOpenDatabase) if the function was called on an open database.
      */
-    static void delete_files(const std::string& realm_file_path, bool* did_delete_realm = nullptr);
+    static void delete_files(const std::string& database_file_path, bool* did_delete_database = nullptr);
 
     bool has_pending_async_work() const;
 
-    explicit Realm(Config config, util::Optional<VersionID> version,
-                   std::shared_ptr<_impl::RealmCoordinator> coordinator, Private);
-    Realm(const Realm&) = delete;
-    Realm& operator=(const Realm&) = delete;
-    Realm(Realm&&) = delete;
-    Realm& operator=(Realm&&) = delete;
-    ~Realm();
+    explicit Database(Config config, util::Optional<VersionID> version,
+                      std::shared_ptr<_impl::DatabaseCoordinator> coordinator, Private);
+    Database(const Database&) = delete;
+    Database& operator=(const Database&) = delete;
+    Database(Database&&) = delete;
+    Database& operator=(Database&&) = delete;
+    ~Database();
 
     template <typename... Args>
     auto import_copy_of(Args&&... args)
@@ -440,49 +440,49 @@ public:
         return transaction().import_copy_of(std::forward<Args>(args)...);
     }
 
-    static SharedRealm make_shared_realm(Config config, util::Optional<VersionID> version,
-                                         std::shared_ptr<_impl::RealmCoordinator> coordinator)
+    static SharedDatabase make_shared_database(Config config, util::Optional<VersionID> version,
+                                               std::shared_ptr<_impl::DatabaseCoordinator> coordinator)
     {
-        return std::make_shared<Realm>(std::move(config), std::move(version), std::move(coordinator), Private());
+        return std::make_shared<Database>(std::move(config), std::move(version), std::move(coordinator), Private());
     }
 
     // Expose some internal functionality which isn't intended to be used directly
     // by SDKS to other parts of the ObjectStore
     class Internal {
         friend class _impl::CollectionNotifier;
-        friend class _impl::RealmCoordinator;
+        friend class _impl::DatabaseCoordinator;
         friend class TestHelper;
         friend class ThreadSafeReference;
 
-        static Transaction& get_transaction(Realm& realm)
+        static Transaction& get_transaction(Database& database)
         {
-            return realm.transaction();
+            return database.transaction();
         }
-        static std::shared_ptr<Transaction> get_transaction_ref(Realm& realm)
+        static std::shared_ptr<Transaction> get_transaction_ref(Database& database)
         {
-            return realm.transaction_ref();
-        }
-
-        static void run_writes(Realm& realm)
-        {
-            realm.run_writes();
+            return database.transaction_ref();
         }
 
-        static void copy_schema(Realm& target_realm, const Realm& source_realm)
+        static void run_writes(Database& database)
         {
-            target_realm.copy_schema_from(source_realm);
+            database.run_writes();
+        }
+
+        static void copy_schema(Database& target_database, const Database& source_database)
+        {
+            target_database.copy_schema_from(source_database);
         }
 
         // CollectionNotifier needs to be able to access the owning
         // coordinator to wake up the worker thread when a callback is
-        // added, and coordinators need to be able to get themselves from a Realm
-        static _impl::RealmCoordinator& get_coordinator(Realm& realm)
+        // added, and coordinators need to be able to get themselves from a database
+        static _impl::DatabaseCoordinator& get_coordinator(Database& database)
         {
-            return *realm.m_coordinator;
+            return *database.m_coordinator;
         }
 
-        static std::shared_ptr<DB>& get_db(Realm& realm);
-        static void begin_read(Realm&, VersionID);
+        static std::shared_ptr<DB>& get_db(Database& database);
+        static void begin_read(Database&, VersionID);
     };
 
     KeyPathArray create_key_path_array(StringData table_name, const std::vector<std::string>& key_paths);
@@ -492,7 +492,7 @@ public:
 #endif
 
 private:
-    std::shared_ptr<_impl::RealmCoordinator> m_coordinator;
+    std::shared_ptr<_impl::DatabaseCoordinator> m_coordinator;
 
     Config m_config;
     util::Optional<VersionID> m_frozen_version;
@@ -514,7 +514,7 @@ private:
     // transaction version, to avoid recursive notifications where possible
     size_t m_is_sending_notifications = 0;
 
-    // True while we're performing a schema migration via this Realm instance
+    // True while we're performing a schema migration via this Database instance
     // to allow for different behavior (such as allowing modifications to
     // primary key values)
     bool m_in_migration = false;
@@ -556,7 +556,7 @@ private:
     void cache_new_schema();
     void translate_schema_error();
     void notify_schema_changed();
-    void copy_schema_from(const Realm&);
+    void copy_schema_from(const Database&);
 
     Transaction& transaction();
     Transaction& transaction() const;

@@ -20,10 +20,10 @@
 #include <vector>
 
 namespace tessera {
-struct RealmConfig;
+struct DatabaseConfig;
 
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 
 // A RAII holder for a file descriptor which automatically closes the wrapped
 // fd when it's deallocated
@@ -56,13 +56,13 @@ private:
 
 class ExternalCommitHelper {
 public:
-    ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig&);
+    ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig&);
     ~ExternalCommitHelper();
 
     void notify_others();
 
 private:
-    RealmCoordinator& m_parent;
+    DatabaseCoordinator& m_parent;
 
     // Read-write file descriptor for the named pipe which is waited on for
     // changes and written to when a commit is made

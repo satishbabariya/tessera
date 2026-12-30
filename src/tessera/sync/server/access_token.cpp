@@ -138,7 +138,7 @@ struct AccessTokenParser {
             case await_path: {
                 if (event.type != JSONEvent::string)
                     return JSONError::unexpected_token;
-                m_token.path = RealmFileIdent{event.escaped_string_value()}; // FIXME: Unescape
+                m_token.path = DatabaseFileIdent{event.escaped_string_value()}; // FIXME: Unescape
                 state_stack.pop();
                 break;
             }

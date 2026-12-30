@@ -26,7 +26,7 @@ enum class Privilege : uint_least32_t {
 
     Download = Read | Query,
     Upload = Update | Delete | Create,
-    DeleteRealm = Upload,
+    DeleteDatabase = Upload,
 };
 
 inline constexpr uint_least32_t operator|(Privilege a, Privilege b)

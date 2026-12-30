@@ -46,7 +46,7 @@
 /// \page AccessorConsistencyLevels
 ///
 /// These are the three important levels of consistency of a hierarchy of
-/// Realm accessors rooted in a common group accessor (tables, columns, rows,
+/// Tessera accessors rooted in a common group accessor (tables, columns, rows,
 /// descriptors, arrays):
 ///
 /// ### Fully Consistent Accessor Hierarchy (or just "Full Consistency")
@@ -2905,7 +2905,7 @@ void Table::set_primary_key_column(ColKey col_key)
         if (repl->get_history_type() == Replication::HistoryType::hist_SyncClient) {
             throw RuntimeError(
                 ErrorCodes::BrokenInvariant,
-                util::format("Cannot change primary key property in '%1' when realm is synchronized", get_name()));
+                util::format("Cannot change primary key property in '%1' when database is synchronized", get_name()));
         }
     }
 

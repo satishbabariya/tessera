@@ -459,7 +459,7 @@ TEST(Sync_WaitForUploadCompletion)
 
     // Empty
     Session session = fixture.make_bound_session(db);
-    // Since the Realm is empty, the following wait operation can complete
+    // Since the database is empty, the following wait operation can complete
     // without the client ever having been in contact with the server
     session.wait_for_upload_complete_or_client_stopped();
 
@@ -467,7 +467,7 @@ TEST(Sync_WaitForUploadCompletion)
     write_transaction(db, [](WriteTransaction& wt) {
         wt.get_group().add_table_with_primary_key("class_foo", type_Int, "id");
     });
-    // Since the Realm is no longer empty, the following wait operation cannot
+    // Since the database is no longer empty, the following wait operation cannot
     // complete until the client has been in contact with the server, and caused
     // the server to create the server-side file
     session.wait_for_upload_complete_or_client_stopped();
@@ -844,7 +844,7 @@ TEST(Sync_ServerUrl)
     CHECK(client.decompose_server_url("wss://example.com:7800", envelope, address, port, path));
     CHECK_EQUAL(port, 7800);
 
-    for (const char* url : {"http://example.com", "realm://example.com", "realms://example.com", "example.com",
+    for (const char* url : {"http://example.com", "database://example.com", "databases://example.com", "example.com",
                             "ws://", "ws://user@example.com", "ws://example.com/?a=b", "ws://example.com:0"}) {
         CHECK_NOT(client.decompose_server_url(url, envelope, address, port, path));
     }
@@ -1095,7 +1095,7 @@ TEST(Sync_EarlyUnbind)
 TEST(Sync_FastRebind)
 {
     // Verify that it is possible to create multiple immediately consecutive
-    // sessions for the same Realm file.
+    // sessions for the same database file.
 
     TEST_DIR(dir);
     TEST_CLIENT_DB(db_1);
@@ -1665,12 +1665,12 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdent)
     TEST_CLIENT_DB(db);
 
     std::string server_path = "/test";
-    std::string server_realm_path;
+    std::string server_database_path;
 
     // Make a change and synchronize with server
     {
         ClientServerFixture fixture(server_dir, test_context);
-        server_realm_path = fixture.map_virtual_to_real_path(server_path);
+        server_database_path = fixture.map_virtual_to_real_path(server_path);
         Session session = fixture.make_bound_session(db, server_path);
         WriteTransaction wt{db};
         wt.get_group().add_table_with_primary_key("class_table", type_Int, "id");
@@ -1679,8 +1679,8 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdent)
         session.wait_for_upload_complete_or_client_stopped();
     }
 
-    // Emulate a server-side restore to before the creation of the Realm
-    util::File::remove(server_realm_path);
+    // Emulate a server-side restore to before the creation of the database
+    util::File::remove(server_database_path);
 
     // Provoke error by attempting to resynchronize
     bool did_fail = false;
@@ -1856,13 +1856,13 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersion)
     TEST_CLIENT_DB(db);
 
     std::string server_path = "/test";
-    std::string server_realm_path;
-    std::string backup_realm_path = util::File::resolve("test.tess", backup_dir);
+    std::string server_database_path;
+    std::string backup_database_path = util::File::resolve("test.tess", backup_dir);
 
     // Create schema and synchronize with server
     {
         ClientServerFixture fixture(server_dir, test_context);
-        server_realm_path = fixture.map_virtual_to_real_path(server_path);
+        server_database_path = fixture.map_virtual_to_real_path(server_path);
         Session session = fixture.make_bound_session(db, server_path);
         WriteTransaction wt{db};
         TableRef table = wt.get_group().add_table_with_primary_key("class_table", type_Int, "id");
@@ -1872,8 +1872,8 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersion)
         session.wait_for_upload_complete_or_client_stopped();
     }
 
-    // Save a snapshot of the server-side Realm file
-    util::File::copy(server_realm_path, backup_realm_path);
+    // Save a snapshot of the server-side database file
+    util::File::copy(server_database_path, backup_database_path);
 
     // Make change in which will be lost when restoring snapshot
     {
@@ -1888,7 +1888,7 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersion)
     }
 
     // Restore the snapshot
-    util::File::copy(backup_realm_path, server_realm_path);
+    util::File::copy(backup_database_path, server_database_path);
 
     // Provoke error by resynchronizing
     bool did_fail = false;
@@ -1917,13 +1917,13 @@ TEST(Sync_ErrorAfterServerRestore_BadClientVersion)
     TEST_CLIENT_DB(db_2);
 
     std::string server_path = "/test";
-    std::string server_realm_path;
-    std::string backup_realm_path = util::File::resolve("test.tess", backup_dir);
+    std::string server_database_path;
+    std::string backup_database_path = util::File::resolve("test.tess", backup_dir);
 
     // Create schema and synchronize client files
     {
         ClientServerFixture fixture(server_dir, test_context);
-        server_realm_path = fixture.map_virtual_to_real_path(server_path);
+        server_database_path = fixture.map_virtual_to_real_path(server_path);
         Session session_1 = fixture.make_bound_session(db_1, server_path);
         Session session_2 = fixture.make_bound_session(db_2, server_path);
         WriteTransaction wt{db_1};
@@ -1935,8 +1935,8 @@ TEST(Sync_ErrorAfterServerRestore_BadClientVersion)
         session_2.wait_for_download_complete_or_client_stopped();
     }
 
-    // Save a snapshot of the server-side Realm file
-    util::File::copy(server_realm_path, backup_realm_path);
+    // Save a snapshot of the server-side database file
+    util::File::copy(server_database_path, backup_database_path);
 
     // Make change in 1st file which will be lost when restoring snapshot
     {
@@ -1951,7 +1951,7 @@ TEST(Sync_ErrorAfterServerRestore_BadClientVersion)
     }
 
     // Restore the snapshot
-    util::File::copy(backup_realm_path, server_realm_path);
+    util::File::copy(backup_database_path, server_database_path);
 
     // Make a conflicting change in 2nd file relative to reverted server state
     {
@@ -1993,13 +1993,13 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdentSalt)
     TEST_CLIENT_DB(db_3);
 
     std::string server_path = "/test";
-    std::string server_realm_path;
-    std::string backup_realm_path = util::File::resolve("test.tess", backup_dir);
+    std::string server_database_path;
+    std::string backup_database_path = util::File::resolve("test.tess", backup_dir);
 
     // Register 1st file with server
     {
         ClientServerFixture fixture(server_dir, test_context);
-        server_realm_path = fixture.map_virtual_to_real_path(server_path);
+        server_database_path = fixture.map_virtual_to_real_path(server_path);
         Session session = fixture.make_bound_session(db_1, server_path);
         WriteTransaction wt{db_1};
         TableRef table = wt.get_group().add_table_with_primary_key("class_table_1", type_Int, "id");
@@ -2009,8 +2009,8 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdentSalt)
         session.wait_for_upload_complete_or_client_stopped();
     }
 
-    // Save a snapshot of the server-side Realm file
-    util::File::copy(server_realm_path, backup_realm_path);
+    // Save a snapshot of the server-side database file
+    util::File::copy(server_database_path, backup_database_path);
 
     // Register 2nd file with server
     {
@@ -2021,7 +2021,7 @@ TEST(Sync_ErrorAfterServerRestore_BadClientFileIdentSalt)
     }
 
     // Restore the snapshot
-    util::File::copy(backup_realm_path, server_realm_path);
+    util::File::copy(backup_database_path, server_database_path);
 
     // Register 3rd conflicting file with server
     {
@@ -2059,13 +2059,13 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersionSalt)
     TEST_CLIENT_DB(db_3);
 
     std::string server_path = "/test";
-    std::string server_realm_path;
-    std::string backup_realm_path = util::File::resolve("test.tess", backup_dir);
+    std::string server_database_path;
+    std::string backup_database_path = util::File::resolve("test.tess", backup_dir);
 
     // Create schema and synchronize client files
     {
         ClientServerFixture fixture(server_dir, test_context);
-        server_realm_path = fixture.map_virtual_to_real_path(server_path);
+        server_database_path = fixture.map_virtual_to_real_path(server_path);
         Session session_1 = fixture.make_bound_session(db_1, server_path);
         Session session_2 = fixture.make_bound_session(db_2, server_path);
         Session session_3 = fixture.make_bound_session(db_3, server_path);
@@ -2079,8 +2079,8 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersionSalt)
         session_3.wait_for_download_complete_or_client_stopped();
     }
 
-    // Save a snapshot of the server-side Realm file
-    util::File::copy(server_realm_path, backup_realm_path);
+    // Save a snapshot of the server-side database file
+    util::File::copy(server_database_path, backup_database_path);
 
     // Make change in 1st file which will be lost when restoring snapshot, and
     // make 2nd file download it.
@@ -2098,7 +2098,7 @@ TEST(Sync_ErrorAfterServerRestore_BadServerVersionSalt)
     }
 
     // Restore the snapshot
-    util::File::copy(backup_realm_path, server_realm_path);
+    util::File::copy(backup_database_path, server_database_path);
 
     // Make a conflicting change in 3rd file relative to reverted server state
     {
@@ -2137,8 +2137,8 @@ TEST(Sync_MultipleServers)
     // concurrent manner.
 
     const int num_servers = 2;
-    const int num_realms_per_server = 2;
-    const int num_files_per_realm = 4;
+    const int num_databases_per_server = 2;
+    const int num_files_per_database = 4;
     const int num_sessions_per_file = 8;
     const int num_transacts_per_session = 2;
 
@@ -2148,16 +2148,16 @@ TEST(Sync_MultipleServers)
     fixture.start();
 
     TEST_DIR(dir_2);
-    auto get_file_path = [&](int server_index, int realm_index, int file_index) {
+    auto get_file_path = [&](int server_index, int database_index, int file_index) {
         std::ostringstream out;
-        out << server_index << "_" << realm_index << "_" << file_index << ".tess";
+        out << server_index << "_" << database_index << "_" << file_index << ".tess";
         return util::File::resolve(out.str(), dir_2);
     };
     std::atomic<int> id = 0;
 
-    auto run = [&](int server_index, int realm_index, int file_index) {
+    auto run = [&](int server_index, int database_index, int file_index) {
         try {
-            std::string path = get_file_path(server_index, realm_index, file_index);
+            std::string path = get_file_path(server_index, database_index, file_index);
             DBRef db = DB::create(make_client_replication(), path);
             {
                 WriteTransaction wt(db);
@@ -2169,7 +2169,7 @@ TEST(Sync_MultipleServers)
                 table->add_column(type_Int, "transact_index");
                 wt.commit();
             }
-            std::string server_path = "/" + std::to_string(realm_index);
+            std::string server_path = "/" + std::to_string(database_index);
             for (int i = 0; i < num_sessions_per_file; ++i) {
                 int client_index = 0;
                 Session session = fixture.make_session(client_index, server_index, db, server_path);
@@ -2178,7 +2178,7 @@ TEST(Sync_MultipleServers)
                     TableRef table = wt.get_table("class_table");
                     Obj obj = table->create_object_with_primary_key(id.fetch_add(1));
                     obj.set("server_index", server_index);
-                    obj.set("tessera_index", realm_index);
+                    obj.set("tessera_index", database_index);
                     obj.set("file_index", file_index);
                     obj.set("session_index", i);
                     obj.set("transact_index", j);
@@ -2193,12 +2193,12 @@ TEST(Sync_MultipleServers)
         }
     };
 
-    auto finish_download = [&](int server_index, int realm_index, int file_index) {
+    auto finish_download = [&](int server_index, int database_index, int file_index) {
         try {
             int client_index = 0;
-            std::string path = get_file_path(server_index, realm_index, file_index);
+            std::string path = get_file_path(server_index, database_index, file_index);
             DBRef db = DB::create(make_client_replication(), path);
-            std::string server_path = "/" + std::to_string(realm_index);
+            std::string server_path = "/" + std::to_string(database_index);
             Session session = fixture.make_session(client_index, server_index, db, server_path);
             session.wait_for_download_complete_or_client_stopped();
         }
@@ -2210,18 +2210,18 @@ TEST(Sync_MultipleServers)
 
     // Make and upload changes
     {
-        ThreadWrapper threads[num_servers][num_realms_per_server][num_files_per_realm];
+        ThreadWrapper threads[num_servers][num_databases_per_server][num_files_per_database];
         for (int i = 0; i < num_servers; ++i) {
-            for (int j = 0; j < num_realms_per_server; ++j) {
-                for (int k = 0; k < num_files_per_realm; ++k)
+            for (int j = 0; j < num_databases_per_server; ++j) {
+                for (int k = 0; k < num_files_per_database; ++k)
                     threads[i][j][k].start([=] {
                         run(i, j, k);
                     });
             }
         }
         for (size_t i = 0; i < num_servers; ++i) {
-            for (size_t j = 0; j < num_realms_per_server; ++j) {
-                for (size_t k = 0; k < num_files_per_realm; ++k)
+            for (size_t j = 0; j < num_databases_per_server; ++j) {
+                for (size_t k = 0; k < num_files_per_database; ++k)
                     CHECK_NOT(threads[i][j][k].join());
             }
         }
@@ -2229,34 +2229,34 @@ TEST(Sync_MultipleServers)
 
     // Finish downloading
     {
-        ThreadWrapper threads[num_servers][num_realms_per_server][num_files_per_realm];
+        ThreadWrapper threads[num_servers][num_databases_per_server][num_files_per_database];
         for (int i = 0; i < num_servers; ++i) {
-            for (int j = 0; j < num_realms_per_server; ++j) {
-                for (int k = 0; k < num_files_per_realm; ++k)
+            for (int j = 0; j < num_databases_per_server; ++j) {
+                for (int k = 0; k < num_files_per_database; ++k)
                     threads[i][j][k].start([=] {
                         finish_download(i, j, k);
                     });
             }
         }
         for (size_t i = 0; i < num_servers; ++i) {
-            for (size_t j = 0; j < num_realms_per_server; ++j) {
-                for (size_t k = 0; k < num_files_per_realm; ++k)
+            for (size_t j = 0; j < num_databases_per_server; ++j) {
+                for (size_t k = 0; k < num_files_per_database; ++k)
                     CHECK_NOT(threads[i][j][k].join());
             }
         }
     }
 
-    // Check that all client side Realms have been correctly synchronized
+    // Check that all client side databases have been correctly synchronized
     std::set<std::tuple<int, int, int>> expected_rows;
-    for (int i = 0; i < num_files_per_realm; ++i) {
+    for (int i = 0; i < num_files_per_database; ++i) {
         for (int j = 0; j < num_sessions_per_file; ++j) {
             for (int k = 0; k < num_transacts_per_session; ++k)
                 expected_rows.emplace(i, j, k);
         }
     }
     for (size_t i = 0; i < num_servers; ++i) {
-        for (size_t j = 0; j < num_realms_per_server; ++j) {
-            TESSERA_ASSERT(num_files_per_realm > 0);
+        for (size_t j = 0; j < num_databases_per_server; ++j) {
+            TESSERA_ASSERT(num_files_per_database > 0);
             int file_index_0 = 0;
             std::string path_0 = get_file_path(int(i), int(j), file_index_0);
             std::unique_ptr<Replication> history_0 = make_client_replication();
@@ -2268,18 +2268,18 @@ TEST(Sync_MultipleServers)
                     std::set<std::tuple<int, int, int>> rows;
                     for (const Obj& obj : *table) {
                         int server_index = int(obj.get<int64_t>("server_index"));
-                        int realm_index = int(obj.get<int64_t>("tessera_index"));
+                        int database_index = int(obj.get<int64_t>("tessera_index"));
                         int file_index = int(obj.get<int64_t>("file_index"));
                         int session_index = int(obj.get<int64_t>("session_index"));
                         int transact_index = int(obj.get<int64_t>("transact_index"));
                         CHECK_EQUAL(i, server_index);
-                        CHECK_EQUAL(j, realm_index);
+                        CHECK_EQUAL(j, database_index);
                         rows.emplace(file_index, session_index, transact_index);
                     }
                     CHECK(rows == expected_rows);
                 }
             }
-            for (int k = 1; k < num_files_per_realm; ++k) {
+            for (int k = 1; k < num_files_per_database; ++k) {
                 std::string path = get_file_path(int(i), int(j), k);
                 DBRef db = DB::create(make_client_replication(), path);
                 ReadTransaction rt(db);
@@ -2495,7 +2495,7 @@ TEST(Sync_LargeUploadDownloadPerformance)
 
     TEST_CLIENT_DB(db_upload);
 
-    // Populate path_upload realm with data.
+    // Populate path_upload database with data.
     auto start_data_creation = std::chrono::steady_clock::now();
     {
         {
@@ -2543,7 +2543,7 @@ TEST(Sync_LargeUploadDownloadPerformance)
         std::cerr << "Duration of uploading = " << duration_upload << " ms" << std::endl;
 
 
-    // Download the data to the download realms.
+    // Download the data to the download databases.
     auto start_sesion_download = std::chrono::steady_clock::now();
 
     std::vector<DBTestPathGuard> shared_group_test_path_guards;
@@ -2557,7 +2557,7 @@ TEST(Sync_LargeUploadDownloadPerformance)
         sessions.push_back(fixture.make_bound_session(dbs.back()));
     }
 
-    // Wait for all Realms to finish. They might finish in another order than
+    // Wait for all databases to finish. They might finish in another order than
     // started, but calling download_complete on a client after it finished only
     // adds a tiny amount of extra mark messages.
     for (auto& session : sessions)
@@ -3157,7 +3157,7 @@ TEST(Sync_UploadDownloadProgress_1)
     {
         // Here we check that the progress handler is called
         // after the session is bound, and that the values
-        // are the ones stored in the Realm in the previous
+        // are the ones stored in the database in the previous
         // session.
 
         ClientServerFixture fixture(server_dir, test_context);
@@ -3184,7 +3184,7 @@ TEST(Sync_UploadDownloadProgress_1)
 
 
 // This test creates one server and a client with
-// two sessions that synchronizes with the same server Realm.
+// two sessions that synchronizes with the same server database.
 // The clients generate changesets, uploads and downloads, and
 // waits for upload/download completion. Both sessions have a
 // progress handler registered, and it is checked that the
@@ -3827,9 +3827,9 @@ TEST(Sync_UploadProgress_EmptyCommits)
 
 TEST(Sync_MultipleSyncAgentsNotAllowed)
 {
-    // At most one sync agent is allowed to participate in a Realm file access
-    // session at any particular point in time. Note that a Realm file access
-    // session is a group of temporally overlapping accesses to a Realm file,
+    // At most one sync agent is allowed to participate in a database file access
+    // session at any particular point in time. Note that a database file access
+    // session is a group of temporally overlapping accesses to a database file,
     // and that the group of participants is the transitive closure of a
     // particular session participant over the "temporally overlapping access"
     // relation.
@@ -5085,7 +5085,7 @@ TEST(Sync_ServerSideModify_Randomize)
 }
 
 
-// This test connects a sync client to the realm cloud service using a SSL
+// This test connects a sync client to the database cloud service using a SSL
 // connection. The purpose of the test is to check that the server's SSL
 // certificate is accepted by the client.  The client will connect with an
 // invalid token and get an error code back.  The check is that the error is
@@ -5307,21 +5307,21 @@ private:
 } // namespace issue2104
 
 // This test reproduces a slow merge seen in issue 2104.
-// The test uses a user supplied Realm and a changeset
+// The test uses a user supplied database and a changeset
 // from a client.
-// The test uses a user supplied Realm that is very large
-// and not kept in the repo. The realm has checksum 3693867489.
+// The test uses a user supplied database that is very large
+// and not kept in the repo. The database has checksum 3693867489.
 //
-// This test might be modified to avoid having a large Realm
+// This test might be modified to avoid having a large database
 // (96 MB uncompressed) in the repo.
 TEST_IF(Sync_Issue2104, false)
 {
     TEST_DIR(dir);
 
-    // Save a snapshot of the server Realm file.
-    std::string realm_path = "issue_2104_server.tess";
-    std::string realm_path_copy = util::File::resolve("issue_2104.tess", dir);
-    util::File::copy(realm_path, realm_path_copy);
+    // Save a snapshot of the server database file.
+    std::string database_path = "issue_2104_server.tess";
+    std::string database_path_copy = util::File::resolve("issue_2104.tess", dir);
+    util::File::copy(database_path, database_path_copy);
 
     std::string changeset_hex = "3F 00 07 41 42 43 44 61 74 61 3F 01 02 69 64 3F 02 09 41 6C 69 67 6E 6D 65 6E 74 3F "
                                 "03 12 42 65 68 61 76 69 6F 72 4F 63 63 75 72 72 65 6E 63 65 3F 04 0D 42 65 68 61 76 "
@@ -5496,12 +5496,12 @@ TEST_IF(Sync_Issue2104, false)
 
     issue2104::ServerHistoryContext history_context;
     _impl::ServerHistory history{history_context};
-    DBRef db = DB::create(history, realm_path_copy);
+    DBRef db = DB::create(history, database_path_copy);
 
     VersionInfo version_info;
-    bool backup_whole_realm;
+    bool backup_whole_database;
     _impl::ServerHistory::IntegrationResult result;
-    history.integrate_client_changesets(integratable_changesets, version_info, backup_whole_realm, result,
+    history.integrate_client_changesets(integratable_changesets, version_info, backup_whole_database, result,
                                         *test_context.logger);
 }
 
@@ -6716,7 +6716,7 @@ TEST(Sync_Set)
     }
 }
 
-TEST(Sync_BundledRealmFile)
+TEST(Sync_BundledDatabaseFile)
 {
     TEST_CLIENT_DB(db);
     SHARED_GROUP_TEST_PATH(path);
@@ -6747,8 +6747,8 @@ TEST(Sync_UpgradeToClientHistory)
     options.logger = test_context.logger;
     SHARED_GROUP_TEST_PATH(db_1_path);
     SHARED_GROUP_TEST_PATH(db_2_path);
-    auto db_1 = DB::create(make_in_realm_history(), db_1_path, options);
-    auto db_2 = DB::create(make_in_realm_history(), db_2_path, options);
+    auto db_1 = DB::create(make_in_database_history(), db_1_path, options);
+    auto db_2 = DB::create(make_in_database_history(), db_2_path, options);
     {
         auto tr = db_1->start_write();
 

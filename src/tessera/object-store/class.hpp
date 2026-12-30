@@ -27,12 +27,12 @@
 namespace tessera {
 
 class ObjectSchema;
-class Realm;
+class Database;
 class Query;
 
 class Class {
 public:
-    Class(std::shared_ptr<Realm> r, const ObjectSchema* object_schema);
+    Class(std::shared_ptr<Database> r, const ObjectSchema* object_schema);
 
     size_t num_objects() const
     {
@@ -50,9 +50,9 @@ public:
     {
         return m_table->get_column_key(name);
     }
-    std::shared_ptr<Realm> get_realm() const noexcept
+    std::shared_ptr<Database> get_database() const noexcept
     {
-        return m_realm;
+        return m_database;
     }
     TableRef get_table() const noexcept
     {
@@ -75,7 +75,7 @@ public:
     Obj get_object(Mixed primary_value);
 
 private:
-    std::shared_ptr<Realm> m_realm;
+    std::shared_ptr<Database> m_database;
     const ObjectSchema* m_object_schema;
     TableRef m_table;
 };

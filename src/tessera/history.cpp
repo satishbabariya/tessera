@@ -42,7 +42,7 @@ constexpr int g_history_schema_version = 1;
 /// history as long as those modifications happen after the remainder of the
 /// Group accessor is updated to reflect the new snapshot (see
 /// History::update_early_from_top_ref()).
-class InRealmHistory : public _impl::History {
+class InDatabaseHistory : public _impl::History {
 public:
     void initialize(Allocator* alloc)
     {
@@ -69,7 +69,8 @@ public:
         if (!m_changesets) {
             using gf = _impl::GroupFriend;
             m_changesets = std::make_unique<BinaryColumn>(*m_alloc); // Throws
-            gf::prepare_history_parent(*m_group, *m_changesets, Replication::hist_InRealm, g_history_schema_version,
+            gf::prepare_history_parent(*m_group, *m_changesets, Replication::hist_InDatabase,
+                                       g_history_schema_version,
                                        0); // Throws
             m_changesets->create();
         }
@@ -116,7 +117,7 @@ private:
 };
 
 
-InRealmHistory::version_type InRealmHistory::add_changeset(BinaryData changeset)
+InDatabaseHistory::version_type InDatabaseHistory::add_changeset(BinaryData changeset)
 {
     prepare_for_write();
 
@@ -136,8 +137,8 @@ InRealmHistory::version_type InRealmHistory::add_changeset(BinaryData changeset)
 }
 
 
-void InRealmHistory::get_changesets(version_type begin_version, version_type end_version,
-                                    BinaryIterator* buffer) const noexcept
+void InDatabaseHistory::get_changesets(version_type begin_version, version_type end_version,
+                                       BinaryIterator* buffer) const noexcept
 {
     TESSERA_ASSERT_EX(begin_version <= end_version, begin_version, end_version, m_base_version);
     TESSERA_ASSERT_EX(begin_version >= m_base_version, begin_version, end_version, m_base_version);
@@ -153,7 +154,7 @@ void InRealmHistory::get_changesets(version_type begin_version, version_type end
         buffer[i] = BinaryIterator(m_changesets.get(), offset + i);
 }
 
-void InRealmHistory::set_oldest_bound_version(version_type version)
+void InDatabaseHistory::set_oldest_bound_version(version_type version)
 {
     TESSERA_ASSERT(version >= m_base_version);
     if (version > m_base_version) {
@@ -171,7 +172,7 @@ void InRealmHistory::set_oldest_bound_version(version_type version)
 }
 
 
-void InRealmHistory::verify() const
+void InDatabaseHistory::verify() const
 {
 #ifdef TESSERA_DEBUG
     if (m_changesets)
@@ -179,14 +180,14 @@ void InRealmHistory::verify() const
 #endif
 }
 
-void InRealmHistory::update_from_parent(version_type version)
+void InDatabaseHistory::update_from_parent(version_type version)
 {
     using gf = _impl::GroupFriend;
     ref_type ref = gf::get_history_ref(*m_group);
     update_from_ref_and_version(ref, version); // Throws
 }
 
-void InRealmHistory::update_from_ref_and_version(ref_type ref, version_type version)
+void InDatabaseHistory::update_from_ref_and_version(ref_type ref, version_type version)
 {
     if (ref == 0) {
         // No history
@@ -209,7 +210,7 @@ void InRealmHistory::update_from_ref_and_version(ref_type ref, version_type vers
 }
 
 
-class InRealmHistoryImpl : public Replication {
+class InDatabaseHistoryImpl : public Replication {
 public:
     using version_type = Replication::version_type;
 
@@ -230,7 +231,7 @@ public:
 
     HistoryType get_history_type() const noexcept override
     {
-        return hist_InRealm;
+        return hist_InDatabase;
     }
 
     int get_history_schema_version() const noexcept override
@@ -257,13 +258,13 @@ public:
 
     std::unique_ptr<_impl::History> _create_history_read() override
     {
-        auto hist = std::make_unique<InRealmHistory>();
+        auto hist = std::make_unique<InDatabaseHistory>();
         hist->initialize(m_history.get_alloc());
         return hist;
     }
 
 private:
-    InRealmHistory m_history;
+    InDatabaseHistory m_history;
 };
 
 } // unnamed namespace
@@ -271,9 +272,9 @@ private:
 
 namespace tessera {
 
-std::unique_ptr<Replication> make_in_realm_history()
+std::unique_ptr<Replication> make_in_database_history()
 {
-    return std::unique_ptr<InRealmHistoryImpl>(new InRealmHistoryImpl()); // Throws
+    return std::unique_ptr<InDatabaseHistoryImpl>(new InDatabaseHistoryImpl()); // Throws
 }
 
 } // namespace tessera

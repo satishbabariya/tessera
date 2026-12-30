@@ -137,7 +137,7 @@ struct Fixture {
     {
         std::string suffix = util::format(".copy_%1.tess", ++num_copies);
         DBTestPathGuard path{get_test_path(test_context.get_test_name(), suffix)};
-        DBRef db = DB::create(make_in_realm_history(), path);
+        DBRef db = DB::create(make_in_database_history(), path);
         history.apply(*db);
         ReadTransaction expected{peer->shared_group};
         ReadTransaction actual{db};

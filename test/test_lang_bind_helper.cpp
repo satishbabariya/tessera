@@ -92,7 +92,7 @@ void work_on_frozen(TestContext& test_context, TransactionRef frozen)
 TEST(Transactions_Frozen)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef frozen;
     {
@@ -138,7 +138,7 @@ TEST(Transactions_ConcurrentFrozenTableGetByName)
 #endif
     constexpr int num_tables = 3 * num_threads;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef frozen;
     std::string table_names[num_tables];
@@ -179,7 +179,7 @@ TEST(Transactions_ReclaimFrozen)
     int num_checks_pr_trans = 10;
 
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     std::vector<Entry> refs;
     refs.resize(num_pending_transactions);
@@ -232,7 +232,7 @@ TEST(Transactions_ConcurrentFrozenTableGetByKey)
 #endif
     constexpr int num_tables = 3 * num_threads;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef frozen;
     TableKey table_keys[num_tables];
@@ -265,7 +265,7 @@ TEST(Transactions_ConcurrentFrozenTableGetByKey)
 TEST(Transactions_ConcurrentFrozenQueryAndObj)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef frozen;
     ObjKey obj_keys[1000];
@@ -311,7 +311,7 @@ TEST(Transactions_ConcurrentFrozenQueryAndObj)
 TEST_IF(Transactions_ConcurrentFrozenQueryAndObjAndTransactionClose, !TESSERA_TSAN)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef db = DB::create(*hist_w, path);
     TransactionRef frozen;
     ObjKey obj_keys[1000];
@@ -441,7 +441,7 @@ public:
 
     HistoryType get_history_type() const noexcept override
     {
-        return hist_InRealm;
+        return hist_InDatabase;
     }
 
     _impl::History* _get_history_write() override
@@ -481,7 +481,7 @@ private:
 TEST(LangBindHelper_AdvanceReadTransact_Basics)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     // Start a read transaction (to be repeatedly advanced)
@@ -698,7 +698,7 @@ TEST(LangBindHelper_AdvanceReadTransact_AddTableWithFreshSharedGroup)
 
     // Add the first table
     {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
         wt.add_table("table_1");
@@ -706,13 +706,13 @@ TEST(LangBindHelper_AdvanceReadTransact_AddTableWithFreshSharedGroup)
     }
 
     // Create a SharedGroup to which we can apply a foreign transaction
-    std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+    std::unique_ptr<Replication> hist(tessera::make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef rt = sg->start_read();
 
     // Add the second table in a "foreign" transaction
     {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
         wt.add_table("table_2");
@@ -735,7 +735,7 @@ TEST(LangBindHelper_AdvanceReadTransact_RemoveTableWithFreshSharedGroup)
 
     // Add the table
     {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
         wt.add_table("table");
@@ -743,13 +743,13 @@ TEST(LangBindHelper_AdvanceReadTransact_RemoveTableWithFreshSharedGroup)
     }
 
     // Create a SharedGroup to which we can apply a foreign transaction
-    std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+    std::unique_ptr<Replication> hist(tessera::make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef rt = sg->start_read();
 
     // remove the table in a "foreign" transaction
     {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
         wt.get_group().remove_table("table");
@@ -766,14 +766,14 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_CreateManyTables, testi
     SHARED_GROUP_TEST_PATH(path2);
 
     if (SpawnedProcess::is_parent()) {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
         wt.add_table("table");
         wt.commit();
     }
 
-    std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+    std::unique_ptr<Replication> hist(tessera::make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef rt = sg->start_read();
 
@@ -781,7 +781,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_CreateManyTables, testi
     if (process->is_child()) {
         size_t free_space, used_space;
         {
-            std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+            std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
             DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
 
             WriteTransaction wt(sg_w);
@@ -792,7 +792,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_CreateManyTables, testi
             sg_w->get_stats(free_space, used_space);
         }
         {
-            std::unique_ptr<Replication> hist_w2(tessera::make_in_realm_history());
+            std::unique_ptr<Replication> hist_w2(tessera::make_in_database_history());
             DBRef sg_w2 = DB::create(*hist_w2, path2, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w2);
             auto table = wt.add_table("stats");
@@ -808,7 +808,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_CreateManyTables, testi
     }
     size_t reported_used_space = 0;
     {
-        std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist(tessera::make_in_database_history());
         DBRef sg = DB::create(*hist, path2, DBOptions(crypt_key()));
         WriteTransaction wt(sg);
         auto table = wt.get_table("stats");
@@ -830,7 +830,7 @@ TEST(LangBindHelper_AdvanceReadTransact_PinnedSize)
     constexpr int iterations = 10;
     constexpr int rows_per_iteration = num_rows / iterations;
 
-    std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+    std::unique_ptr<Replication> hist(tessera::make_in_database_history());
     auto sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ObjKeys keys;
 
@@ -906,7 +906,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_InsertTable, testing_su
     SHARED_GROUP_TEST_PATH(path);
 
     if (test_util::SpawnedProcess::is_parent()) {
-        std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg_w);
 
@@ -920,7 +920,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_InsertTable, testing_su
         wt.commit();
     }
 
-    std::unique_ptr<Replication> hist(tessera::make_in_realm_history());
+    std::unique_ptr<Replication> hist(tessera::make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef rt = sg->start_read();
 
@@ -930,7 +930,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_InsertTable, testing_su
     auto process = test_util::spawn_process(test_context.test_details.test_name, "add_table");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist_w(tessera::make_in_realm_history());
+            std::unique_ptr<Replication> hist_w(tessera::make_in_database_history());
             DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             wt.get_group().add_table("new table");
@@ -1041,7 +1041,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
 {
     SHARED_GROUP_TEST_PATH(path);
     if (test_util::SpawnedProcess::is_parent()) {
-        std::unique_ptr<Replication> hist_r = make_in_realm_history();
+        std::unique_ptr<Replication> hist_r = make_in_database_history();
         DBRef sg = DB::create(*hist_r, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1053,7 +1053,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_child()) {
         {
             std::vector<ObjKey> keys;
-            std::unique_ptr<Replication> hist = make_in_realm_history();
+            std::unique_ptr<Replication> hist = make_in_database_history();
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             TableRef table_w = wt.add_table("t");
@@ -1074,7 +1074,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_r = make_in_realm_history();
+        std::unique_ptr<Replication> hist_r = make_in_database_history();
         DBRef sg = DB::create(*hist_r, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1094,7 +1094,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_child()) {
         {
             std::vector<ObjKey> keys;
-            std::unique_ptr<Replication> hist = make_in_realm_history();
+            std::unique_ptr<Replication> hist = make_in_database_history();
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             TableRef table_w = wt.get_table("t");
@@ -1112,7 +1112,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_r = make_in_realm_history();
+        std::unique_ptr<Replication> hist_r = make_in_database_history();
         DBRef sg = DB::create(*hist_r, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1131,7 +1131,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     process = test_util::spawn_process(test_context.test_details.test_name, "add_content");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist = make_in_realm_history();
+            std::unique_ptr<Replication> hist = make_in_database_history();
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             TableRef table_w = wt.get_table("t");
@@ -1149,7 +1149,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_r = make_in_realm_history();
+        std::unique_ptr<Replication> hist_r = make_in_database_history();
         DBRef sg = DB::create(*hist_r, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1171,7 +1171,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     process = test_util::spawn_process(test_context.test_details.test_name, "move_and_remove");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist = make_in_realm_history();
+            std::unique_ptr<Replication> hist = make_in_database_history();
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             TableRef table_w = wt.get_table("t");
@@ -1184,7 +1184,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_SearchIndex, testing_su
     if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_r = make_in_realm_history();
+        std::unique_ptr<Replication> hist_r = make_in_database_history();
         DBRef sg = DB::create(*hist_r, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1498,7 +1498,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
 {
     SHARED_GROUP_TEST_PATH(path);
     if (test_util::SpawnedProcess::is_parent()) {
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1508,7 +1508,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     auto process = test_util::spawn_process(test_context.test_details.test_name, "initial_write");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             TableRef alpha_w = wt.add_table("alpha");
@@ -1528,7 +1528,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     else if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1553,7 +1553,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     process = test_util::spawn_process(test_context.test_details.test_name, "remove_alpha");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             wt.get_group().remove_table("alpha");
@@ -1564,7 +1564,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     else if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1588,7 +1588,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     process = test_util::spawn_process(test_context.test_details.test_name, "remove_beta");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             wt.get_group().remove_table("beta");
@@ -1599,7 +1599,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     else if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1624,7 +1624,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     process = test_util::spawn_process(test_context.test_details.test_name, "remove_gamma");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             wt.get_group().remove_table("gamma");
@@ -1635,7 +1635,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     else if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1660,7 +1660,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     process = test_util::spawn_process(test_context.test_details.test_name, "remove_delta");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg_w = DB::create(*hist, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             CHECK_THROW(wt.get_group().remove_table("delta"), CrossTableLinkTarget);
@@ -1671,7 +1671,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_RemoveTableWithColumns,
     else if (process->is_parent()) {
         process->wait_for_child_to_finish();
 
-        std::unique_ptr<Replication> hist_parent(make_in_realm_history());
+        std::unique_ptr<Replication> hist_parent(make_in_database_history());
         DBRef sg = DB::create(*hist_parent, path, DBOptions(crypt_key()));
 
         // Start a read transaction (to be repeatedly advanced)
@@ -1872,7 +1872,7 @@ TEST(LangBindHelper_AdvanceReadTransact_IntIndex)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g = sg->start_read();
     g->promote_to_write();
@@ -1909,7 +1909,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_TableClear, testing_sup
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey col;
     if (SpawnedProcess::is_parent()) {
@@ -1929,7 +1929,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_AdvanceReadTransact_TableClear, testing_sup
     auto process = test_util::spawn_process(test_context.test_details.test_name, "external_clear");
     if (process->is_child()) {
         {
-            std::unique_ptr<Replication> hist_w(make_in_realm_history());
+            std::unique_ptr<Replication> hist_w(make_in_database_history());
             DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
             WriteTransaction wt(sg_w);
             wt.get_table("table")->clear();
@@ -1960,7 +1960,7 @@ TEST(LangBindHelper_AdvanceReadTransact_UnorderedTableViewClear)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ObjKey first_obj, last_obj;
     ColKey col;
@@ -2016,7 +2016,7 @@ struct PromoteThenRollback {
 TEST_TYPES(LangBindHelper_AdvanceReadTransact_TransactLog, AdvanceReadTransact, PromoteThenRollback)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey c0, c1;
     {
@@ -2200,7 +2200,7 @@ TEST_TYPES(LangBindHelper_AdvanceReadTransact_TransactLog, AdvanceReadTransact, 
 TEST(LangBindHelper_AdvanceReadTransact_ErrorInObserver)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey col;
     Obj obj;
@@ -2258,7 +2258,7 @@ TEST(LangBindHelper_AdvanceReadTransact_ErrorInObserver)
 TEST(LangBindHelper_ImplicitTransactions)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ObjKey o;
     ColKey col;
@@ -2312,7 +2312,7 @@ TEST(LangBindHelper_ImplicitTransactions)
 TEST(LangBindHelper_RollbackAndContinueAsRead)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     {
         ObjKey key;
@@ -2371,7 +2371,7 @@ TEST(LangBindHelper_RollbackAndContinueAsRead)
 TEST(LangBindHelper_RollbackAndContinueAsReadGroupLevelTableRemoval)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto reader = sg->start_read();
     {
@@ -2398,7 +2398,7 @@ TEST(LangBindHelper_RollbackAndContinueAsReadGroupLevelTableRemoval)
 TEST(LangBindHelper_RollbackCircularReferenceRemoval)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey ca, cb;
     auto group = sg->start_read();
@@ -2438,7 +2438,7 @@ TEST(LangBindHelper_RollbackCircularReferenceRemoval)
 TEST(LangBindHelper_RollbackAndContinueAsReadColumnAdd)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     TableRef t;
@@ -2470,7 +2470,7 @@ TEST(LangBindHelper_RollbackAndContinueAsReadColumnAdd)
 TEST(LangBindHelper_TableLinkingRemovalIssue)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     {
@@ -2505,7 +2505,7 @@ TEST(LangBindHelper_TableLinkingRemovalIssue)
 TEST(LangBindHelper_RollbackTableRemove)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     {
@@ -2534,7 +2534,7 @@ TEST(LangBindHelper_RollbackTableRemove)
 TEST(LangBindHelper_RollbackTableRemove2)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     {
@@ -2574,7 +2574,7 @@ TEST(LangBindHelper_ContinuousTransactions_RollbackTableRemoval)
     // reason for the missing table accessor entry.
 
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     group->promote_to_write();
@@ -2592,7 +2592,7 @@ TEST(LangBindHelper_ContinuousTransactions_RollbackTableRemoval)
 TEST(LangBindHelper_RollbackAndContinueAsReadLinkColumnRemove)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     TableRef t, t2;
@@ -2620,7 +2620,7 @@ TEST(LangBindHelper_RollbackAndContinueAsReadLinkColumnRemove)
 TEST(LangBindHelper_RollbackAndContinueAsReadColumnRemove)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     TableRef t;
@@ -2652,7 +2652,7 @@ TEST(LangBindHelper_RollbackAndContinueAsReadColumnRemove)
 TEST(LangBindHelper_RollbackAndContinueAsReadLinkList)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     group->promote_to_write();
@@ -2688,7 +2688,7 @@ TEST(LangBindHelper_RollbackAndContinueAsReadLinkList)
 TEST(LangBindHelper_RollbackAndContinueAsRead_Links)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     group->promote_to_write();
@@ -2723,7 +2723,7 @@ TEST(LangBindHelper_RollbackAndContinueAsRead_Links)
 TEST(LangBindHelper_RollbackAndContinueAsRead_LinkLists)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     group->promote_to_write();
@@ -2771,7 +2771,7 @@ TEST(LangBindHelper_RollbackAndContinueAsRead_LinkLists)
 TEST(LangBindHelper_RollbackAndContinueAsRead_TableClear)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
 
@@ -2802,7 +2802,7 @@ TEST(LangBindHelper_RollbackAndContinueAsRead_TableClear)
 TEST(LangBindHelper_RollbackAndContinueAsRead_IntIndex)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g = sg->start_read();
     g->promote_to_write();
@@ -2837,7 +2837,7 @@ TEST(LangBindHelper_ImplicitTransactions_OverSharedGroupDestruction)
     SHARED_GROUP_TEST_PATH(path);
     // we hold on to write log collector and registry across a complete
     // shutdown/initialization of shared rt->
-    std::unique_ptr<Replication> hist1(make_in_realm_history());
+    std::unique_ptr<Replication> hist1(make_in_database_history());
     {
         DBRef sg = DB::create(*hist1, path, DBOptions(crypt_key()));
         {
@@ -2851,7 +2851,7 @@ TEST(LangBindHelper_ImplicitTransactions_OverSharedGroupDestruction)
         // no valid shared group anymore
     }
     {
-        std::unique_ptr<Replication> hist2(make_in_realm_history());
+        std::unique_ptr<Replication> hist2(make_in_database_history());
         DBRef sg = DB::create(*hist2, path, DBOptions(crypt_key()));
         {
             WriteTransaction wt(sg);
@@ -2866,7 +2866,7 @@ TEST(LangBindHelper_ImplicitTransactions_OverSharedGroupDestruction)
 TEST(LangBindHelper_ImplicitTransactions_LinkList)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_write();
     TableRef origin = group->add_table("origin");
@@ -2885,7 +2885,7 @@ TEST(LangBindHelper_ImplicitTransactions_LinkList)
 TEST(LangBindHelper_ImplicitTransactions_StringIndex)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_write();
     TableRef table = group->add_table("a");
@@ -2962,7 +2962,7 @@ TEST(LangBindHelper_ImplicitTransactions_MultipleTrackers)
 
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     {
         // initialize table with 200 entries holding 0..200
@@ -3033,7 +3033,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_ImplicitTransactions_InterProcess, testing_
     auto process = test_util::spawn_process(test_context.test_details.test_name, "populate");
     if (process->is_child()) {
         try {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg = DB::create(*hist, path, DBOptions(key));
             // initialize table with 200 entries holding 0..200
             WriteTransaction wt(sg);
@@ -3066,7 +3066,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_ImplicitTransactions_InterProcess, testing_
         if (writers.back()->is_child()) {
             {
                 // util::format(std::cout, "Writer[%1](%2) starting.\n", test_util::get_pid(), i);
-                std::unique_ptr<Replication> hist(make_in_realm_history());
+                std::unique_ptr<Replication> hist(make_in_database_history());
                 DBRef sg = DB::create(*hist, path, DBOptions(key));
                 multiple_trackers_writer_thread(sg);
                 // util::format(std::cout, "Writer[%1](%2) done.\n", test_util::get_pid(), i);
@@ -3082,7 +3082,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_ImplicitTransactions_InterProcess, testing_
         if (readers[i]->is_child()) {
             {
                 // util::format(std::cout, "Reader[%1](%2) starting.\n", test_util::get_pid(), i);
-                std::unique_ptr<Replication> hist(make_in_realm_history());
+                std::unique_ptr<Replication> hist(make_in_database_history());
                 DBRef sg = DB::create(*hist, path, DBOptions(key));
                 multiple_trackers_reader_thread(test_context, sg);
                 // util::format(std::cout, "Reader[%1] done.\n", i);
@@ -3103,7 +3103,7 @@ NONCONCURRENT_TEST_IF(LangBindHelper_ImplicitTransactions_InterProcess, testing_
 
         // signal to all readers to complete
         {
-            std::unique_ptr<Replication> hist(make_in_realm_history());
+            std::unique_ptr<Replication> hist(make_in_database_history());
             DBRef sg = DB::create(*hist, path, DBOptions(key));
             WriteTransaction wt(sg);
             TableRef tr = wt.get_table("C");
@@ -3125,7 +3125,7 @@ TEST(LangBindHelper_ImplicitTransactions_NoExtremeFileSpaceLeaks)
     SHARED_GROUP_TEST_PATH(path);
 
     for (int i = 0; i < 100; ++i) {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         auto trans = sg->start_read();
         trans->promote_to_write();
@@ -3150,7 +3150,7 @@ TEST(LangBindHelper_ImplicitTransactions_ContinuedUseOfTable)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     auto group_w = sg->start_write();
@@ -3182,7 +3182,7 @@ TEST(LangBindHelper_ImplicitTransactions_ContinuedUseOfLinkList)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group = sg->start_read();
     auto group_w = sg->start_write();
@@ -3250,7 +3250,7 @@ TEST(LangBindHelper_ImplicitTransactions_SearchIndex)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto rt = sg->start_read();
     auto group_w = sg->start_read();
@@ -3303,7 +3303,7 @@ TEST(LangBindHelper_ImplicitTransactions_SearchIndex)
 TEST(LangBindHelper_HandoverQuery)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef rt = sg->start_read();
     {
@@ -3345,7 +3345,7 @@ TEST(LangBindHelper_HandoverQuery)
 TEST(LangBindHelper_SubqueryHandoverQueryCreatedFromDeletedLinkView)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef reader;
     auto writer = sg->start_write();
@@ -3397,7 +3397,7 @@ TEST(LangBindHelper_SubqueryHandoverQueryCreatedFromDeletedLinkView)
 TEST(LangBindHelper_SubqueryHandoverDependentViews)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     std::unique_ptr<Query> qq2;
     TransactionRef reader;
@@ -3436,7 +3436,7 @@ TEST(LangBindHelper_SubqueryHandoverDependentViews)
 TEST(LangBindHelper_HandoverPartialQuery)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     std::unique_ptr<Query> qq2;
     TransactionRef reader;
@@ -3480,7 +3480,7 @@ TEST(LangBindHelper_HandoverPartialQuery)
 TEST(LangBindHelper_HandoverNestedTableViews)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     {
         TransactionRef reader;
@@ -3510,7 +3510,7 @@ TEST(LangBindHelper_HandoverNestedTableViews)
 TEST(LangBindHelper_HandoverAccessors)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef reader;
     ColKey col;
@@ -3606,7 +3606,7 @@ TEST(LangBindHelper_HandoverAccessors)
 TEST(LangBindHelper_TableViewAndTransactionBoundaries)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     ColKey col;
     {
@@ -3712,7 +3712,7 @@ struct HandoverControl {
 
 void handover_writer(DBRef db)
 {
-    //    std::unique_ptr<Replication> hist(make_in_realm_history());
+    //    std::unique_ptr<Replication> hist(make_in_database_history());
     //    DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g = db->start_read();
     auto table = g->get_table("table");
@@ -3815,7 +3815,7 @@ void attacher(std::string path, ColKey col)
     // Creating a new DB in each attacher is on purpose, since we're
     // testing races in the attachment process, and that only takes place
     // during creation of the DB object.
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     for (int i = 0; i < 100; ++i) {
         auto g = sg->start_read();
@@ -3841,7 +3841,7 @@ TEST_IF(LangBindHelper_RacingAttachers, !running_with_tsan)
     SHARED_GROUP_TEST_PATH(path);
     ColKey col;
     {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         auto g = sg->start_write();
         auto table = g->add_table("table");
@@ -3863,7 +3863,7 @@ TEST_IF(LangBindHelper_RacingAttachers, !running_with_tsan)
 TEST_IF(LangBindHelper_HandoverBetweenThreads, !running_with_valgrind)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g = sg->start_write();
     auto table = g->add_table("table");
@@ -3885,7 +3885,7 @@ TEST_IF(LangBindHelper_HandoverBetweenThreads, !running_with_valgrind)
 TEST(LangBindHelper_HandoverDependentViews)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef db = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef tr;
     std::unique_ptr<TableView> tv_ov;
@@ -3941,7 +3941,7 @@ TEST(LangBindHelper_HandoverTableViewWithLnkLst)
     // iteration hands-over a detached LnkLst.
     for (int detached = 0; detached < 2; detached++) {
         SHARED_GROUP_TEST_PATH(path);
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         ColKey col_link2, col0;
         ObjKey ok0, ok1, ok2;
@@ -4019,7 +4019,7 @@ TEST(LangBindHelper_HandoverTableViewWithQueryOnLink)
 {
     for (int detached = 0; detached < 2; detached++) {
         SHARED_GROUP_TEST_PATH(path);
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         TransactionRef tr;
         ObjKey target;
@@ -4080,7 +4080,7 @@ void do_write_work(std::string path, size_t id, size_t num_rows)
     Random random(random_int<unsigned long>()); // Seed from slow global generator
     const char* key = crypt_key(true);
     for (size_t rep = 0; rep < num_iterations; ++rep) {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(key));
 
         TransactionRef rt = sg->start_read() LangBindHelper::promote_to_write(sg);
@@ -4106,7 +4106,7 @@ void do_read_verify(std::string path)
     Random random(random_int<unsigned long>()); // Seed from slow global generator
     const char* key = crypt_key(true);
     while (true) {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(key));
         TransactionRef rt =
             sg->start_read() if (rt.get_version() <= 2) continue; // let the writers make some initial data
@@ -4142,7 +4142,7 @@ void do_read_verify(std::string path)
 
 
 // The following test is long running to try to catch race conditions
-// in with many reader writer threads on an encrypted realm and it is
+// in with many reader writer threads on an encrypted database and it is
 // not suited to automated testing.
 TEST_IF(Thread_AsynchronousIODataConsistency, false)
 {
@@ -4151,7 +4151,7 @@ TEST_IF(Thread_AsynchronousIODataConsistency, false)
     const int num_reader_threads = 2;
     const int num_rows = 200; // 2 + TESSERA_MAX_BPNODE_SIZE;
     const char* key = crypt_key(true);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(key));
     {
         WriteTransaction wt(sg);
@@ -4195,7 +4195,7 @@ TEST_IF(Thread_AsynchronousIODataConsistency, false)
 TEST(LangBindHelper_HandoverTableRef)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef reader;
     TableRef table;
@@ -4214,7 +4214,7 @@ TEST(LangBindHelper_HandoverTableRef)
 TEST(LangBindHelper_HandoverLinkView)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef reader;
     ColKey col1;
@@ -4285,7 +4285,7 @@ TEST(LangBindHelper_HandoverLinkView)
 TEST(LangBindHelper_HandoverDistinctView)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     TransactionRef reader;
     std::unique_ptr<TableView> tv2;
@@ -4332,7 +4332,7 @@ TEST(LangBindHelper_HandoverDistinctView)
 TEST(LangBindHelper_HandoverWithReverseDependency)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto trans = sg->start_read();
     {
@@ -4369,7 +4369,7 @@ TEST(LangBindHelper_HandoverWithReverseDependency)
 TEST(LangBindHelper_HandoverTableViewFromBacklink)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group_w = sg->start_write();
 
@@ -4412,7 +4412,7 @@ TEST(LangBindHelper_HandoverTableViewFromBacklink)
 TEST(LangBindHelper_HandoverOutOfSyncTableViewFromBacklinksToDeletedRow)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group_w = sg->start_write();
 
@@ -4453,7 +4453,7 @@ TEST(LangBindHelper_HandoverOutOfSyncTableViewFromBacklinksToDeletedRow)
 TEST(LangBindHelper_HandoverWithLinkQueries)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef db = DB::create(*hist, path, DBOptions(crypt_key()));
     auto group_w = db->start_write();
     // First setup data so that we can do a query on links
@@ -4522,7 +4522,7 @@ TEST(LangBindHelper_HandoverWithLinkQueries)
 TEST(LangBindHelper_HandoverQueryLinksTo)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     TransactionRef reader;
@@ -4619,7 +4619,7 @@ TEST(LangBindHelper_HandoverQueryLinksTo)
 TEST(LangBindHelper_HandoverQuerySubQuery)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     TransactionRef reader;
@@ -4676,7 +4676,7 @@ TEST(LangBindHelper_VersionControl)
     SHARED_GROUP_TEST_PATH(path);
     {
         // Create a new shared db
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         // first create 'num_version' versions
         ColKey col;
@@ -4790,7 +4790,7 @@ TEST(LangBindHelper_VersionControl)
 TEST(LangBindHelper_RollbackToInitialState1)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto trans = sg_w->start_read();
     trans->promote_to_write();
@@ -4801,7 +4801,7 @@ TEST(LangBindHelper_RollbackToInitialState1)
 TEST(LangBindHelper_RollbackToInitialState2)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto trans = sg_w->start_write();
     trans->rollback();
@@ -4826,7 +4826,7 @@ NONCONCURRENT_TEST(LangBindHelper_Compact)
         return false;
     };
 
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     {
         WriteTransaction w(sg);
@@ -4874,7 +4874,7 @@ TEST(LangBindHelper_CompactLargeEncryptedFile)
     const size_t N = 32;
 
     {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key(true)));
         WriteTransaction wt(sg);
         TableRef table = wt.get_or_add_table("test");
@@ -4890,7 +4890,7 @@ TEST(LangBindHelper_CompactLargeEncryptedFile)
     }
 
     {
-        std::unique_ptr<Replication> hist(make_in_realm_history());
+        std::unique_ptr<Replication> hist(make_in_database_history());
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key(true)));
         ReadTransaction r(sg);
         ConstTableRef table = r.get_table("test");
@@ -4901,7 +4901,7 @@ TEST(LangBindHelper_CompactLargeEncryptedFile)
 TEST(LangBindHelper_CloseDBvsTransactions)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key(true)));
     auto tr0 = sg->start_read();
     auto tr1 = sg->start_write();
@@ -4923,7 +4923,7 @@ TEST(LangBindHelper_TableViewAggregateAfterAdvanceRead)
 {
     SHARED_GROUP_TEST_PATH(path);
 
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     ColKey col;
     {
@@ -4975,7 +4975,7 @@ TEST_IF(LangBindHelper_HandoverFuzzyTest, TEST_DURATION > 0)
     size_t numberOfDogsPerOwner = 20;
 
     std::atomic<bool> end_signal(false);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
 
     std::vector<TransactionRef> vids;
@@ -5088,7 +5088,7 @@ TEST(LangBindHelper_TableViewClear)
     int64_t number_of_history = 1000;
     int64_t number_of_line = 18;
 
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg = DB::create(*hist_w, path, DBOptions(crypt_key()));
     TransactionRef tr;
     ColKey col0, col1, col2, colA, colB;
@@ -5173,32 +5173,32 @@ TEST(LangBindHelper_SessionHistoryConsistency)
 
     SHARED_GROUP_TEST_PATH(path);
 
-    // When starting with an empty Realm, all history types are allowed, but all
+    // When starting with an empty database, all history types are allowed, but all
     // session participants must still agree
     {
         // No history
         DBRef sg = DB::create(path, DBOptions(crypt_key()));
 
-        // Out-of-Realm history
-        std::unique_ptr<Replication> hist = tessera::make_in_realm_history();
+        // Out-of-database history
+        std::unique_ptr<Replication> hist = tessera::make_in_database_history();
         CHECK_RUNTIME_ERROR(DB::create(*hist, path, DBOptions(crypt_key())), ErrorCodes::IncompatibleSession);
     }
 }
 
 
-TEST(LangBindHelper_InRealmHistory_Upgrade)
+TEST(LangBindHelper_InDatabaseHistory_Upgrade)
 {
     SHARED_GROUP_TEST_PATH(path_1);
     {
-        // Out-of-Realm history
-        std::unique_ptr<Replication> hist = make_in_realm_history();
+        // Out-of-database history
+        std::unique_ptr<Replication> hist = make_in_database_history();
         DBRef sg = DB::create(*hist, path_1, DBOptions(crypt_key()));
         WriteTransaction wt(sg);
         wt.commit();
     }
     {
-        // In-Realm history
-        std::unique_ptr<Replication> hist = make_in_realm_history();
+        // In-database history
+        std::unique_ptr<Replication> hist = make_in_database_history();
         DBRef sg = DB::create(*hist, path_1, DBOptions(crypt_key()));
         WriteTransaction wt(sg);
         wt.commit();
@@ -5211,20 +5211,20 @@ TEST(LangBindHelper_InRealmHistory_Upgrade)
         wt.commit();
     }
     {
-        // In-Realm history
-        std::unique_ptr<Replication> hist = make_in_realm_history();
+        // In-database history
+        std::unique_ptr<Replication> hist = make_in_database_history();
         DBRef sg = DB::create(*hist, path_2, DBOptions(crypt_key()));
         WriteTransaction wt(sg);
         wt.commit();
     }
 }
 
-TEST(LangBindHelper_InRealmHistory_Downgrade)
+TEST(LangBindHelper_InDatabaseHistory_Downgrade)
 {
     SHARED_GROUP_TEST_PATH(path);
     {
-        // In-Realm history
-        std::unique_ptr<Replication> hist = make_in_realm_history();
+        // In-database history
+        std::unique_ptr<Replication> hist = make_in_database_history();
         DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
         WriteTransaction wt(sg);
         wt.commit();
@@ -5242,7 +5242,7 @@ TEST(LangBindHelper_InRealmHistory_Downgrade)
 TEST(LangBindHelper_RollbackInsertZeroRows)
 {
     SHARED_GROUP_TEST_PATH(path)
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg->start_write();
 
@@ -5282,7 +5282,7 @@ TEST(LangBindHelper_RollbackInsertZeroRows)
 TEST(LangBindHelper_RollbackRemoveZeroRows)
 {
     SHARED_GROUP_TEST_PATH(path)
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg->start_write();
 
@@ -5322,7 +5322,7 @@ TEST_TYPES(LangBindHelper_AddEmptyRowsAndRollBackTimestamp, std::true_type, std:
 {
     constexpr bool nullable_toggle = TEST_TYPE::value;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg_w->start_write();
     TableRef t = g->add_table("");
@@ -5341,7 +5341,7 @@ TEST_TYPES(LangBindHelper_EmptyWrites, std::true_type, std::false_type)
 {
     constexpr bool nullable_toggle = TEST_TYPE::value;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg_w->start_write();
     TableRef t = g->add_table("");
@@ -5361,7 +5361,7 @@ TEST_TYPES(LangBindHelper_SetTimestampRollback, std::true_type, std::false_type)
 {
     constexpr bool nullable_toggle = TEST_TYPE::value;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg = DB::create(*hist_w, path, DBOptions(crypt_key()));
     auto g = sg->start_write();
     auto table = g->add_table("");
@@ -5377,7 +5377,7 @@ TEST_TYPES(LangBindHelper_SetTimestampAdvanceRead, std::true_type, std::false_ty
 {
     constexpr bool nullable_toggle = TEST_TYPE::value;
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g_r = sg->start_read();
     auto g_w = sg->start_write();
@@ -5395,7 +5395,7 @@ TEST_TYPES(LangBindHelper_SetTimestampAdvanceRead, std::true_type, std::false_ty
 TEST(LangbindHelper_BoolSearchIndexCommitPromote)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g = sg->start_write();
     auto t = g->add_table("");
@@ -5415,7 +5415,7 @@ TEST(LangbindHelper_BoolSearchIndexCommitPromote)
 TEST(LangbindHelper_GroupWriter_EdgeCaseAssert)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(crypt_key()));
     auto g_r = sg->start_read();
     auto g_w = sg->start_write();
@@ -5597,7 +5597,7 @@ TEST(LangBindHelper_RollbackOptimize)
 {
     SHARED_GROUP_TEST_PATH(path);
     const char* key = crypt_key();
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(key));
     auto g = sg_w->start_write();
 
@@ -5619,7 +5619,7 @@ TEST(LangBindHelper_BinaryReallocOverMax)
 {
     SHARED_GROUP_TEST_PATH(path);
     const char* key = crypt_key();
-    std::unique_ptr<Replication> hist_w(make_in_realm_history());
+    std::unique_ptr<Replication> hist_w(make_in_database_history());
     DBRef sg_w = DB::create(*hist_w, path, DBOptions(key));
     auto g = sg_w->start_write();
     auto table = g->add_table("table");
@@ -5660,7 +5660,7 @@ TEST(LangBindHelper_OpenAsEncrypted)
     }
     {
         const char* key = crypt_key(true);
-        std::unique_ptr<Replication> hist_encrypt(make_in_realm_history());
+        std::unique_ptr<Replication> hist_encrypt(make_in_database_history());
         CHECK_THROW(DB::create(*hist_encrypt, path, DBOptions(key)), InvalidDatabase);
     }
 }
@@ -5674,7 +5674,7 @@ TEST(LangBindHelper_EnumColumnAddZeroRows)
 {
     SHARED_GROUP_TEST_PATH(path);
     const char* key = nullptr;
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef sg = DB::create(*hist, path, DBOptions(key));
     auto g = sg->start_write();
     auto g_r = sg->start_read();
@@ -5731,8 +5731,8 @@ TEST(LangBindHelper_RemoveObject)
 TEST(LangBindHelper_callWithLock)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto callback = [&](const std::string& realm_path) {
-        CHECK(realm_path.compare(path) == 0);
+    auto callback = [&](const std::string& database_path) {
+        CHECK(database_path.compare(path) == 0);
     };
 
     auto callback_not_called = [&](const std::string&) {
@@ -5745,7 +5745,7 @@ TEST(LangBindHelper_callWithLock)
     CHECK(File::exists(path.get_lock_path()));
 
     {
-        std::unique_ptr<Replication> hist_w(make_in_realm_history());
+        std::unique_ptr<Replication> hist_w(make_in_database_history());
         DBRef sg_w = DB::create(*hist_w, path);
         WriteTransaction wt(sg_w);
         CHECK_NOT(DB::call_with_lock(path, callback_not_called));
@@ -5784,7 +5784,7 @@ TEST(LangBindHelper_AdvanceReadCluster)
 TEST(LangBindHelper_ImportDetachedLinkList)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     std::unique_ptr<TableView> tv_1;
 
@@ -5852,7 +5852,7 @@ TEST(LangBindHelper_ImportDetachedLinkList)
 TEST(LangBindHelper_SearchIndexAccessor)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     ColKey col_name;
 
@@ -5889,7 +5889,7 @@ TEST(LangBindHelper_SearchIndexAccessor)
 TEST(LangBindHelper_ArrayXoverMapping)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     ColKey my_col;
     {
@@ -5917,7 +5917,7 @@ TEST(LangBindHelper_ArrayXoverMapping)
 TEST(LangBindHelper_SchemaChangeNotification)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
 
     auto rt = db->start_read();
@@ -5949,7 +5949,7 @@ TEST(LangBindHelper_SchemaChangeNotification)
 
 TEST(LangBindHelper_InMemoryDB)
 {
-    DBRef sg = DB::create(make_in_realm_history());
+    DBRef sg = DB::create(make_in_database_history());
     ColKey col;
     auto rt = sg->start_read();
     {

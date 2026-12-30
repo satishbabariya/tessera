@@ -129,9 +129,9 @@ Abstract history schema
     int timestamp
     string changeset
 
-  // Continuous transactions history (one entry per Realm version (snapshot number), trimmed)
+  // Continuous transactions history (one entry per database version (snapshot number), trimmed)
   //
-  // `ct_history_entry_index = realm_version - ct_history_base_version - 1`
+  // `ct_history_entry_index = database_version - ct_history_base_version - 1`
   table ct_history:
     link history_entry (nullable) (references sync_history) (null for empty changesets of local origin) // FIXME: This
 looks wrong!
@@ -150,13 +150,13 @@ looks wrong!
   // ServerHistory::initiate_as_partial_view()
   optional array partial_sync:
     // A file identifier allocated in the context of both the reference, and the
-    // partial Realm, and with the purpose of identifying changesets in the
-    // history of the reference Realm, that originate from, or via the partial
-    // Realm.
+    // partial database, and with the purpose of identifying changesets in the
+    // history of the reference database, that originate from, or via the partial
+    // database.
     //
     // At the same time, it is used to identify outgoing changesets in the
-    // history of the partial Realm that originate from, or via the reference
-    // Realm.
+    // history of the partial database that originate from, or via the reference
+    // database.
     int partial_file_ident
     int partial_file_ident_salt
     int progress_server_version
@@ -274,10 +274,10 @@ void ServerHistory::get_status(VersionInfo& version_info, bool& has_upstream_syn
                                version_type& partial_progress_reference_version) const
 {
     TransactionRef rt = m_db->start_read(); // Throws
-    version_type realm_version = rt->get_version();
+    version_type database_version = rt->get_version();
     const_cast<ServerHistory*>(this)->set_group(rt.get());
-    ensure_updated(realm_version); // Throws
-    version_info.realm_version = realm_version;
+    ensure_updated(database_version); // Throws
+    version_info.database_version = database_version;
     version_info.sync_version = get_salted_server_version();
     has_upstream_sync_status = (m_acc && m_acc->upstream_status.is_attached());
     bool is_initiated_as_partial_view = (m_acc && m_acc->partial_sync.is_attached());
@@ -297,8 +297,8 @@ void ServerHistory::get_status(VersionInfo& version_info, bool& has_upstream_syn
 void ServerHistory::allocate_file_identifiers(FileIdentAllocSlots& slots, VersionInfo& version_info)
 {
     TransactionRef tr = m_db->start_write(); // Throws
-    version_type realm_version = tr->get_version();
-    ensure_updated(realm_version); // Throws
+    version_type database_version = tr->get_version();
+    ensure_updated(database_version); // Throws
     prepare_for_write();           // Throws
 
     if (TESSERA_UNLIKELY(m_acc->upstream_status.is_attached())) {
@@ -309,8 +309,8 @@ void ServerHistory::allocate_file_identifiers(FileIdentAllocSlots& slots, Versio
     for (FileIdentAllocSlot& slot : slots)
         slot.file_ident = allocate_file_ident(slot.proxy_file, slot.client_type); // Throws
 
-    version_type new_realm_version = tr->commit(); // Throws
-    version_info.realm_version = new_realm_version;
+    version_type new_database_version = tr->commit(); // Throws
+    version_info.database_version = new_database_version;
     version_info.sync_version = get_salted_server_version();
 }
 
@@ -320,8 +320,8 @@ bool ServerHistory::register_received_file_identifier(file_ident_type received_f
                                                       salt_type& file_ident_salt, VersionInfo& version_info)
 {
     TransactionRef tr = m_db->start_write(); // Throws
-    version_type realm_version = tr->get_version();
-    ensure_updated(realm_version); // Throws
+    version_type database_version = tr->get_version();
+    ensure_updated(database_version); // Throws
     prepare_for_write();           // Throws
 
     salt_type salt = 0;
@@ -330,16 +330,16 @@ bool ServerHistory::register_received_file_identifier(file_ident_type received_f
     if (TESSERA_UNLIKELY(!success))
         return false;
 
-    version_type new_realm_version = tr->commit(); // Throws
+    version_type new_database_version = tr->commit(); // Throws
     file_ident_salt = salt;
-    version_info.realm_version = new_realm_version;
+    version_info.database_version = new_database_version;
     version_info.sync_version = get_salted_server_version();
     return true;
 }
 
 
 bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& integratable_changesets,
-                                                VersionInfo& version_info, bool& backup_whole_realm,
+                                                VersionInfo& version_info, bool& backup_whole_database,
                                                 IntegrationResult& result, util::Logger& logger)
 {
     TESSERA_ASSERT(!integratable_changesets.empty());
@@ -379,12 +379,12 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
 
         try {
             TransactionRef tr = m_db->start_write(); // Throws
-            version_type realm_version = tr->get_version_of_current_transaction().version;
-            ensure_updated(realm_version); // Throws
+            version_type database_version = tr->get_version_of_current_transaction().version;
+            ensure_updated(database_version); // Throws
             prepare_for_write();           // Throws
 
             bool dirty = false;
-            bool backup_whole_realm_2 = false;
+            bool backup_whole_database_2 = false;
             for (file_ident_type client_file_ident : client_file_order) {
                 TESSERA_ASSERT(client_file_ident > 0);
                 TESSERA_ASSERT(client_file_ident != g_root_node_file_ident);
@@ -426,11 +426,11 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
                         logger); // Throws
                     if (dirty_2) {
                         dirty = true;
-                        bool backup_whole_realm_3 =
+                        bool backup_whole_database_3 =
                             (begin == end || upload_progress.client_version != changesets[end - 1].remote_version ||
                              list.locked_server_version != upload_progress.last_integrated_server_version);
-                        if (backup_whole_realm_3)
-                            backup_whole_realm_2 = true;
+                        if (backup_whole_database_3)
+                            backup_whole_database_2 = true;
                     }
                 };
 
@@ -449,10 +449,10 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
 
             if (dirty) {
                 auto ta = util::make_temp_assign(m_is_local_changeset, false, true);
-                version_info.realm_version = tr->commit(); // Throws
+                version_info.database_version = tr->commit(); // Throws
                 version_info.sync_version = get_salted_server_version();
-                if (backup_whole_realm_2)
-                    backup_whole_realm = true;
+                if (backup_whole_database_2)
+                    backup_whole_database = true;
                 return true;
             }
             return false;
@@ -495,7 +495,7 @@ bool ServerHistory::integrate_client_changesets(const IntegratableChangesets& in
 
 
 auto ServerHistory::integrate_backup_idents_and_changeset(
-    version_type expected_realm_version, salt_type server_version_salt,
+    version_type expected_database_version, salt_type server_version_salt,
     const FileIdentAllocSlots& file_ident_alloc_slots,
     const std::vector<IntegratableChangeset>& integratable_changesets, util::Logger& logger) -> IntegratedBackup
 {
@@ -504,18 +504,18 @@ auto ServerHistory::integrate_backup_idents_and_changeset(
 
     try {
         TransactionRef tr = m_db->start_write(); // Throws
-        version_type realm_version = tr->get_version_of_current_transaction().version;
-        ensure_updated(realm_version); // Throws
+        version_type database_version = tr->get_version_of_current_transaction().version;
+        ensure_updated(database_version); // Throws
         prepare_for_write();           // Throws
 
-        result.version_info.realm_version = realm_version;
+        result.version_info.database_version = database_version;
 
-        if (realm_version + 1 != expected_realm_version)
+        if (database_version + 1 != expected_database_version)
             return result;
 
-        // To ensure identity of a server Realm and its backup, it is necessary
-        // to set the server_version_salt of the backup Realm to the same value
-        // as that of the original Realm.
+        // To ensure identity of a server database and its backup, it is necessary
+        // to set the server_version_salt of the backup database to the same value
+        // as that of the original database.
         m_salt_for_new_server_versions = server_version_salt;
 
         for (const auto& slot : file_ident_alloc_slots) {
@@ -542,7 +542,7 @@ auto ServerHistory::integrate_backup_idents_and_changeset(
         }
 
         auto ta = util::make_temp_assign(m_is_local_changeset, false, true);
-        result.version_info.realm_version = tr->commit(); // Throws
+        result.version_info.database_version = tr->commit(); // Throws
         result.version_info.sync_version = get_salted_server_version();
         result.success = true;
     }
@@ -807,9 +807,9 @@ auto ServerHistory::bootstrap_client_session(SaltedFileIdent client_file_ident, 
                                              Logger& logger) const -> BootstrapError
 {
     TransactionRef tr = m_db->start_read(); // Throws
-    auto realm_version = tr->get_version();
+    auto database_version = tr->get_version();
     const_cast<ServerHistory*>(this)->set_group(tr.get());
-    ensure_updated(realm_version); // Throws
+    ensure_updated(database_version); // Throws
 
     BootstrapError error = do_bootstrap_client_session(client_file_ident, download_progress, server_version,
                                                        client_type, upload_progress, locked_server_version, logger);
@@ -828,9 +828,9 @@ bool ServerHistory::fetch_download_info(file_ident_type client_file_ident, Downl
     TESSERA_ASSERT(download_progress.server_version <= end_version);
 
     TransactionRef tr = m_db->start_read(); // Throws
-    version_type realm_version = tr->get_version();
+    version_type database_version = tr->get_version();
     const_cast<ServerHistory*>(this)->set_group(tr.get());
-    ensure_updated(realm_version); // Throws
+    ensure_updated(database_version); // Throws
 
     TESSERA_ASSERT(download_progress.server_version >= m_history_base_version);
 
@@ -905,8 +905,8 @@ bool ServerHistory::fetch_download_info(file_ident_type client_file_ident, Downl
 void ServerHistory::add_upstream_sync_status()
 {
     TransactionRef tr = m_db->start_write(); // Throws
-    version_type realm_version = tr->get_version();
-    ensure_updated(realm_version); // Throws
+    version_type database_version = tr->get_version();
+    ensure_updated(database_version); // Throws
     prepare_for_write();           // Throws
 
     TESSERA_ASSERT(!m_acc->upstream_status.is_attached());
@@ -934,9 +934,9 @@ void ServerHistory::add_upstream_sync_status()
 std::vector<sync::Changeset> ServerHistory::get_parsed_changesets(version_type begin, version_type end) const
 {
     TransactionRef rt = m_db->start_read(); // Throws
-    version_type realm_version = rt->get_version();
+    version_type database_version = rt->get_version();
     const_cast<ServerHistory*>(this)->set_group(rt.get());
-    ensure_updated(realm_version);
+    ensure_updated(database_version);
 
     TESSERA_ASSERT(begin > m_history_base_version);
     if (end == version_type(-1)) {
@@ -1390,9 +1390,10 @@ std::unique_ptr<_impl::History> ServerHistory::_create_history_read()
 
 
 // Overriding member in Replication
-auto ServerHistory::prepare_changeset(const char* data, std::size_t size, version_type realm_version) -> version_type
+auto ServerHistory::prepare_changeset(const char* data, std::size_t size,
+                                      version_type database_version) -> version_type
 {
-    ensure_updated(realm_version);
+    ensure_updated(database_version);
     prepare_for_write(); // Throws
 
     bool nonempty_changeset_of_local_origin = (m_is_local_changeset && size != 0);
@@ -1419,11 +1420,11 @@ auto ServerHistory::prepare_changeset(const char* data, std::size_t size, versio
 
 
 // Overriding member in _impl::History
-void ServerHistory::update_from_parent(version_type realm_version)
+void ServerHistory::update_from_parent(version_type database_version)
 {
     using gf = _impl::GroupFriend;
     ref_type ref = gf::get_history_ref(*m_group);
-    update_from_ref_and_version(ref, realm_version); // Throws
+    update_from_ref_and_version(ref, database_version); // Throws
 }
 
 
@@ -1444,11 +1445,11 @@ void ServerHistory::get_changesets(version_type begin_version, version_type end_
 
 
 // Overriding member in _impl::History
-void ServerHistory::set_oldest_bound_version(version_type realm_version)
+void ServerHistory::set_oldest_bound_version(version_type database_version)
 {
-    TESSERA_ASSERT(realm_version >= m_version_of_oldest_bound_snapshot);
-    if (realm_version > m_version_of_oldest_bound_snapshot) {
-        m_version_of_oldest_bound_snapshot = realm_version;
+    TESSERA_ASSERT(database_version >= m_version_of_oldest_bound_snapshot);
+    if (database_version > m_version_of_oldest_bound_snapshot) {
+        m_version_of_oldest_bound_snapshot = database_version;
         trim_cont_transact_history(); // Throws
     }
 }
@@ -1459,9 +1460,9 @@ void ServerHistory::verify() const
 {
 #ifdef TESSERA_DEBUG
     // The size of the continuous transactions history can only be zero when the
-    // Realm is in the initial empty state where top-ref is null.
-    version_type initial_realm_version = 1;
-    TESSERA_ASSERT(m_ct_history_size != 0 || m_ct_base_version == initial_realm_version);
+    // database is in the initial empty state where top-ref is null.
+    version_type initial_database_version = 1;
+    TESSERA_ASSERT(m_ct_history_size != 0 || m_ct_base_version == initial_database_version);
 
     if (!m_acc) {
         TESSERA_ASSERT(m_local_file_ident == g_root_node_file_ident);
@@ -1643,7 +1644,7 @@ void ServerHistory::verify() const
                 found_self = true;
         }
         else if (client_file_ident == m_local_file_ident) {
-            // Entry representing the Realm file itself
+            // Entry representing the database file itself
             TESSERA_ASSERT(ident_salt == 0);
             TESSERA_ASSERT(client_version_2 == 0);
             TESSERA_ASSERT(rh_base_version == 0);
@@ -1727,7 +1728,7 @@ private:
 
 
 // Overriding member in _impl::History
-void ServerHistory::update_from_ref_and_version(ref_type ref, version_type realm_version)
+void ServerHistory::update_from_ref_and_version(ref_type ref, version_type database_version)
 {
     if (ref == 0) {
         // No history schema yet
@@ -1736,7 +1737,7 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type realm
         m_history_base_version = 0;
         m_history_size = 0;
         m_server_version_salt = 0;
-        m_ct_base_version = realm_version;
+        m_ct_base_version = database_version;
         m_ct_history_size = 0;
         discard_accessors();
         return;
@@ -1791,7 +1792,7 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type realm
                             : salt_type(m_acc->root.get_as_ref_or_tagged(s_base_version_salt_iip).get_as_int()));
 
     m_ct_history_size = m_acc->ct_history.size();
-    m_ct_base_version = realm_version - m_ct_history_size;
+    m_ct_base_version = database_version - m_ct_history_size;
 }
 
 
@@ -2097,8 +2098,8 @@ bool ServerHistory::record_client_accesses(const std::vector<ClientAccess>& acce
                                            std::int_fast64_t granularity_seconds, VersionInfo& version_info)
 {
     TransactionRef tr = m_db->start_write(); // Throws
-    version_type realm_version = tr->get_version();
-    ensure_updated(realm_version); // Throws
+    version_type database_version = tr->get_version();
+    ensure_updated(database_version); // Throws
     prepare_for_write();           // Throws
 
     bool dirty = false;
@@ -2122,7 +2123,7 @@ bool ServerHistory::record_client_accesses(const std::vector<ClientAccess>& acce
     if (!dirty)
         return false;
 
-    version_info.realm_version = tr->commit(); // Throws
+    version_info.database_version = tr->commit(); // Throws
     version_info.sync_version = get_salted_server_version();
     return true;
 }
@@ -2132,8 +2133,8 @@ auto ServerHistory::compact_history(CompactionState& state, const CompactionPara
                                     util::Logger& logger) -> CompactionResult
 {
     TransactionRef tr = m_db->start_write(); // Throws
-    version_type realm_version = tr->get_version();
-    ensure_updated(realm_version); // Throws
+    version_type database_version = tr->get_version();
+    ensure_updated(database_version); // Throws
     prepare_for_write();           // Throws
 
     // Not supported in a star topology server cluster
@@ -2145,7 +2146,7 @@ auto ServerHistory::compact_history(CompactionState& state, const CompactionPara
     if (!proceed)
         return CompactionResult::nothing_to_do;
 
-    version_info.realm_version = tr->commit(); // Throws
+    version_info.database_version = tr->commit(); // Throws
     version_info.sync_version = get_salted_server_version();
     return (state.in_progress() ? CompactionResult::in_progress : CompactionResult::complete);
 }
@@ -2437,9 +2438,9 @@ auto ServerHistory::get_history_contents() const -> HistoryContents
     HistoryContents hc;
 
     TransactionRef tr = m_db->start_read(); // Throws
-    version_type realm_version = tr->get_version();
+    version_type database_version = tr->get_version();
     const_cast<ServerHistory*>(this)->set_group(tr.get());
-    ensure_updated(realm_version); // Throws
+    ensure_updated(database_version); // Throws
 
     util::AppendBuffer<char> buffer;
     hc.client_files = {};

@@ -49,7 +49,7 @@ TEST(Unresolved_Basic)
     CHECK_NOT(k.get_unresolved());
 
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
     ColKey col_price;
     ColKey col_owns;
@@ -809,7 +809,7 @@ TEST(Unresolved_Recursive)
 TEST(Links_ManyObjects)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
 
     auto tr = db->start_write();
@@ -843,7 +843,7 @@ TEST(Unresolved_PerformanceLinks)
     using namespace std::chrono;
 
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
 
     auto tr = db->start_write();
@@ -872,7 +872,7 @@ TEST(Unresolved_PerformanceLinkList)
     using namespace std::chrono;
 
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     DBRef db = DB::create(*hist, path);
 
     auto tr = db->start_write();

@@ -16,48 +16,48 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
-#include <tessera/object-store/impl/weak_realm_notifier.hpp>
+#include <tessera/object-store/impl/weak_database_notifier.hpp>
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/object-store/util/scheduler.hpp>
 
 using namespace tessera;
 using namespace tessera::_impl;
 
 
-WeakRealmNotifier::WeakRealmNotifier(const std::shared_ptr<Realm>& realm, bool cache)
-    : m_realm(realm)
-    , m_realm_key(realm.get())
+WeakDatabaseNotifier::WeakDatabaseNotifier(const std::shared_ptr<Database>& database, bool cache)
+    : m_database(database)
+    , m_database_key(database.get())
     , m_cache(cache)
 {
     bind_to_scheduler();
 }
 
-WeakRealmNotifier::~WeakRealmNotifier() = default;
+WeakDatabaseNotifier::~WeakDatabaseNotifier() = default;
 
-void WeakRealmNotifier::notify()
+void WeakDatabaseNotifier::notify()
 {
     if (m_scheduler) {
-        m_scheduler->invoke([weak_realm = m_realm] {
-            if (auto realm = weak_realm.lock()) {
-                realm->notify();
+        m_scheduler->invoke([weak_database = m_database] {
+            if (auto database = weak_database.lock()) {
+                database->notify();
             }
         });
     }
 }
 
-void WeakRealmNotifier::bind_to_scheduler()
+void WeakDatabaseNotifier::bind_to_scheduler()
 {
     TESSERA_ASSERT(!m_scheduler);
-    m_scheduler = realm()->scheduler();
+    m_scheduler = database()->scheduler();
 }
 
-bool WeakRealmNotifier::is_cached_for_scheduler(std::shared_ptr<util::Scheduler> scheduler) const
+bool WeakDatabaseNotifier::is_cached_for_scheduler(std::shared_ptr<util::Scheduler> scheduler) const
 {
     return m_cache && (m_scheduler && scheduler) && (m_scheduler->is_same_as(scheduler.get()));
 }
 
-bool WeakRealmNotifier::scheduler_is_on_thread() const
+bool WeakDatabaseNotifier::scheduler_is_on_thread() const
 {
     return m_scheduler && m_scheduler->is_on_thread();
 }

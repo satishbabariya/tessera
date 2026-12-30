@@ -20,7 +20,7 @@
 #define TESSERA_OS_SYNC_SESSION_HPP
 
 #include <tessera/object-store/feature_checks.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/sync/client_base.hpp>
 #include <tessera/sync/config.hpp>
 
@@ -42,7 +42,7 @@ class Session;
 } // namespace sync
 
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 struct SyncClient;
 
 class SyncProgressNotifier {
@@ -92,7 +92,7 @@ private:
     // happens only once ever during the lifetime of a given `SyncSession`, since these values are
     // expected to semi-monotonically increase, and a lower-bounds estimate is still useful in the
     // event more up-to-date information isn't yet available.  FIXME: If we support transparent
-    // client reset in the future, we might need to reset the progress state variables if the Realm
+    // client reset in the future, we might need to reset the progress state variables if the database
     // is rolled back.
     std::optional<Progress> m_current_progress;
 
@@ -124,7 +124,7 @@ public:
     using ProgressNotifierCallback = _impl::SyncProgressNotifier::ProgressNotifierCallback;
     using ProgressDirection = _impl::SyncProgressNotifier::NotifierType;
 
-    explicit SyncSession(Private, _impl::SyncClient&, std::shared_ptr<DB>, const RealmConfig&,
+    explicit SyncSession(Private, _impl::SyncClient&, std::shared_ptr<DB>, const DatabaseConfig&,
                          SyncManager* sync_manager);
     SyncSession(const SyncSession&) = delete;
     SyncSession& operator=(const SyncSession&) = delete;
@@ -132,12 +132,12 @@ public:
     State state() const REQUIRES(!m_state_mutex);
     ConnectionState connection_state() const REQUIRES(!m_connection_state_mutex);
 
-    // The on-disk path of the Realm file backing the Realm this `SyncSession` represents.
+    // The on-disk path of the database file backing the database this `SyncSession` represents.
     std::string const& path() const;
 
-    // Returns the salted file ident of the Realm file if one has been assigned, or returns
+    // Returns the salted file ident of the database file if one has been assigned, or returns
     // zero for the file ident/salt if no file ident has been assigned yet. This value can
-    // change after a client reset or during the initial download of the realm.
+    // change after a client reset or during the initial download of the database.
     sync::SaltedFileIdent get_file_ident() const;
 
     // Register a callback that will be called when all pending uploads have completed.
@@ -199,7 +199,7 @@ public:
     void close() REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
 
     // Inform the sync session that it should close immediately, regardless of the stop policy.
-    // The session may resume after calling this if a new Realm is opened for the underlying DB
+    // The session may resume after calling this if a new database is opened for the underlying DB
     // of the SyncSession. Use pause() to close the sync session until you want to explicitly
     // resume it.
     void force_close() REQUIRES(!m_state_mutex, !m_connection_state_mutex);
@@ -221,7 +221,7 @@ public:
     //       the stop policy if it is manually closed.
     void restart_session() REQUIRES(!m_state_mutex, !m_connection_state_mutex, !m_config_mutex);
 
-    // Shut down the synchronization session (sync::Session) and wait for the Realm file to no
+    // Shut down the synchronization session (sync::Session) and wait for the database file to no
     // longer be open on behalf of it.
     void shutdown_and_wait() REQUIRES(!m_state_mutex, !m_connection_state_mutex);
 
@@ -236,14 +236,14 @@ public:
     void initiate_access_token_refresh() REQUIRES(!m_config_mutex);
 
     // Update the sync configuration used for this session. The new configuration must have the
-    // same user and reference realm url as the old configuration. The session will immediately
+    // same user and reference database url as the old configuration. The session will immediately
     // disconnect (if it was active), and then attempt to connect using the new configuration.
     // This is primarily intended to be used for TESTING only, even though it is used by the
     // Swift SDK in `setCustomRequestHeaders` and is defined in the realm-js bindgen definitions.
     void update_configuration(SyncConfig new_config)
         REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
 
-    // An object representing the user who owns the Realm this `SyncSession` represents.
+    // An object representing the user who owns the database this `SyncSession` represents.
     std::shared_ptr<SyncUser> user() const REQUIRES(!m_config_mutex)
     {
         util::CheckedLockGuard lock(m_config_mutex);
@@ -251,7 +251,7 @@ public:
         return m_config.sync_config->user;
     }
 
-    // A copy of the configuration object describing the Realm this `SyncSession` represents.
+    // A copy of the configuration object describing the database this `SyncSession` represents.
     SyncConfig config() const REQUIRES(!m_config_mutex)
     {
         util::CheckedLockGuard lock(m_config_mutex);
@@ -279,7 +279,7 @@ public:
     // Expose some internal functionality to other parts of the ObjectStore
     // without making it public to everyone
     class Internal {
-        friend class _impl::RealmCoordinator;
+        friend class _impl::DatabaseCoordinator;
         friend struct OnlyForTesting;
         friend class AsyncOpenTask;
 
@@ -346,7 +346,7 @@ private:
     friend class tessera::SyncManager;
     // Called by SyncManager {
     static std::shared_ptr<SyncSession> create(_impl::SyncClient& client, std::shared_ptr<DB> db,
-                                               const RealmConfig& config, SyncManager* sync_manager)
+                                               const DatabaseConfig& config, SyncManager* sync_manager)
     {
         TESSERA_ASSERT(config.sync_config);
         return std::make_shared<SyncSession>(Private(), client, std::move(db), config, sync_manager);
@@ -357,9 +357,9 @@ private:
 
     static util::UniqueFunction<void(Status)> handle_refresh(const std::shared_ptr<SyncSession>&);
 
-    void download_fresh_realm(const sync::SessionErrorInfo& error_info)
+    void download_fresh_database(const sync::SessionErrorInfo& error_info)
         REQUIRES(!m_config_mutex, !m_state_mutex, !m_connection_state_mutex);
-    void handle_fresh_realm_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
+    void handle_fresh_database_downloaded(DBRef db, Status result, const sync::SessionErrorInfo& cr_error_info)
         REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void handle_error(sync::SessionErrorInfo) REQUIRES(!m_state_mutex, !m_config_mutex, !m_connection_state_mutex);
     void handle_bad_auth(const std::shared_ptr<SyncUser>& user, Status status)
@@ -427,7 +427,7 @@ private:
     size_t m_death_count GUARDED_BY(m_state_mutex) = 0;
 
     util::CheckedMutex m_config_mutex;
-    RealmConfig m_config GUARDED_BY(m_config_mutex);
+    DatabaseConfig m_config GUARDED_BY(m_config_mutex);
     const std::shared_ptr<DB> m_db;
     std::optional<sync::SessionErrorInfo> m_client_reset_error GUARDED_BY(m_state_mutex);
     DBRef m_client_reset_fresh_copy GUARDED_BY(m_state_mutex);

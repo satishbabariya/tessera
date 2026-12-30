@@ -97,7 +97,7 @@ public:
     /// it is converted to false.
     ///
     /// It is important to understand that all of the functions and operators in
-    /// this class, and most of the functions in the Realm API in general
+    /// this class, and most of the functions in the Tessera API in general
     /// makes no distinction between a null reference and a reference to the
     /// empty byte sequence. These functions and operators never look at the
     /// stored pointer if the stored size is zero.

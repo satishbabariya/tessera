@@ -27,7 +27,7 @@
 #include <tessera/object-store/impl/collection_notifier.hpp>
 
 namespace tessera {
-class Realm;
+class Database;
 class Results;
 class ObjectSchema;
 class List;
@@ -42,13 +42,13 @@ class Collection {
 public:
     Collection(PropertyType type) noexcept;
     Collection(const Object& parent_obj, const Property* prop);
-    Collection(std::shared_ptr<Realm> r, const Obj& parent_obj, ColKey col);
-    Collection(std::shared_ptr<Realm> r, const CollectionBase& coll);
-    Collection(std::shared_ptr<Realm> r, CollectionBasePtr coll);
+    Collection(std::shared_ptr<Database> r, const Obj& parent_obj, ColKey col);
+    Collection(std::shared_ptr<Database> r, const CollectionBase& coll);
+    Collection(std::shared_ptr<Database> r, CollectionBasePtr coll);
 
-    const std::shared_ptr<Realm>& get_realm() const
+    const std::shared_ptr<Database>& get_database() const
     {
-        return m_realm;
+        return m_database;
     }
     // Get the type of the values contained in this List
     PropertyType get_type() const
@@ -121,7 +121,7 @@ public:
     Dictionary get_dictionary(const PathElement&) const;
 
 protected:
-    std::shared_ptr<Realm> m_realm;
+    std::shared_ptr<Database> m_database;
     PropertyType m_type;
     std::shared_ptr<CollectionBase> m_coll_base;
     mutable util::CopyableAtomic<const ObjectSchema*> m_object_schema = nullptr;
@@ -141,7 +141,7 @@ protected:
     size_t hash() const noexcept;
 
 private:
-    Collection(std::shared_ptr<Realm>&& r, CollectionBasePtr&& coll, PropertyType type);
+    Collection(std::shared_ptr<Database>&& r, CollectionBasePtr&& coll, PropertyType type);
 
     virtual const char* type_name() const noexcept = 0;
 };

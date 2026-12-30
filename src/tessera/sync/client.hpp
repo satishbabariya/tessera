@@ -56,7 +56,7 @@ public:
     ///
     /// Note: After session termination (when this function returns true) no
     /// session specific callback function can be called or continue to execute,
-    /// and the client is guaranteed to no longer have a Realm file open on
+    /// and the client is guaranteed to no longer have a database file open on
     /// behalf of the terminated session.
     ///
     /// CAUTION: If run() returns while a wait operation is in progress, this
@@ -64,7 +64,7 @@ public:
     /// condition is not yet satisfied. The completion condition is guaranteed
     /// to be satisfied only when these functions return true. If it returns
     /// false, session specific callback functions may still be executing or get
-    /// called, and the associated Realm files may still not have been closed.
+    /// called, and the associated database files may still not have been closed.
     ///
     /// If a new wait operation is initiated while another wait operation is in
     /// progress by another thread, the waiting period of fist operation may, or
@@ -95,10 +95,10 @@ private:
 };
 
 
-/// \brief Client-side representation of a Realm file synchronization session.
+/// \brief Client-side representation of a database file synchronization session.
 ///
-/// A synchronization session deals with precisely one local Realm file. To
-/// synchronize multiple local Realm files, you need multiple sessions.
+/// A synchronization session deals with precisely one local database file. To
+/// synchronize multiple local database files, you need multiple sessions.
 ///
 /// A session object is always associated with a particular client object (\ref
 /// Client). Destroying the client while sessions still exist will forcibly
@@ -106,13 +106,13 @@ private:
 /// finds it difficult to ensure that objects are torn down in the correct
 /// order, and using closed sessions has unspecified results.
 ///
-/// At most one session is allowed to exist for a particular local Realm file
+/// At most one session is allowed to exist for a particular local database file
 /// (file system inode) at any point in time. Two session objects for the same
 /// file are allowed to exist at different times, if they have no overlap in
 /// time as long as they are associated with the same client object, or with
 /// two different client objects that do not overlap in time. This means, in
 /// particular, that it is an error to create two session objects for the same
-/// local Realm file, if they are associated with two different client objects
+/// local database file, if they are associated with two different client objects
 /// that overlap in time, even if the session objects do not overlap in time
 /// (in their bound state). It is the responsibility of the application to
 /// ensure that these rules are adhered to. The consequences of a violation are
@@ -373,12 +373,12 @@ public:
         /// through Client::run().
         util::UniqueFunction<ConnectionStateChangeListener> connection_state_change_listener;
 
-        /// Is this session being opened for a realm whose path ends in ".fresh"? If so,
-        /// it will be downloading a fresh copy of the realm data from the server.
-        bool fresh_realm_download = false;
+        /// Is this session being opened for a database whose path ends in ".fresh"? If so,
+        /// it will be downloading a fresh copy of the database data from the server.
+        bool fresh_database_download = false;
     };
 
-    /// \brief Start a new session for the specified client-side Realm.
+    /// \brief Start a new session for the specified client-side database.
     Session(Client&, std::shared_ptr<DB>, Config&& = {});
 
     /// This leaves the right-hand side session object detached. See "Thread
@@ -482,7 +482,7 @@ public:
     ///
     /// Download is considered complete when all non-empty changesets of remote
     /// origin have been downloaded from the server, and integrated into the
-    /// local Realm state. To know what is currently outstanding on the server,
+    /// local database state. To know what is currently outstanding on the server,
     /// the client always sends a special "marker" message to the server, and
     /// waits until it has downloaded all outstanding changesets that were
     /// present on the server at the time when the server received that marker

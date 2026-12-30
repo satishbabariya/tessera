@@ -44,7 +44,7 @@ public:
     void dictionary_insert(const CollectionBase& coll, size_t, Mixed key, Mixed value) override;
 
 private:
-    Table* get_table_in_destination_realm()
+    Table* get_table_in_destination_database()
     {
         auto& dest = m_table_map[m_current.table];
         if (!dest) {
@@ -52,10 +52,10 @@ private:
         }
         return dest;
     }
-    ColKey get_colkey_in_destination_realm(ColKey c)
+    ColKey get_colkey_in_destination_database(ColKey c)
     {
         auto col_name = m_current.table->get_column_name(c);
-        return get_table_in_destination_realm()->get_column_key(col_name);
+        return get_table_in_destination_database()->get_column_key(col_name);
     }
     void sync(const CollectionBase& coll)
     {
@@ -72,10 +72,10 @@ private:
 
     TransactionRef m_tr;
     struct State {
-        // Table and object in source realm
+        // Table and object in source database
         const Table* table = nullptr;
         ObjKey obj_key;
-        // Corresponding object in destination realm
+        // Corresponding object in destination database
         Obj obj_in_destination;
     };
     State m_current;

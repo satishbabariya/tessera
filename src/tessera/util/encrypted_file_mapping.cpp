@@ -53,7 +53,7 @@
 #endif
 
 namespace tessera::util {
-// When Realm's file encryption was originally designed, we had the constraint
+// When database's file encryption was originally designed, we had the constraint
 // that all encryption and decryption had to happen in aligned system page size
 // sized blocks due to the use of signal handlers to lazily decrypt data and
 // track where writes occurrs. This is no longer the case, but may still help
@@ -100,7 +100,7 @@ namespace tessera::util {
 // to mark bytes which were actually written to. `write_barrier()` eagerly
 // copies all of the written bytes to any other active mappings on the same
 // file which have those pages decrypted in memory. This is spooky
-// threading-wise, and is only made safe by Realm's MVCC semantics - if we're
+// threading-wise, and is only made safe by Tessera's MVCC semantics - if we're
 // writing to a section of the file we know that no one can be legally reading
 // those exact bytes, and we must be writing to different bytes in the same
 // page. This copying makes it so that we never have to recheck the disk; once
@@ -113,7 +113,7 @@ namespace tessera::util {
 // file in a single process, which doesn't happen when using the public API
 // normally), eagerly keeping decrypted pages up to date is impossible, and we
 // sometimes need to recheck the disk. Here we once again take advantage of
-// Realm being MVCC with discrete points where we may need to see newer
+// Tessera being MVCC with discrete points where we may need to see newer
 // versions of the data on disk. When the reader view is updated, if there have
 // been any external writes to the file SlabAlloc calls
 // `mark_pages_for_iv_check()`, which puts all up-to-date pages into a
@@ -289,7 +289,7 @@ AESCryptor::AESCryptor(const char* key)
     , m_dst_buffer(new char[encryption_page_size])
 {
 #if TESSERA_PLATFORM_APPLE
-    // A random iv is passed to CCCryptorReset. This iv is *not used* by Realm; we set it manually prior to
+    // A random iv is passed to CCCryptorReset. This iv is *not used* by Tessera; we set it manually prior to
     // each call to BCryptEncrypt() and BCryptDecrypt(). We pass this random iv as an attempt to
     // suppress a false encryption security warning from the IBM Bluemix Security Analyzer (PR[#2911])
     unsigned char u_iv[kCCKeySizeAES256];

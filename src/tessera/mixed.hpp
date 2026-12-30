@@ -41,13 +41,13 @@
 namespace tessera {
 
 enum JSONOutputMode {
-    output_mode_json,       // default / existing implementation for outputting realm to json
+    output_mode_json,       // default / existing implementation for outputting database to json
     output_mode_xjson,      // extended json as described in the spec
     output_mode_xjson_plus, // extended json as described in the spec with additional modifier used for sync
 };
 using ref_type = size_t;
 
-/// This class represents a polymorphic Realm value.
+/// This class represents a polymorphic database value.
 ///
 /// At any particular moment an instance of this class stores a
 /// definite value of a definite type. If, for instance, that is an
@@ -68,7 +68,7 @@ using ref_type = size_t;
 /// way attempt to manage its lifetime.
 ///
 /// For compatibility with C style strings, when a string (character
-/// data) is stored in a Realm database, it is always followed by a
+/// data) is stored in a database, it is always followed by a
 /// terminating null character. This is also true when strings are
 /// stored in a mixed type column. This means that in the following
 /// code, if the 'mixed' value of the 8th row stores a string, then \c

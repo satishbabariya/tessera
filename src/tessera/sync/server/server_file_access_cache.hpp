@@ -16,14 +16,14 @@
 namespace tessera {
 namespace _impl {
 
-/// This class maintains a list of open Realm files ordered according to the
+/// This class maintains a list of open database files ordered according to the
 /// time when they were last accessed.
 class ServerFileAccessCache {
 public:
     class Slot;
     class File;
 
-    /// \param max_open_files The maximum number of Realm files to keep open
+    /// \param max_open_files The maximum number of database files to keep open
     /// concurrently. Must be greater than or equal to 1.
     ///
     /// The specified history context will not be accessed on behalf of this
@@ -38,13 +38,13 @@ public:
 
 private:
     /// Null if `m_num_open_files == 0`, otherwise it points to the most
-    /// recently accessed open Realm file. `m_first_open_file->m_next_open_file`
-    /// is the next most recently accessed open Realm
+    /// recently accessed open database file. `m_first_open_file->m_next_open_file`
+    /// is the next most recently accessed open database
     /// file. `m_first__open_file->m_prev_open_file` is the least recently
-    /// accessed open Realm file.
+    /// accessed open database file.
     Slot* m_first_open_file = nullptr;
 
-    /// Current number of open Realm files.
+    /// Current number of open database files.
     long m_num_open_files = 0;
 
     const long m_max_open_files;
@@ -65,10 +65,10 @@ private:
 /// cache object is destroyed.
 class ServerFileAccessCache::Slot {
 public:
-    const std::string realm_path;
+    const std::string database_path;
     const std::string virt_path;
 
-    Slot(ServerFileAccessCache&, std::string realm_path, std::string virt_path, bool claim_sync_agent,
+    Slot(ServerFileAccessCache&, std::string database_path, std::string virt_path, bool claim_sync_agent,
          bool disable_sync_to_disk) noexcept;
 
     Slot(Slot&&) = default;
@@ -76,16 +76,16 @@ public:
     /// Closes the file if it is open (as if by calling close()).
     ~Slot() noexcept;
 
-    /// Returns true if the associated Realm file is currently open.
+    /// Returns true if the associated database file is currently open.
     bool is_open() const noexcept;
 
-    /// Open the Realm file at `realm_path` if it is not already open. The
+    /// Open the database file at `database_path` if it is not already open. The
     /// returned reference is guaranteed to remain valid until access() is
     /// called again on this slot or on any other slot associated with the same
     /// ServerFileAccessCache object, or until close() is called on this slot,
     /// or the Slot object is destroyed, whichever comes first.
     ///
-    /// Calling this function may cause Realm files associated with other Slot
+    /// Calling this function may cause database files associated with other Slot
     /// objects of the same ServerFileAccessCache object to be closed.
     File& access();
 
@@ -93,7 +93,7 @@ public:
     /// if logging throws.
     void proper_close();
 
-    /// Close the Realm file now if it is open (idempotency).
+    /// Close the database file now if it is open (idempotency).
     void close() noexcept;
 
     DBOptions make_shared_group_options() const noexcept;
@@ -185,7 +185,7 @@ inline void ServerFileAccessCache::insert(Slot& slot) noexcept
 
 inline ServerFileAccessCache::Slot::Slot(ServerFileAccessCache& cache, std::string rp, std::string vp,
                                          bool claim_sync_agent, bool dstd) noexcept
-    : realm_path{std::move(rp)}
+    : database_path{std::move(rp)}
     , virt_path{std::move(vp)}
     , m_cache{cache}
     , m_disable_sync_to_disk{dstd}
@@ -242,8 +242,8 @@ inline void ServerFileAccessCache::Slot::do_close() noexcept
 }
 
 inline ServerFileAccessCache::File::File(const Slot& slot)
-    : history{slot.m_cache.m_history_context}                                              // Throws
-    , shared_group{DB::create(history, slot.realm_path, slot.make_shared_group_options())} // Throws
+    : history{slot.m_cache.m_history_context}                                                 // Throws
+    , shared_group{DB::create(history, slot.database_path, slot.make_shared_group_options())} // Throws
 {
     if (slot.m_claim_sync_agent) {
         shared_group->claim_sync_agent();

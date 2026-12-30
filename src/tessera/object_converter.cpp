@@ -29,7 +29,7 @@
 namespace tessera::converters {
 
 // Takes two lists, src and dst, and makes dst equal src. src is unchanged.
-void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool* update_out) const
+void InterDatabaseValueConverter::copy_list(const LstBase& src, LstBase& dst, bool* update_out) const
 {
     // The two arrays are compared by finding the longest common prefix and
     // suffix.  The middle section differs between them and is made equal by
@@ -79,7 +79,7 @@ void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool*
 
     std::vector<size_t> dst_to_erase;
     for (size_t i = 0; i < len_min; i++) {
-        InterRealmValueConverter::ConversionResult converted_src;
+        InterDatabaseValueConverter::ConversionResult converted_src;
         const Mixed src_value = src.get_any(ndx);
         if (cmp_src_to_dst(src_value, dst.get_any(ndx), &converted_src, update_out)) {
             if (converted_src.requires_new_embedded_object) {
@@ -89,7 +89,7 @@ void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool*
             }
             else if (is_link_to_deleted_object(converted_src.converted_value)) {
                 // this can happen when the source linked list points to an object
-                // which has been deleted in the dest Realm. Lists do not support
+                // which has been deleted in the dest database. Lists do not support
                 // setting an element to null, so it must be deleted later.
                 dst_to_erase.push_back(ndx);
             }
@@ -103,7 +103,7 @@ void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool*
 
     // New elements must be inserted in dst.
     while (ndx < len_src - suffix_len) {
-        InterRealmValueConverter::ConversionResult converted_src;
+        InterDatabaseValueConverter::ConversionResult converted_src;
         const Mixed src_value = src.get_any(ndx);
         cmp_src_to_dst(src_value, Mixed{}, &converted_src, update_out);
         size_t dst_ndx_to_insert = dst.size() - suffix_len;
@@ -137,7 +137,7 @@ void InterRealmValueConverter::copy_list(const LstBase& src, LstBase& dst, bool*
     }
 }
 
-void InterRealmValueConverter::copy_set(const SetBase& src, SetBase& dst, bool* update_out) const
+void InterDatabaseValueConverter::copy_set(const SetBase& src, SetBase& dst, bool* update_out) const
 {
     // The keys of an object are not the same in both files, so links must be
     // converted before they are compared. For the same reason, the sets are not
@@ -177,7 +177,7 @@ void InterRealmValueConverter::copy_set(const SetBase& src, SetBase& dst, bool* 
         dst.insert_any(value);
 }
 
-void InterRealmValueConverter::copy_dictionary(const Dictionary& src, Dictionary& dst, bool* update_out) const
+void InterDatabaseValueConverter::copy_dictionary(const Dictionary& src, Dictionary& dst, bool* update_out) const
 {
     std::vector<size_t> to_insert, to_delete;
 
@@ -230,7 +230,7 @@ void InterRealmValueConverter::copy_dictionary(const Dictionary& src, Dictionary
     }
     for (auto ndx : to_insert) {
         auto pair = src.get_pair(ndx);
-        InterRealmValueConverter::ConversionResult converted_val;
+        InterDatabaseValueConverter::ConversionResult converted_val;
         cmp_src_to_dst(pair.second, Mixed{}, &converted_val, update_out);
         if (converted_val.requires_new_embedded_object) {
             Obj new_embedded = dst.create_and_insert_linked_object(pair.first);
@@ -245,7 +245,7 @@ void InterRealmValueConverter::copy_dictionary(const Dictionary& src, Dictionary
     }
 }
 
-void InterRealmValueConverter::copy_value(const Obj& src_obj, Obj& dst_obj, bool* update_out)
+void InterDatabaseValueConverter::copy_value(const Obj& src_obj, Obj& dst_obj, bool* update_out)
 {
     if (m_src_col.is_list()) {
         LstBasePtr src = src_obj.get_listbase_ptr(m_src_col);
@@ -290,7 +290,7 @@ void InterRealmValueConverter::copy_value(const Obj& src_obj, Obj& dst_obj, bool
             TESSERA_COMPILER_HINT_UNREACHABLE();
         }
         else {
-            InterRealmValueConverter::ConversionResult converted_src;
+            InterDatabaseValueConverter::ConversionResult converted_src;
             auto dst_mixed = dst_obj.get_any(m_dst_col);
             if (cmp_src_to_dst(src_mixed, dst_mixed, &converted_src, update_out)) {
                 if (converted_src.requires_new_embedded_object) {
@@ -305,7 +305,7 @@ void InterRealmValueConverter::copy_value(const Obj& src_obj, Obj& dst_obj, bool
     }
 }
 
-void InterRealmValueConverter::copy_list(const LstBase& src_list, LstBase& dst_list) const
+void InterDatabaseValueConverter::copy_list(const LstBase& src_list, LstBase& dst_list) const
 {
     auto src_as_lst_mixed = dynamic_cast<const Lst<Mixed>*>(&src_list);
     auto dst_as_lst_mixed = dynamic_cast<Lst<Mixed>*>(&dst_list);
@@ -322,7 +322,7 @@ void InterRealmValueConverter::copy_list(const LstBase& src_list, LstBase& dst_l
 // client changes, the algorithm needs to go through each single element in the collection, check its type and perform
 // the most appropriate action in order to minimize the number of notifications triggered.
 //
-void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list) const
+void InterDatabaseValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list) const
 {
     const auto sz = (int)std::min(src_list.size(), dst_list.size());
     int left = 0;
@@ -368,7 +368,7 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
         }
         else if (!is_same_list_element(src_any, dst_any)) {
             // Mixed vs Mixed
-            InterRealmValueConverter::ConversionResult converted_src;
+            InterDatabaseValueConverter::ConversionResult converted_src;
             bool update_out = false;
             cmp_src_to_dst(src_any, dst_any, &converted_src, &update_out);
             TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
@@ -398,7 +398,7 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
             left_dst += 1;
         }
         else {
-            InterRealmValueConverter::ConversionResult converted_src;
+            InterDatabaseValueConverter::ConversionResult converted_src;
             bool update_out = false;
             cmp_src_to_dst(src_any, Mixed{}, &converted_src, &update_out);
             TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
@@ -419,8 +419,8 @@ void InterRealmValueConverter::handle_list_in_mixed(const Lst<Mixed>& src_list, 
     }
 }
 
-void InterRealmValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictionary,
-                                                          Dictionary& dst_dictionary) const
+void InterDatabaseValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictionary,
+                                                             Dictionary& dst_dictionary) const
 {
     std::vector<size_t> to_insert, to_delete;
     size_t src_ndx = 0, dst_ndx = 0;
@@ -477,7 +477,7 @@ void InterRealmValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictio
             copy_dictionary_in_mixed(src_dictionary, dst_dictionary, key.get_string(), coll_type);
         }
         else {
-            InterRealmValueConverter::ConversionResult converted_src;
+            InterDatabaseValueConverter::ConversionResult converted_src;
             cmp_src_to_dst(any, Mixed{}, &converted_src, nullptr);
             // we do not support embedded objects
             TESSERA_ASSERT(!converted_src.requires_new_embedded_object);
@@ -487,8 +487,8 @@ void InterRealmValueConverter::handle_dictionary_in_mixed(Dictionary& src_dictio
     }
 }
 
-bool InterRealmValueConverter::check_if_list_elements_match(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list,
-                                                            size_t ndx_src, size_t ndx_dst) const
+bool InterDatabaseValueConverter::check_if_list_elements_match(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list,
+                                                               size_t ndx_src, size_t ndx_dst) const
 {
     TESSERA_ASSERT(ndx_src < src_list.size() && ndx_dst < dst_list.size());
     auto src_any = src_list.get_any(ndx_src);
@@ -529,9 +529,9 @@ bool InterRealmValueConverter::check_if_list_elements_match(const Lst<Mixed>& sr
     return true;
 }
 
-bool InterRealmValueConverter::check_if_dictionary_elements_match(const Dictionary& src_dictionary,
-                                                                  const Dictionary& dst_dictionary,
-                                                                  StringData key) const
+bool InterDatabaseValueConverter::check_if_dictionary_elements_match(const Dictionary& src_dictionary,
+                                                                     const Dictionary& dst_dictionary,
+                                                                     StringData key) const
 {
     TESSERA_ASSERT(src_dictionary.contains(key) && dst_dictionary.contains(key));
     auto src_any = src_dictionary.get(key);
@@ -572,8 +572,8 @@ bool InterRealmValueConverter::check_if_dictionary_elements_match(const Dictiona
     return true;
 }
 
-void InterRealmValueConverter::copy_list_in_mixed(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list, size_t ndx_src,
-                                                  size_t ndx_dst, CollectionType type) const
+void InterDatabaseValueConverter::copy_list_in_mixed(const Lst<Mixed>& src_list, Lst<Mixed>& dst_list, size_t ndx_src,
+                                                     size_t ndx_dst, CollectionType type) const
 {
     if (type == CollectionType::List) {
         auto n_src_list = src_list.get_list(ndx_src);
@@ -587,8 +587,9 @@ void InterRealmValueConverter::copy_list_in_mixed(const Lst<Mixed>& src_list, Ls
     }
 }
 
-void InterRealmValueConverter::copy_dictionary_in_mixed(const Dictionary& src_dictionary, Dictionary& dst_dictionary,
-                                                        StringData key, CollectionType type) const
+void InterDatabaseValueConverter::copy_dictionary_in_mixed(const Dictionary& src_dictionary,
+                                                           Dictionary& dst_dictionary, StringData key,
+                                                           CollectionType type) const
 {
     if (type == CollectionType::List) {
         auto n_src_list = src_dictionary.get_list(key);
@@ -604,25 +605,25 @@ void InterRealmValueConverter::copy_dictionary_in_mixed(const Dictionary& src_di
 
 // The keys of an object are not the same in both files, so links cannot be
 // compared as they are.
-bool InterRealmValueConverter::is_same_value(Mixed src, Mixed dst) const
+bool InterDatabaseValueConverter::is_same_value(Mixed src, Mixed dst) const
 {
     return cmp_src_to_dst(src, dst, nullptr, nullptr) == 0;
 }
 
 // A link to an object that does not exist in dst becomes null elsewhere, but is
 // left out of a list.
-bool InterRealmValueConverter::is_same_list_element(Mixed src, Mixed dst) const
+bool InterDatabaseValueConverter::is_same_list_element(Mixed src, Mixed dst) const
 {
     return is_same_value(src, dst) && src.is_null() == dst.is_null();
 }
 
-bool InterRealmValueConverter::is_collection(Mixed mixed) const
+bool InterDatabaseValueConverter::is_collection(Mixed mixed) const
 {
     TESSERA_ASSERT_DEBUG(!mixed.is_type(type_Set));
     return mixed.is_type(type_List, type_Dictionary);
 }
 
-CollectionType InterRealmValueConverter::to_collection_type(Mixed mixed) const
+CollectionType InterDatabaseValueConverter::to_collection_type(Mixed mixed) const
 {
     const auto mixed_type = mixed.get_type();
     if (mixed_type == type_List)
@@ -642,7 +643,7 @@ void EmbeddedObjectConverter::track(const Obj& e_src, const Obj& e_dst)
 
 void EmbeddedObjectConverter::process_pending()
 {
-    util::FlatMap<TableKey, InterRealmObjectConverter> converters;
+    util::FlatMap<TableKey, InterDatabaseObjectConverter> converters;
 
     while (!embedded_pending.empty()) {
         EmbeddedToCheck pending = embedded_pending.back();
@@ -653,15 +654,16 @@ void EmbeddedObjectConverter::process_pending()
         auto it = converters.find(dst_table_key);
         if (it == converters.end()) {
             TableRef src_table = pending.embedded_in_src.get_table();
-            it = converters.insert({dst_table_key, InterRealmObjectConverter{src_table, dst_table, this}}).first;
+            it = converters.insert({dst_table_key, InterDatabaseObjectConverter{src_table, dst_table, this}}).first;
         }
-        InterRealmObjectConverter& converter = it->second;
+        InterDatabaseObjectConverter& converter = it->second;
         converter.copy(pending.embedded_in_src, pending.embedded_in_dst, nullptr);
     }
 }
 
-InterRealmValueConverter::InterRealmValueConverter(ConstTableRef src_table, ColKey src_col, ConstTableRef dst_table,
-                                                   ColKey dst_col, EmbeddedObjectConverter* ec)
+InterDatabaseValueConverter::InterDatabaseValueConverter(ConstTableRef src_table, ColKey src_col,
+                                                         ConstTableRef dst_table, ColKey dst_col,
+                                                         EmbeddedObjectConverter* ec)
     : m_src_table(src_table)
     , m_dst_table(dst_table)
     , m_src_col(src_col)
@@ -682,15 +684,15 @@ InterRealmValueConverter::InterRealmValueConverter(ConstTableRef src_table, ColK
     }
 }
 
-void InterRealmValueConverter::track_new_embedded(const Obj& src, const Obj& dst) const
+void InterDatabaseValueConverter::track_new_embedded(const Obj& src, const Obj& dst) const
 {
     m_embedded_converter->track(src, dst);
 }
 
-// convert `src` to the destination Realm and compare that value with `dst`
+// convert `src` to the destination database and compare that value with `dst`
 // If `converted_src_out` is provided, it will be set to the converted src value
-int InterRealmValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionResult* converted_src_out,
-                                             bool* did_update_out) const
+int InterDatabaseValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionResult* converted_src_out,
+                                                bool* did_update_out) const
 {
     int cmp = 0;
     Mixed converted_src;
@@ -725,11 +727,11 @@ int InterRealmValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionRes
         else {
             Obj dst_link;
             if (m_opposite_of_dst == m_opposite_of_src) {
-                // if this is the same Realm, we can use the ObjKey
+                // if this is the same database, we can use the ObjKey
                 dst_link = m_opposite_of_dst->get_object(src_link_key);
             }
             else {
-                // in different Realms we create a new object
+                // in different databases we create a new object
                 if (m_opposite_of_src->get_primary_key_column()) {
                     Mixed src_link_pk = m_opposite_of_src->get_primary_key(src_link_key);
                     dst_link =
@@ -769,12 +771,12 @@ int InterRealmValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionRes
                 }
             }
             else if (src_link_table == dst_link_table) {
-                // no pk, but this is the same Realm, so convert by ObjKey
+                // no pk, but this is the same database, so convert by ObjKey
                 Obj dst_link = dst_link_table->get_object(src_link.get_obj_key());
                 converted_src = ObjLink{dst_link_table->get_key(), dst_link.get_key()};
             }
             else {
-                // no pk, and different Realm, create an object
+                // no pk, and different database, create an object
                 Obj dst_link = dst_link_table->create_object();
                 converted_src = ObjLink{dst_link_table->get_key(), dst_link.get_key()};
             }
@@ -790,8 +792,8 @@ int InterRealmValueConverter::cmp_src_to_dst(Mixed src, Mixed dst, ConversionRes
     return cmp;
 }
 
-InterRealmObjectConverter::InterRealmObjectConverter(ConstTableRef table_src, TableRef table_dst,
-                                                     EmbeddedObjectConverter* embedded_tracker)
+InterDatabaseObjectConverter::InterDatabaseObjectConverter(ConstTableRef table_src, TableRef table_dst,
+                                                           EmbeddedObjectConverter* embedded_tracker)
     : m_embedded_tracker(embedded_tracker)
 {
     m_columns_cache.reserve(table_src->get_column_count());
@@ -806,7 +808,7 @@ InterRealmObjectConverter::InterRealmObjectConverter(ConstTableRef table_src, Ta
     }
 }
 
-void InterRealmObjectConverter::copy(const Obj& src, Obj& dst, bool* update_out)
+void InterDatabaseObjectConverter::copy(const Obj& src, Obj& dst, bool* update_out)
 {
     for (auto& column : m_columns_cache) {
         column.copy_value(src, dst, update_out);

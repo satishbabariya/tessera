@@ -18,14 +18,14 @@
 
 #include <tessera/object-store/impl/object_notifier.hpp>
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/util/scope_exit.hpp>
 
 using namespace tessera;
 using namespace tessera::_impl;
 
-ObjectNotifier::ObjectNotifier(std::shared_ptr<Realm> realm, const Obj& obj)
-    : CollectionNotifier(std::move(realm))
+ObjectNotifier::ObjectNotifier(std::shared_ptr<Database> database, const Obj& obj)
+    : CollectionNotifier(std::move(database))
     , m_table(obj.get_table())
     , m_obj_key(obj.get_key())
 {

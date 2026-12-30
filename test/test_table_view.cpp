@@ -664,7 +664,7 @@ TEST(TableView_DoubleSortPrecision)
     float f1 = static_cast<float>(d1);
     float f2 = static_cast<float>(d2);
 
-    // If this check fails, it's a bug in this unit test, not in Realm
+    // If this check fails, it's a bug in this unit test, not in Tessera
     CHECK_EQUAL(f1, f2);
 
     // First verify that our unit is guaranteed to find such a bug; that is, test if such a cast is guaranteed to give
@@ -680,7 +680,7 @@ TEST(TableView_DoubleSortPrecision)
     CHECK_EQUAL(f2, tv[0].get<float>(col_float));
     CHECK_EQUAL(f1, tv[1].get<float>(col_float));
 
-    // If sort is stable, and compare makes a draw because the doubles are accidentally casted to float in Realm,
+    // If sort is stable, and compare makes a draw because the doubles are accidentally casted to float in Tessera,
     // then
     // original order would be maintained. Check that it's not maintained:
     tv.sort(col_double);
@@ -1125,7 +1125,7 @@ TEST(TableView_SortOverMultiLink)
 TEST(TableView_IsInSync)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto repl = make_in_realm_history();
+    auto repl = make_in_database_history();
     DBRef db_ref = DB::create(*repl, path, DBOptions(DBOptions::Durability::MemOnly));
 
     auto tr = db_ref->start_write();
@@ -1242,7 +1242,7 @@ TEST_TYPES(TableView_Distinct, DistinctDirect, DistinctOverLink)
     // Results of distinct are affected by a previously applied sort order.
 
     // distinct() is internally based on the existing sort() method which is well tested. Hence it's not required
-    // to test distinct() with all possible Realm data types.
+    // to test distinct() with all possible database data types.
 
 
     Group g;

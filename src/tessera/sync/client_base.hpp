@@ -13,23 +13,23 @@ class SessionWrapper;
 class SyncSocketProvider;
 
 /// The presence of the ClientReset config indicates an ongoing or requested client
-/// reset operation. If client_reset is util::none or if the local Realm does not
+/// reset operation. If client_reset is util::none or if the local database does not
 /// exist, an ordinary sync session will take place.
 ///
-/// A session will perform client reset by downloading a fresh copy of the Realm
+/// A session will perform client reset by downloading a fresh copy of the database
 /// from the server at a different file path location. After download, the fresh
-/// Realm will be integrated into the local Realm in a write transaction. The
-/// application is free to read or write to the local realm during the entire client
+/// database will be integrated into the local database in a write transaction. The
+/// application is free to read or write to the local database during the entire client
 /// reset. Like a DOWNLOAD message, the application will not be able to perform a
 /// write transaction at the same time as the sync client performs its own write
 /// transaction. Client reset is not more disturbing for the application than any
 /// DOWNLOAD message. The application can listen to change notifications from the
 /// client reset exactly as in a DOWNLOAD message. If the application writes to the
-/// local realm during client reset but before the client reset operation has
+/// local database during client reset but before the client reset operation has
 /// obtained a write lock, the changes made by the application may be lost or
 /// overwritten depending on the recovery mode selected.
 ///
-/// Client reset downloads its fresh Realm copy for a Realm at path "xyx.tess" to
+/// Client reset downloads its fresh database copy for a database at path "xyx.tess" to
 /// "xyz.tess.fresh". It is assumed that this path is available for use and if
 /// there are any problems the client reset will fail with
 /// Client::Error::client_reset_failed.
@@ -98,7 +98,7 @@ struct ClientConfig {
 #endif
 
     /// Do not access the local file system. Sessions will act as if
-    /// initiated on behalf of an empty (or nonexisting) local Realm
+    /// initiated on behalf of an empty (or nonexisting) local database
     /// file. Received DOWNLOAD messages will be accepted, but otherwise
     /// ignored. No UPLOAD messages will be generated. For testing purposes
     /// only.
@@ -190,7 +190,7 @@ struct ClientConfig {
     /// calls `Client::run()`. This feature is mainly for testing purposes.
     std::function<RoundtripTimeHandler> roundtrip_time_handler;
 
-    /// Disable sync to disk (fsync(), msync()) for all realm files managed
+    /// Disable sync to disk (fsync(), msync()) for all database files managed
     /// by this client.
     ///
     /// Testing/debugging feature. Should never be enabled in production.
@@ -272,7 +272,7 @@ inline std::ostream& operator<<(std::ostream& os, ConnectionState state)
 enum class SessionReason {
     // Regular synchronization
     Sync = 0,
-    // Download a fresh realm
+    // Download a fresh database
     ClientReset,
 };
 

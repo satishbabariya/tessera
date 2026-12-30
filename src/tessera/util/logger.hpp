@@ -60,7 +60,7 @@ public:
         off = 8
     };
 
-    static LogCategory realm; // Top level category
+    static LogCategory database; // Top level category
 
     static LogCategory storage;           // Everything about mutating and querying the database
     static LogCategory /**/ transaction;  // Creating, advancing and committing transactions
@@ -285,7 +285,7 @@ protected:
     // See PrefixLogger and ThreadSafeLogger
     ThresholdLevels& m_level_thresholds;
     // Used when log() is called without a category.
-    const LogCategory& m_category{LogCategory::realm};
+    const LogCategory& m_category{LogCategory::database};
 
     Logger() noexcept
         : m_threshold_base{new ThresholdLevels}

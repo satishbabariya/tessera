@@ -72,7 +72,7 @@ namespace {
 //  7      Introducing `commit_in_critical_phase` and `sync_agent_present`, and
 //         changing `daemon_started` and `daemon_ready` from 1-bit to 8-bit
 //         fields.
-//  8      Placing the commitlog history inside the Realm file.
+//  8      Placing the commitlog history inside the database file.
 //  9      Fair write transactions requires an additional condition variable,
 //         `write_fairness`
 // 10      Introducing SharedInfo::history_schema_version.
@@ -314,7 +314,7 @@ namespace tessera {
 /// The structure of the contents of the per session `.lock` file. Note that
 /// this file is transient in that it is recreated/reinitialized at the
 /// beginning of every session. A session is any sequence of temporally
-/// overlapping openings of a particular Realm file via DB objects. For
+/// overlapping openings of a particular database file via DB objects. For
 /// example, if there are two DB objects, A and B, and the file is
 /// first opened via A, then opened via B, then closed via A, and finally closed
 /// via B, then the session streaches from the opening via A to the closing via
@@ -361,10 +361,10 @@ struct alignas(8) DB::SharedInfo {
     /// Note that std::atomic<uint8_t> is guaranteed to have standard layout.
     std::atomic<uint8_t> commit_in_critical_phase = {0}; // Offset 3
 
-    /// The target Realm file format version for the current session. This
+    /// The target database file format version for the current session. This
     /// allows all session participants to be in agreement. It can only differ
     /// from what is returned by Group::get_file_format_version() temporarily,
-    /// and only during the Realm file opening process. If it differs, it means
+    /// and only during the database file opening process. If it differs, it means
     /// that the file format needs to be upgraded from its current format
     /// (Group::get_file_format_version()), the format specified by this member
     /// of SharedInfo.
@@ -1221,8 +1221,8 @@ void DB::open(const std::string& path, const DBOptions& options)
             }
             using gf = _impl::GroupFriend;
             bool file_format_ok;
-            // In shared mode (Realm file opened via a DB instance) this
-            // version of the core library is able to open Realms using file format
+            // In shared mode (database file opened via a DB instance) this
+            // version of the core library is able to open databases using file format
             // versions listed below. Please see Group::get_file_format_version() for
             // information about the individual file format versions.
             if (current_file_format_version == 0) {
@@ -1257,11 +1257,11 @@ void DB::open(const std::string& path, const DBOptions& options)
                                              path, Replication::history_type_name(stored_hist_type)),
                                 path);
                         break;
-                    case Replication::hist_OutOfRealm:
+                    case Replication::hist_OutOfDatabase:
                         TESSERA_ASSERT(false); // No longer in use
                         break;
-                    case Replication::hist_InRealm:
-                        good_history_type = (stored_hist_type == Replication::hist_InRealm ||
+                    case Replication::hist_InDatabase:
+                        good_history_type = (stored_hist_type == Replication::hist_InDatabase ||
                                              stored_hist_type == Replication::hist_None);
                         if (!good_history_type)
                             throw IncompatibleHistories(
@@ -1355,14 +1355,14 @@ void DB::open(const std::string& path, const DBOptions& options)
                 // Durability setting must be consistent across a session. An
                 // inconsistency is a logic error, as the user is required to
                 // make sure that all possible concurrent session participants
-                // use the same durability setting for the same Realm file.
+                // use the same durability setting for the same database file.
                 if (Durability(info->durability) != options.durability)
                     throw RuntimeError(ErrorCodes::IncompatibleSession, "Durability not consistent");
 
                 // History type must be consistent across a session. An
                 // inconsistency is a logic error, as the user is required to
                 // make sure that all possible concurrent session participants
-                // use the same history type for the same Realm file.
+                // use the same history type for the same database file.
                 if (info->history_type != openers_hist_type)
                     throw RuntimeError(ErrorCodes::IncompatibleSession, "History type not consistent");
 
@@ -1370,18 +1370,18 @@ void DB::open(const std::string& path, const DBOptions& options)
                 // session. An inconsistency is a logic error, as the user is
                 // required to make sure that all possible concurrent session
                 // participants use the same history schema version for the same
-                // Realm file.
+                // database file.
                 if (info->history_schema_version != openers_hist_schema_version)
                     throw RuntimeError(ErrorCodes::IncompatibleSession, "History schema version not consistent");
 
                 // We need per session agreement among all participants on the
-                // target Realm file format. From a technical perspective, the
+                // target database file format. From a technical perspective, the
                 // best way to ensure that, would be to require a bumping of the
                 // SharedInfo file format version on any change that could lead
                 // to a different result from
                 // get_target_file_format_for_session() given the same current
-                // Realm file format version and the same history type, as that
-                // would prevent the outcome of the Realm opening process from
+                // database file format version and the same history type, as that
+                // would prevent the outcome of the database opening process from
                 // depending on race conditions. However, for practical reasons,
                 // we shall instead simply check that there is agreement, and
                 // throw the same kind of exception, as would have been thrown
@@ -1475,7 +1475,7 @@ void DB::open(const std::string& path, const DBOptions& options)
             // visible to the rest of the core library by updating the value
             // that will be subsequently returned by
             // Group::get_file_format_version(). For this to work, all session
-            // participants must adopt the chosen target Realm file format when
+            // participants must adopt the chosen target database file format when
             // the stored file format version is zero regardless of the version
             // of the core library used.
             m_file_format_version = target_file_format_version;
@@ -1553,7 +1553,7 @@ void DB::open(Replication& repl, const DBOptions& options)
     set_logger(options.logger);
     m_replication->set_logger(m_logger.get());
     if (m_logger)
-        m_logger->detail("Open memory-only realm");
+        m_logger->detail("Open memory-only database");
 
     auto hist_type = repl.get_history_type();
     m_in_memory_info =
@@ -1998,8 +1998,8 @@ void DB::upgrade_history_schema(int current_hist_schema_version, int target_hist
     // That function did two independent jobs -- file-format upgrade and
     // history-schema upgrade -- and only the first became obsolete when the
     // format was reset to 1. The history schema still versions independently:
-    // converting a synced Realm to a local one changes it, which is why
-    // removing both halves broke SharedRealm::convert and two replication tests.
+    // converting a synced database to a local one changes it, which is why
+    // removing both halves broke SharedDatabase::convert and two replication tests.
     TESSERA_ASSERT(current_hist_schema_version <= target_hist_schema_version);
     if (current_hist_schema_version >= target_hist_schema_version)
         return;
@@ -2608,16 +2608,16 @@ void DB::reserve(size_t size)
 }
 #endif
 
-bool DB::call_with_lock(const std::string& realm_path, CallbackWithLock&& callback)
+bool DB::call_with_lock(const std::string& database_path, CallbackWithLock&& callback)
 {
-    auto lockfile_path = get_core_file(realm_path, CoreFileType::Lock);
+    auto lockfile_path = get_core_file(database_path, CoreFileType::Lock);
 
     File lockfile;
     lockfile.open(lockfile_path, File::access_ReadWrite, File::create_Auto, 0); // Throws
     File::CloseGuard fcg(lockfile);
-    lockfile.set_fifo_path(realm_path + ".management", "lock.fifo");
+    lockfile.set_fifo_path(database_path + ".management", "lock.fifo");
     if (lockfile.try_rw_lock_exclusive()) { // Throws
-        callback(realm_path);
+        callback(database_path);
         return true;
     }
     return false;

@@ -23,7 +23,7 @@
 #include <tessera/group.hpp>
 #include <tessera/data_type.hpp>
 #include <tessera/util/optional.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera.hpp>
 #include <tessera/index_string.hpp>
 
@@ -152,7 +152,7 @@ void FuzzObject::remove_search_index(Group& group, FuzzLog& log, State& s)
     if (!column_keys.empty()) {
         ColKey col = column_keys[get_next_token(s) % column_keys.size()];
         // We don't need to check if the column is of a type that is indexable or if it has index on or off
-        // because Realm will just do a no-op at worst (no exception or assert).
+        // because Tessera will just do a no-op at worst (no exception or assert).
         log << "group.get_table(" << table_key << ")->remove_search_index(" << col << ");\n";
         t->remove_search_index(col);
     }
@@ -351,44 +351,44 @@ void FuzzObject::get_all_column_names(Group& group, FuzzLog& log)
     }
 }
 
-void FuzzObject::commit(SharedRealm shared_realm, FuzzLog& log)
+void FuzzObject::commit(SharedDatabase shared_database, FuzzLog& log)
 {
     log << "FuzzObject::commit();\n";
-    log << "FuzzObject::commit() - shared_realm->is_in_transaction();\n";
-    if (shared_realm->is_in_transaction()) {
-        log << "FuzzObject::commit() - shared_realm->commit_transaction();\n";
-        shared_realm->commit_transaction();
-        auto& group = shared_realm->read_group();
+    log << "FuzzObject::commit() - shared_database->is_in_transaction();\n";
+    if (shared_database->is_in_transaction()) {
+        log << "FuzzObject::commit() - shared_database->commit_transaction();\n";
+        shared_database->commit_transaction();
+        auto& group = shared_database->read_group();
         TESSERA_DO_IF_VERIFY(log, group.verify());
     }
 }
 
-void FuzzObject::rollback(SharedRealm shared_realm, Group& group, FuzzLog& log)
+void FuzzObject::rollback(SharedDatabase shared_database, Group& group, FuzzLog& log)
 {
     log << "FuzzObject::rollback()\n";
-    if (!shared_realm->is_in_async_transaction() && !shared_realm->is_in_transaction()) {
-        shared_realm->begin_transaction();
+    if (!shared_database->is_in_async_transaction() && !shared_database->is_in_transaction()) {
+        shared_database->begin_transaction();
         TESSERA_DO_IF_VERIFY(log, group.verify());
-        log << "shared_realm->cancel_transaction();\n";
-        shared_realm->cancel_transaction();
-        TESSERA_DO_IF_VERIFY(log, shared_realm->read_group().verify());
+        log << "shared_database->cancel_transaction();\n";
+        shared_database->cancel_transaction();
+        TESSERA_DO_IF_VERIFY(log, shared_database->read_group().verify());
     }
 }
 
-void FuzzObject::advance(tessera::SharedRealm shared_realm, FuzzLog& log)
+void FuzzObject::advance(tessera::SharedDatabase shared_database, FuzzLog& log)
 {
     log << "FuzzObject::advance();\n";
-    shared_realm->notify();
+    shared_database->notify();
 }
 
-void FuzzObject::close_and_reopen(SharedRealm& shared_realm, FuzzLog& log, const Realm::Config& config)
+void FuzzObject::close_and_reopen(SharedDatabase& shared_database, FuzzLog& log, const Database::Config& config)
 {
-    log << "Open/close realm\n";
-    shared_realm->close();
-    shared_realm.reset();
-    shared_realm = Realm::get_shared_realm(config);
-    log << "Verify group after realm got reopened\n";
-    auto& group = shared_realm->read_group();
+    log << "Open/close database\n";
+    shared_database->close();
+    shared_database.reset();
+    shared_database = Database::get_shared_database(config);
+    log << "Verify group after database got reopened\n";
+    auto& group = shared_database->read_group();
     TESSERA_DO_IF_VERIFY(log, group.verify());
 }
 

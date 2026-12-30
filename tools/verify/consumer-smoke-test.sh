@@ -99,7 +99,7 @@ cat > "$WORK/main.cpp" <<'CPP'
 #include <cstdio>
 int main(int, char** argv)
 {
-    auto db = tessera::DB::create(tessera::make_in_realm_history(), argv[1]);
+    auto db = tessera::DB::create(tessera::make_in_database_history(), argv[1]);
     {
         auto wt = db->start_write();
         auto t = wt->add_table("Thing");

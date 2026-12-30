@@ -20,12 +20,12 @@ using version_type = Replication::version_type;
 
 struct Changeset;
 
-/// Represents an entry in the history of changes in a sync-enabled Realm
+/// Represents an entry in the history of changes in a sync-enabled database
 /// file. Server and client use different history formats, but this class is
 /// used both on the server and the client side. Each history entry corresponds
-/// to a version of the Realm state. For server and client-side histories, these
+/// to a version of the database state. For server and client-side histories, these
 /// versions are referred to as *server versions* and *client versions*
-/// respectively. These versions may, or may not correspond to Realm snapshot
+/// respectively. These versions may, or may not correspond to database snapshot
 /// numbers (on the server-side they currently do not).
 ///
 /// FIXME: Move this class into a separate header
@@ -61,8 +61,8 @@ public:
     /// For changes of local origin on the server-side, this is always zero.
     ///
     /// For changes of remote origin, this is the version produced within the
-    /// remote-side Realm file by the change that gave rise to this history
-    /// entry. The remote-side Realm file is not always the same Realm file from
+    /// remote-side database file by the change that gave rise to this history
+    /// entry. The remote-side database file is not always the same database file from
     /// which the change originated. On the client side, the remote side is
     /// always the server side, and `remote_version` is always a server version
     /// (since clients do not speak directly to each other). On the server side,
@@ -88,9 +88,9 @@ public:
     /// If \a buffer is non-null, memory will be allocated and transferred to
     /// \a buffer. The changeset will be copied into the newly allocated memory.
     ///
-    /// If \a buffer is null, the changeset is not copied out of the Realm,
+    /// If \a buffer is null, the changeset is not copied out of the database,
     /// and entry.changeset.data() does not point to the changeset.
-    /// The changeset in the Realm could be chunked, hence it is not possible
+    /// The changeset in the database could be chunked, hence it is not possible
     /// to point to it with BinaryData. entry.changeset.size() always gives the
     /// size of the changeset.
     ///
@@ -166,7 +166,7 @@ public:
     /// only when carried out between alternative changesets based on the same
     /// version.
     ///
-    /// \param local_file_ident The identifier of the local Realm file. The
+    /// \param local_file_ident The identifier of the local database file. The
     /// transformer uses this as the actual origin file identifier for
     /// changesets where HistoryEntry::origin_file_ident is zero, i.e., when the
     /// changeset is of local origin. The specified identifier must never be

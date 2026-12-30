@@ -17,7 +17,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include <tessera/object-store/impl/external_commit_helper.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/util/fifo_helper.hpp>
 
 #include <tessera/util/assert.hpp>
@@ -105,8 +105,8 @@ public:
     DaemonThread();
     ~DaemonThread();
 
-    void add(int fd, RealmCoordinator*) REQUIRES(!m_mutex);
-    void remove(int fd, RealmCoordinator*) REQUIRES(!m_mutex, !m_running_on_change_mutex);
+    void add(int fd, DatabaseCoordinator*) REQUIRES(!m_mutex);
+    void remove(int fd, DatabaseCoordinator*) REQUIRES(!m_mutex, !m_running_on_change_mutex);
 
     static DaemonThread& shared();
 
@@ -126,12 +126,12 @@ private:
     // itself is thread-safe, but EPOLL_CTL_DEL does not remove the fd from the
     // ready list, and of course we may be processing an event on the fd at the
     // same time as it's removed. To deal with this, we keep track of the
-    // currently RealmCoordinators and when we get an event, check that the
+    // currently DatabaseCoordinators and when we get an event, check that the
     // pointer is still in this vector while holding the mutex.
-    std::vector<RealmCoordinator*> m_live_coordinators GUARDED_BY(m_mutex);
+    std::vector<DatabaseCoordinator*> m_live_coordinators GUARDED_BY(m_mutex);
 
     // We want destroying an ExternalCommitHelper to block if it's currently
-    // running on a background thread to ensure that `Realm::close()`
+    // running on a background thread to ensure that `Database::close()`
     // synchronously closes the file even if notifiers are currently running.
     // To avoid lock-order inversions, this needs to be done with a separate
     // mutex from the one which guards `m_live_notifiers`.
@@ -197,7 +197,7 @@ DaemonThread& DaemonThread::shared()
     return daemon_thread;
 }
 
-void DaemonThread::add(int fd, RealmCoordinator* coordinator)
+void DaemonThread::add(int fd, DatabaseCoordinator* coordinator)
 {
     {
         util::CheckedLockGuard lock(m_mutex);
@@ -214,7 +214,7 @@ void DaemonThread::add(int fd, RealmCoordinator* coordinator)
     }
 }
 
-void DaemonThread::remove(int fd, RealmCoordinator* coordinator)
+void DaemonThread::remove(int fd, DatabaseCoordinator* coordinator)
 {
     {
         util::CheckedLockGuard lock_1(m_running_on_change_mutex);
@@ -260,12 +260,12 @@ void DaemonThread::listen()
         // One of the ExternalCommitHelper fds was notified. We need to check
         // if the target is still alive while holding m_mutex, but we can't
         // hold it while calling on_change() as that would lead to a lock-order
-        // inversions with one of RealmCoordinator's mutexes.
+        // inversions with one of DatabaseCoordinator's mutexes.
         // m_running_on_change_mutex guarantees that the coordinator is not
         // torn down while we're inside on_change(), while allowing new
         // coordinators to be added.
         util::CheckedLockGuard lock(m_running_on_change_mutex);
-        RealmCoordinator* coordinator = static_cast<RealmCoordinator*>(ev.data.ptr);
+        DatabaseCoordinator* coordinator = static_cast<DatabaseCoordinator*>(ev.data.ptr);
         {
             util::CheckedLockGuard lock(m_mutex);
             auto it = std::find(m_live_coordinators.begin(), m_live_coordinators.end(), coordinator);
@@ -288,19 +288,19 @@ void FdHolder::close()
     m_fd = -1;
 }
 
-ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig& config)
+ExternalCommitHelper::ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig& config)
     : m_parent(parent)
 {
     // Object Store needs to create a named pipe in order to coordinate notifications.
     // This can be a problem on some file systems (e.g. FAT32) or due to security policies in SELinux. Most commonly
-    // it is a problem when saving Realms on external storage:
+    // it is a problem when saving databases on external storage:
     // https://stackoverflow.com/questions/2740321/how-to-create-named-pipe-mkfifo-in-android
     //
     // For this reason we attempt to create this file in a temporary location known to be safe to write these files.
     //
     // In order of priority we attempt to write the file in the following locations:
-    //  1) Next to the Realm file itself
-    //  2) A location defined by `Realm::Config::fifo_files_fallback_path`
+    //  1) Next to the database file itself
+    //  2) A location defined by `Database::Config::fifo_files_fallback_path`
     //  3) A location defined by `DBOptions::set_sys_tmp_dir()`
     //
     // Core has a similar policy for its named pipes.

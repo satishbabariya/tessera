@@ -117,7 +117,7 @@ struct GlobalKey {
     }
 
     // Generate a local ObjKey from the GlobalKey. If the object is created
-    // in this realm (sync_file_id == hi) then 0 is used for hi. In this
+    // in this database (sync_file_id == hi) then 0 is used for hi. In this
     // way we achieves that objects created before first contact with the
     // server does not need to change key.
     ObjKey get_local_key(uint64_t sync_file_id)

@@ -33,7 +33,7 @@ namespace tessera {
 
 class SyncUser;
 class SyncSession;
-class Realm;
+class Database;
 class ThreadSafeReference;
 
 namespace sync {
@@ -58,7 +58,8 @@ struct SyncError {
     // if this is set, it overrides the clients interpretation of the error
     sync::ProtocolErrorInfo::Action action = sync::ProtocolErrorInfo::Action::NoAction;
     // If the status is SyncChangesNotRecovered, these are the changes that a client reset has lost. They are all
-    // changes that were not uploaded yet. notify_after_client_reset gets the Realm as it was before, which has them.
+    // changes that were not uploaded yet. notify_after_client_reset gets the database as it was before, which has
+    // them.
     std::vector<sync::UnrecoveredChangeInfo> unrecovered_changes_info;
 
     SyncError(Status status, bool is_fatal);
@@ -93,15 +94,15 @@ enum class ReconnectMode {
 };
 
 enum class SyncSessionStopPolicy {
-    Immediately,          // Immediately stop the session as soon as all Realms/Sessions go out of scope.
+    Immediately,          // Immediately stop the session as soon as all databases/Sessions go out of scope.
     LiveIndefinitely,     // Never stop the session.
-    AfterChangesUploaded, // Once all Realms/Sessions go out of scope, wait for uploads to complete and stop.
+    AfterChangesUploaded, // Once all databases/Sessions go out of scope, wait for uploads to complete and stop.
 };
 
 enum class ClientResyncMode : unsigned char {
     // Fire a client reset error
     Manual,
-    // Discard local changes, without disrupting accessors or closing the Realm
+    // Discard local changes, without disrupting accessors or closing the database
     DiscardLocal,
     // Attempt to recover unsynchronized but committed changes.
     Recover,
@@ -191,11 +192,11 @@ struct SyncConfig {
     bool cancel_waits_on_nonfatal_error = false;
 
     // If false, changesets incoming from the server are discarded without
-    // applying them to the Realm file. This is required when writing objects
+    // applying them to the database file. This is required when writing objects
     // directly to replication, and will break horribly otherwise
     bool apply_server_changes = true;
 
-    // The name of the directory which Realms should be backed up to following
+    // The name of the directory which databases should be backed up to following
     // a client reset in ClientResyncMode::Manual mode, or one that failed
     util::Optional<std::string> recovery_directory;
     // What to do if this client can no longer synchronize: if it cannot apply what it downloads, if the server
@@ -203,12 +204,12 @@ struct SyncConfig {
     // and then makes the changes again that were not uploaded. The error handler gets SyncChangesNotRecovered if some
     // of them could not be kept, and AutoClientResetFailed if it did not work at all.
     ClientResyncMode client_resync_mode = ClientResyncMode::Recover;
-    std::function<void(std::shared_ptr<Realm> before)> notify_before_client_reset;
-    std::function<void(std::shared_ptr<Realm> frozen_before, ThreadSafeReference after, bool did_recover)>
+    std::function<void(std::shared_ptr<Database> before)> notify_before_client_reset;
+    std::function<void(std::shared_ptr<Database> frozen_before, ThreadSafeReference after, bool did_recover)>
         notify_after_client_reset;
-    // If true, the Realm passed as the `before` argument to the before reset
+    // If true, the database passed as the `before` argument to the before reset
     // callbacks will be frozen
-    bool freeze_before_reset_realm = true;
+    bool freeze_before_reset_database = true;
 
     // Used by core testing to hook into the sync client when various events occur and maybe inject
     // errors/disconnects deterministically.

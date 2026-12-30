@@ -114,7 +114,7 @@ struct SaltedVersion {
 ///
 /// `last_integrated_client_version` is the version produced on the client by
 /// the last changeset that was sent to the server and integrated into the
-/// server-side Realm state at the time indicated by the history position
+/// server-side database state at the time indicated by the history position
 /// specified by `server_version`, or zero if no changesets from the client were
 /// integrated by the server at that point in time.
 struct DownloadCursor {
@@ -146,7 +146,7 @@ bool are_mutually_consistent(DownloadCursor a, DownloadCursor b) noexcept;
 ///
 /// `last_integrated_server_version` is the version produced on the server by
 /// the last changeset that was sent to the client and integrated into the
-/// client-side Realm state at the time indicated by the history position
+/// client-side database state at the time indicated by the history position
 /// specified by `client_version`, or zero if no changesets from the server were
 /// integrated by the client at that point in time.
 struct UploadCursor {
@@ -169,7 +169,7 @@ bool are_mutually_consistent(UploadCursor a, UploadCursor b) noexcept;
 
 
 /// A client's record of the current point of progress of the synchronization
-/// process. The client must store this persistently in the local Realm file.
+/// process. The client must store this persistently in the local database file.
 struct SyncProgress {
     /// The last server version that the client has heard about.
     SaltedVersion latest_server_version = {0, 0};

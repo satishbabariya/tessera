@@ -225,7 +225,7 @@ public:
     // from TopLevel* to Embedded, in this case all the orphan objects are deleted
     // and all the objects with multiple backlinks are cloned in order to avoid to
     // get schema violations during the migration.
-    // By default this alogirithm is disabled. RealmConfig contains a boolean flag
+    // By default this alogirithm is disabled. DatabaseConfig contains a boolean flag
     // to enable it.
     void handle_multiple_backlinks_during_schema_migration();
 

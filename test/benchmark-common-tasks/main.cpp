@@ -2113,7 +2113,7 @@ struct BenchmarkNonInitiatorOpen : Benchmark {
     {
         return "NonInitiatorOpen";
     }
-    // the shared realm will be removed after the benchmark finishes
+    // the shared database will be removed after the benchmark finishes
     std::unique_ptr<tessera::test_util::DBTestPathGuard> path;
     DBRef initiator;
 
@@ -2597,10 +2597,10 @@ void run_benchmark(BenchmarkResults& results, bool force_full = false)
         test_details.line_number = __LINE__;
 
         // Open a SharedGroup:
-        tessera::test_util::DBTestPathGuard realm_path(
+        tessera::test_util::DBTestPathGuard database_path(
             test_util::get_test_path("benchmark_common_tasks_" + ident, ".tess"));
         DBRef group;
-        group = DB::create(realm_path, DBOptions(level, key));
+        group = DB::create(database_path, DBOptions(level, key));
         benchmark.before_all(group);
 
         // Warm-up and initial measuring:

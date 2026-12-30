@@ -22,21 +22,21 @@ using tessera::DB;
 
 namespace compatibility {
 
-DB::DurabilityLevel durability(RealmDurability level)
+DB::DurabilityLevel durability(DatabaseDurability level)
 {
     switch (level) {
-        case RealmDurability::Full:
+        case DatabaseDurability::Full:
             return DB::durability_Full;
-        case RealmDurability::MemOnly:
+        case DatabaseDurability::MemOnly:
             return DB::durability_MemOnly;
-        case RealmDurability::Async:
+        case DatabaseDurability::Async:
             return DB::durability_Async;
     }
     TESSERA_ASSERT(false); // unhandled case
     return DB::durability_Full;
 }
 
-DB* create_new_shared_group(std::string path, RealmDurability level, const char* key)
+DB* create_new_shared_group(std::string path, DatabaseDurability level, const char* key)
 {
     return new DB(path, false, durability(level), key);
 }

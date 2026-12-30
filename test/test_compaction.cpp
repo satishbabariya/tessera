@@ -47,7 +47,7 @@ TEST(Compaction_WhileGrowing)
 {
     Random random(random_int<unsigned long>());
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     size_t free_space, used_space;
 
     auto tr = db->start_write();
@@ -131,10 +131,10 @@ TEST_TYPES(Compaction_Large, std::true_type, std::false_type)
     {
         DBRef db;
         if constexpr (type::value) {
-            db = DB::create(make_in_realm_history(), path);
+            db = DB::create(make_in_database_history(), path);
         }
         else {
-            db = DB::create(make_in_realm_history());
+            db = DB::create(make_in_database_history());
         }
         {
             auto tr = db->start_write();
@@ -197,7 +197,7 @@ TEST_TYPES(Compaction_Large, std::true_type, std::false_type)
         File f(path);
         // std::cout << "Size : " << f.get_size() << std::endl;
         {
-            DB::create(make_in_realm_history(), path);
+            DB::create(make_in_database_history(), path);
         }
         // std::cout << "Size : " << f.get_size() << std::endl;
         CHECK(f.get_size() == total);
@@ -212,7 +212,7 @@ NONCONCURRENT_TEST(Compaction_Performance)
         disable_sync_to_disk(old_disable_sync_to_disk);
     });
     SHARED_GROUP_TEST_PATH(path);
-    DBRef db = DB::create(make_in_realm_history(), path);
+    DBRef db = DB::create(make_in_database_history(), path);
     auto tr = db->start_write();
     auto table_foo = tr->add_table("foo");
     auto col_bin = table_foo->add_column(type_Binary, "bin", true);

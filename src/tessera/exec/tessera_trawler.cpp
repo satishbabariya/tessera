@@ -429,9 +429,9 @@ public:
             case 0:
                 return "None";
             case 1:
-                return "OutOfRealm";
+                return "OutOfDatabase";
             case 2:
-                return "InRealm";
+                return "InDatabase";
             case 3:
                 return "SyncClient";
             case 4:
@@ -529,9 +529,9 @@ private:
     mutable std::map<size_t, Table*> m_tables;
 };
 
-class RealmFile {
+class DatabaseFile {
 public:
-    RealmFile(const std::string& file_path, const char* encryption_key, uint64_t top_ref = 0);
+    DatabaseFile(const std::string& file_path, const char* encryption_key, uint64_t top_ref = 0);
     // Walk the file and check that it consists of valid nodes
     void node_scan();
     void schema_info();
@@ -787,7 +787,7 @@ std::vector<FreeListEntry> Group::get_free_list() const
     return list;
 }
 
-RealmFile::RealmFile(const std::string& file_path, const char* encryption_key, uint64_t top_ref)
+DatabaseFile::DatabaseFile(const std::string& file_path, const char* encryption_key, uint64_t top_ref)
 {
     tessera::SlabAlloc::Config config;
     config.encryption_key = encryption_key;
@@ -809,7 +809,7 @@ RealmFile::RealmFile(const std::string& file_path, const char* encryption_key, u
     std::cout << *m_group;
 }
 
-void RealmFile::node_scan()
+void DatabaseFile::node_scan()
 {
     std::map<uint64_t, unsigned> sizes;
     uint64_t ref = m_start_pos;
@@ -866,12 +866,12 @@ void RealmFile::node_scan()
     }
 }
 
-void RealmFile::schema_info()
+void DatabaseFile::schema_info()
 {
     m_group->print_schema();
 }
 
-void RealmFile::memory_leaks()
+void DatabaseFile::memory_leaks()
 {
     if (m_group->valid()) {
         auto nodes = m_group->get_allocated_nodes();
@@ -900,7 +900,7 @@ void RealmFile::memory_leaks()
     }
 }
 
-void RealmFile::free_list_info() const
+void DatabaseFile::free_list_info() const
 {
     std::map<uint64_t, unsigned> free_sizes;
     std::map<uint64_t, unsigned> pinned_sizes;
@@ -1056,7 +1056,7 @@ private:
     Table* m_table;
 };
 
-void RealmFile::changes() const
+void DatabaseFile::changes() const
 {
     tessera::_impl::TransactLogParser parser;
     HistoryLogger logger(m_group.get());
@@ -1154,7 +1154,7 @@ int main(int argc, const char* argv[])
                 }
                 else {
                     std::cout << "File name: " << argv[curr_arg] << std::endl;
-                    RealmFile rf(argv[curr_arg], key_ptr, alternate_top);
+                    DatabaseFile rf(argv[curr_arg], key_ptr, alternate_top);
                     if (free_list_info) {
                         rf.free_list_info();
                     }

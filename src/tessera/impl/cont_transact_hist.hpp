@@ -64,7 +64,7 @@ public:
     /// history as the history appears in the snapshot bound to the **current**
     /// transaction. This restriction is necessary to allow for different kinds
     /// of implementations of the history (separate standalone history or
-    /// history as part of versioned Realm state).
+    /// history as part of versioned database state).
     ///
     /// The callee retains ownership of the memory referenced by those entries,
     /// i.e., the memory referenced by `buffer[i].changeset` is **not** handed
@@ -87,7 +87,7 @@ public:
     /// operation (Replication::prepare_commit()). This allows history
     /// implementations to add new history entries before trimming off old ones,
     /// and this, in turn, guarantees that the history never becomes empty,
-    /// except in the initial empty Realm state.
+    /// except in the initial empty database state.
     ///
     /// The caller must pass the version (\a version) of the oldest snapshot
     /// that is currently (or was recently) bound via a transaction of the
@@ -108,7 +108,7 @@ public:
     /// This function should be called as late as possible, to maximize the
     /// trimming opportunity, but at a time where the write transaction is still
     /// open for additional modifications. This is necessary because some types
-    /// of histories are stored inside the Realm file.
+    /// of histories are stored inside the database file.
     virtual void set_oldest_bound_version(version_type version) = 0;
 
     virtual void verify() const = 0;

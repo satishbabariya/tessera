@@ -246,7 +246,7 @@ public:
     // Only for reference files
     bool might_produce_new_sync_version = false;
 
-    bool produced_new_realm_version = false;
+    bool produced_new_database_version = false;
     bool produced_new_sync_version = false;
     bool expired_reference_version = false;
 
@@ -279,7 +279,7 @@ public:
 
         might_produce_new_sync_version = false;
 
-        produced_new_realm_version = false;
+        produced_new_database_version = false;
         produced_new_sync_version = false;
         expired_reference_version = false;
         have_changesets_from_downstream = false;
@@ -469,7 +469,7 @@ public:
 
     const std::string& get_real_path() const noexcept
     {
-        return m_file.realm_path;
+        return m_file.database_path;
     }
 
     const std::string& get_virt_path() const noexcept
@@ -487,9 +487,9 @@ public:
         return m_worker_file.access(); // Throws
     }
 
-    version_type get_realm_version() const noexcept
+    version_type get_database_version() const noexcept
     {
-        return m_version_info.realm_version;
+        return m_version_info.database_version;
     }
 
     version_type get_sync_version() const noexcept
@@ -572,9 +572,9 @@ private:
     ServerImpl& m_server;
     ServerFileAccessCache::Slot m_file;
 
-    // In general, `m_version_info` refers to the last snapshot of the Realm
+    // In general, `m_version_info` refers to the last snapshot of the database
     // file that is supposed to be visible to remote peers engaging in regular
-    // Realm file synchronization.
+    // database file synchronization.
     VersionInfo m_version_info;
 
     file_ident_request_type m_last_file_ident_request = 0;
@@ -588,7 +588,7 @@ private:
     std::map<file_ident_type, Session*> m_identified_sessions;
 
     // Used when a file used as partial view wants to allocate a client file
-    // identifier from the reference Realm.
+    // identifier from the reference database.
     file_ident_request_type m_file_ident_request = 0;
 
     struct FileIdentRequestInfo {
@@ -742,7 +742,7 @@ inline void ServerFile::group_finalize_work_stage_2()
 
 // ============================ Worker ============================
 
-// All write transaction on server-side Realm files performed on behalf of the
+// All write transaction on server-side database files performed on behalf of the
 // server, must be performed by the worker thread, not the network event loop
 // thread. This is to ensure that the network event loop thread never gets
 // blocked waiting for the worker thread to end a long running write
@@ -908,9 +908,9 @@ public:
         return m_sync_connections.size();
     }
 
-    const std::set<std::string>& get_realm_names() const noexcept
+    const std::set<std::string>& get_database_names() const noexcept
     {
-        return m_realm_names;
+        return m_database_names;
     }
 
     // virt_path must be valid and canonical when get_or_create_file() is called.
@@ -929,12 +929,12 @@ public:
         _impl::make_dirs(m_root_dir, virt_path); // Throws
         {
             bool disable_sync_to_disk = m_config.disable_sync_to_disk;
-            file.reset(new ServerFile(*this, m_file_access_cache, virt_path, virt_path_components.real_realm_path,
+            file.reset(new ServerFile(*this, m_file_access_cache, virt_path, virt_path_components.real_database_path,
                                       disable_sync_to_disk)); // Throws
         }
 
         file->initialize();              // Throws
-        m_realm_names.insert(virt_path); // Throws
+        m_database_names.insert(virt_path); // Throws
         m_files[virt_path] = file;       // Throws
         file->activate();          // Throws
         return file;
@@ -1015,14 +1015,14 @@ private:
     // runs out of file descriptors.
     std::unique_ptr<File> m_reserved_files[5];
 
-    // The set of all Realm files known to this server, represented by their
+    // The set of all database files known to this server, represented by their
     // virtual path.
     //
-    // INVARIANT: If a Realm file is in the servers directory (i.e., it would be
-    // reported by an invocation of _impl::get_realm_names()), then the
-    // corresponding virtual path is in `m_realm_names`, assuming no external
+    // INVARIANT: If a database file is in the servers directory (i.e., it would be
+    // reported by an invocation of _impl::get_database_names()), then the
+    // corresponding virtual path is in `m_database_names`, assuming no external
     // file-system level intervention.
-    std::set<std::string> m_realm_names;
+    std::set<std::string> m_database_names;
 
     std::unique_ptr<network::ssl::Context> m_ssl_context;
     ServerFileAccessCache m_file_access_cache;
@@ -3416,7 +3416,7 @@ BootstrapError ServerFile::bootstrap_client_session(SaltedFileIdent client_file_
                                                     ClientType client_type, UploadCursor& upload_progress,
                                                     version_type& locked_server_version, Logger& logger)
 {
-    // The Realm file may contain a later snapshot than the one reflected by
+    // The database file may contain a later snapshot than the one reflected by
     // `m_sync_version`, but if so, the client cannot "legally" know about it.
     if (server_version.version > m_version_info.sync_version.version)
         return BootstrapError::bad_server_version;
@@ -3624,10 +3624,10 @@ void ServerFile::recognize_external_change()
     history.get_status(m_version_info, has_upstream_status, partial_file_ident,
                        partial_progress_reference_version); // Throws
 
-    TESSERA_ASSERT(m_version_info.realm_version >= prev_version_info.realm_version);
+    TESSERA_ASSERT(m_version_info.database_version >= prev_version_info.database_version);
     TESSERA_ASSERT(m_version_info.sync_version.version >= prev_version_info.sync_version.version);
     if (m_version_info.sync_version.version > prev_version_info.sync_version.version) {
-        TESSERA_ASSERT(m_version_info.realm_version > prev_version_info.realm_version);
+        TESSERA_ASSERT(m_version_info.database_version > prev_version_info.database_version);
         resume_download();
     }
 }
@@ -3640,7 +3640,7 @@ void ServerFile::worker_allocate_file_identifiers()
     TESSERA_ASSERT(!work.file_ident_alloc_slots.empty());
     ServerHistory& hist = worker_access().history;                                      // Throws
     hist.allocate_file_identifiers(m_work.file_ident_alloc_slots, m_work.version_info); // Throws
-    m_work.produced_new_realm_version = true;
+    m_work.produced_new_database_version = true;
 }
 
 
@@ -3655,14 +3655,14 @@ bool ServerFile::worker_integrate_changes_from_downstream(WorkerState& state)
     std::unique_ptr<ServerHistory> hist_ptr;
     DBRef sg_ptr;
     ServerHistory& hist = get_client_file_history(state, hist_ptr, sg_ptr);
-    bool backup_whole_realm = false;
-    bool produced_new_realm_version = hist.integrate_client_changesets(
-        m_work.changesets_from_downstream, m_work.version_info, backup_whole_realm, m_work.integration_result,
+    bool backup_whole_database = false;
+    bool produced_new_database_version = hist.integrate_client_changesets(
+        m_work.changesets_from_downstream, m_work.version_info, backup_whole_database, m_work.integration_result,
         wlogger); // Throws
     bool produced_new_sync_version = !m_work.integration_result.integrated_changesets.empty();
-    TESSERA_ASSERT(!produced_new_sync_version || produced_new_realm_version);
-    if (produced_new_realm_version) {
-        m_work.produced_new_realm_version = true;
+    TESSERA_ASSERT(!produced_new_sync_version || produced_new_database_version);
+    if (produced_new_database_version) {
+        m_work.produced_new_database_version = true;
         if (produced_new_sync_version) {
             m_work.produced_new_sync_version = true;
         }
@@ -3681,7 +3681,7 @@ void ServerFile::worker_record_client_accesses()
         granularity = std::min(granularity, retention / 10);
     ServerHistory& hist = worker_access().history;                                             // Throws
     if (hist.record_client_accesses(m_work.client_accesses, granularity, m_work.version_info)) // Throws
-        m_work.produced_new_realm_version = true;
+        m_work.produced_new_database_version = true;
 }
 
 
@@ -3713,7 +3713,7 @@ void ServerFile::worker_compact_history(WorkerState& state)
     m_work.history_compaction_time = steady_clock_now() - start_time;
     m_work.history_compaction_in_progress = (result == ServerHistory::CompactionResult::in_progress);
     if (result != ServerHistory::CompactionResult::nothing_to_do)
-        m_work.produced_new_realm_version = true;
+        m_work.produced_new_database_version = true;
 
     if (state_2.in_progress()) {
         if (is_other_file_compacting)
@@ -3732,7 +3732,7 @@ ServerHistory& ServerFile::get_client_file_history(WorkerState& state, std::uniq
 {
     if (state.use_file_cache)
         return worker_access().history; // Throws
-    const std::string& path = m_worker_file.realm_path;
+    const std::string& path = m_worker_file.database_path;
     hist_ptr = m_server.make_history_for_path();                   // Throws
     DBOptions options = m_worker_file.make_shared_group_options(); // Throws
     sg_ptr = DB::create(*hist_ptr, path, options);                 // Throws
@@ -3839,8 +3839,8 @@ void ServerFile::finalize_work_stage_1()
 void ServerFile::finalize_work_stage_2()
 {
     // Expose new snapshot to remote peers
-    TESSERA_ASSERT(m_work.produced_new_realm_version || m_work.version_info.realm_version == 0);
-    if (m_work.version_info.realm_version > m_version_info.realm_version) {
+    TESSERA_ASSERT(m_work.produced_new_database_version || m_work.version_info.database_version == 0);
+    if (m_work.version_info.database_version > m_version_info.database_version) {
         TESSERA_ASSERT(m_work.version_info.sync_version.version >= m_version_info.sync_version.version);
         m_version_info = m_work.version_info;
     }
@@ -4058,7 +4058,7 @@ void ServerImpl::start()
     logger.info("Connection reaper interval: %1 ms", m_config.connection_reaper_interval); // Throws
     logger.info("Connection soft close timeout: %1 ms", m_config.soft_close_timeout);      // Throws
 
-    m_realm_names = _impl::find_realm_files(m_root_dir); // Throws
+    m_database_names = _impl::find_database_files(m_root_dir); // Throws
 
     initiate_connection_reaper_timer(m_config.connection_reaper_interval); // Throws
 
@@ -4272,7 +4272,7 @@ void ServerImpl::close_connections()
 
 bool ServerImpl::map_virtual_to_real_path(const std::string& virt_path, std::string& real_path)
 {
-    return _impl::map_virt_to_real_realm_path(m_root_dir, virt_path, real_path); // Throws
+    return _impl::map_virt_to_real_database_path(m_root_dir, virt_path, real_path); // Throws
 }
 
 

@@ -718,7 +718,7 @@ TEST(Links_LinkList_Basics)
 TEST(ListList_Clear)
 {
     SHARED_GROUP_TEST_PATH(path);
-    std::unique_ptr<Replication> hist(make_in_realm_history());
+    std::unique_ptr<Replication> hist(make_in_database_history());
     DBRef db = DB::create(*hist, path);
     auto group = db->start_write();
 
@@ -1005,7 +1005,7 @@ TEST(Links_CircularAccessors)
 TEST(Links_Transactions)
 {
     SHARED_GROUP_TEST_PATH(path);
-    auto hist = make_in_realm_history();
+    auto hist = make_in_database_history();
     auto db = DB::create(*hist, path);
 
     ColKey dog_col;

@@ -29,7 +29,7 @@ namespace tessera::_impl {
 // Despite the name, this also supports Set and index-based notifications on Dictionary
 class ListNotifier : public CollectionNotifier {
 public:
-    ListNotifier(std::shared_ptr<Realm> realm, CollectionBase const& list, PropertyType type);
+    ListNotifier(std::shared_ptr<Database> database, CollectionBase const& list, PropertyType type);
 
 private:
     PropertyType m_type;

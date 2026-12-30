@@ -92,10 +92,10 @@ TEST(Util_Logger_LevelThreshold)
     auto base_logger = std::make_shared<StderrLogger>();
     auto threadsafe_logger = std::make_shared<ThreadSafeLogger>(base_logger);
     auto prefix_logger =
-        PrefixLogger(util::LogCategory::realm, "test", threadsafe_logger); // created using Logger shared_ptr
+        PrefixLogger(util::LogCategory::database, "test", threadsafe_logger); // created using Logger shared_ptr
     auto prefix_logger2 = PrefixLogger("test2", prefix_logger);            // created using PrefixLogger
 
-    auto default_log_level = util::LogCategory::realm.get_default_level_threshold();
+    auto default_log_level = util::LogCategory::database.get_default_level_threshold();
     CHECK(base_logger->get_level_threshold() == default_log_level);
     CHECK(threadsafe_logger->get_level_threshold() == default_log_level);
     CHECK(prefix_logger.get_level_threshold() == default_log_level);
@@ -151,13 +151,13 @@ TEST(Util_Logger_LocalThresholdLogger)
 {
     using namespace tessera::util;
     // Get the original level
-    auto orig_level = LogCategory::realm.get_default_level_threshold();
+    auto orig_level = LogCategory::database.get_default_level_threshold();
 
     auto base_logger = std::make_shared<StderrLogger>();
     auto lt_logger = std::make_shared<LocalThresholdLogger>(base_logger);
     auto lt_logger2 = std::make_shared<LocalThresholdLogger>(base_logger, Logger::Level::trace);
-    auto prefix_logger = PrefixLogger(util::LogCategory::realm, "test", lt_logger);
-    auto prefix_logger2 = PrefixLogger(util::LogCategory::realm, "test2", lt_logger2);
+    auto prefix_logger = PrefixLogger(util::LogCategory::database, "test", lt_logger);
+    auto prefix_logger2 = PrefixLogger(util::LogCategory::database, "test2", lt_logger2);
 
     CHECK(base_logger->get_level_threshold() == orig_level);
     CHECK(lt_logger->get_level_threshold() == orig_level);
@@ -188,7 +188,7 @@ TEST(Util_Logger_LocalThresholdLogger)
     CHECK(lt_logger2->get_level_threshold() == Logger::Level::all);
     CHECK(prefix_logger2.get_level_threshold() == Logger::Level::all);
 
-    CHECK_EQUAL(orig_level, LogCategory::realm.get_default_level_threshold());
+    CHECK_EQUAL(orig_level, LogCategory::database.get_default_level_threshold());
 }
 
 
@@ -315,7 +315,7 @@ TEST(Util_Logger_Prefix)
     std::ostringstream out_2;
     {
         auto root_logger = std::make_shared<util::StreamLogger>(out_1);
-        util::PrefixLogger logger1(util::LogCategory::realm, "Prefix: ", root_logger);
+        util::PrefixLogger logger1(util::LogCategory::database, "Prefix: ", root_logger);
         util::PrefixLogger logger2("Prefix2: ", logger1);
         logger1.info("Foo");
         out_2 << "Prefix: Foo\n";

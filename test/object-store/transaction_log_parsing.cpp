@@ -24,7 +24,7 @@
 #include "util/test_utils.hpp"
 
 #include <tessera/object-store/impl/deep_change_checker.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/transact_log_handler.hpp>
 #include <tessera/object-store/binding_context.hpp>
 #include <tessera/object-store/property.hpp>
@@ -40,13 +40,13 @@ using namespace tessera;
 
 class CaptureHelper {
 public:
-    CaptureHelper(TransactionRef group, SharedRealm const& r, LnkLst& lv, TableKey table_key)
-        : m_realm(r)
+    CaptureHelper(TransactionRef group, SharedDatabase const& r, LnkLst& lv, TableKey table_key)
+        : m_database(r)
         , m_group(group)
         , m_list(lv)
         , m_table_key(table_key)
     {
-        m_realm->begin_transaction();
+        m_database->begin_transaction();
 
         m_initial.reserve(lv.size());
         for (size_t i = 0; i < lv.size(); ++i)
@@ -55,7 +55,7 @@ public:
 
     CollectionChangeSet finish()
     {
-        m_realm->commit_transaction();
+        m_database->commit_transaction();
 
         _impl::CollectionChangeBuilder c;
         _impl::TransactionChangeInfo info{};
@@ -74,11 +74,11 @@ public:
 
     explicit operator bool() const
     {
-        return m_realm->is_in_transaction();
+        return m_database->is_in_transaction();
     }
 
 private:
-    SharedRealm m_realm;
+    SharedDatabase m_database;
     TransactionRef m_group;
 
     LnkLst& m_list;
@@ -232,7 +232,7 @@ TEST_CASE("Transaction log parsing: schema change validation") {
     config.encryption_key = std::vector<char>();
     config.automatic_change_notifications = false;
     config.schema_mode = SchemaMode::AdditiveExplicit;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"table",
          {{"unindexed", PropertyType::Int},
@@ -240,7 +240,7 @@ TEST_CASE("Transaction log parsing: schema change validation") {
     });
     r->read_group();
 
-    auto history = make_in_realm_history();
+    auto history = make_in_database_history();
     auto db = DB::create(*history, config.path, config.options());
 
     SECTION("adding a table is allowed") {
@@ -286,7 +286,7 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
     config.automatic_change_notifications = false;
 
     SECTION("table change information") {
-        auto r = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
         r->update_schema({
             {"table", {{"pk", PropertyType::Int}, {"value", PropertyType::Int}}},
         });
@@ -302,7 +302,7 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
             table.get_object(objects[i]).set_all(i, i);
         r->commit_transaction();
 
-        auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+        auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
         auto track_changes = [&](std::vector<TableKey> tables_needed, auto&& f) {
             auto sg = coordinator->begin_read();
 
@@ -390,7 +390,7 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
     }
 
     SECTION("List change information") {
-        auto r = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
         r->update_schema({
             {"origin", {{"array", PropertyType::Array | PropertyType::Object, "target"}}},
             {"target", {{"value", PropertyType::Int}}},
@@ -410,7 +410,7 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
 
         r->commit_transaction();
 
-        auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+        auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
 #define VALIDATE_CHANGES(out)                                                                                        \
     for (CaptureHelper helper(std::static_pointer_cast<Transaction>(coordinator->begin_read()), r, lv,               \
                               origin->get_key());                                                                    \
@@ -974,8 +974,8 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
 
     SECTION("object change information") {
         config.cache = false;
-        auto realm = Realm::get_shared_realm(config);
-        realm->update_schema({
+        auto database = Database::get_shared_database(config);
+        database->update_schema({
             {"origin",
              {
                  {"pk", PropertyType::Int, Property::IsPrimary{true}},
@@ -995,12 +995,12 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
              }},
         });
 
-        auto origin = realm->read_group().get_table("class_origin");
-        auto target = realm->read_group().get_table("class_target");
+        auto origin = database->read_group().get_table("class_origin");
+        auto target = database->read_group().get_table("class_target");
         auto origin_cols = origin->get_column_keys();
         auto target_cols = target->get_column_keys();
 
-        realm->begin_transaction();
+        database->begin_transaction();
 
         std::vector<ObjKey> target_keys;
         target->create_objects(10, target_keys);
@@ -1024,54 +1024,54 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
         for (int i = 0; i < 10; ++i)
             tr2.add(0);
 
-        realm->read_group().get_table("class_origin 2")->create_object_with_primary_key(48);
+        database->read_group().get_table("class_origin 2")->create_object_with_primary_key(48);
 
-        realm->commit_transaction();
+        database->commit_transaction();
 
         auto observe = [&](std::initializer_list<Obj> rows, auto&& fn) {
-            auto realm2 = Realm::get_shared_realm(config);
-            auto& group = realm2->read_group();
+            auto database2 = Database::get_shared_database(config);
+            auto& group = database2->read_group();
             static_cast<void>(group); // silence unused warning
             KVOContext observer(rows);
-            observer.realm = realm2;
-            realm2->m_binding_context.reset(&observer);
+            observer.database = database2;
+            database2->m_binding_context.reset(&observer);
 
-            realm->begin_transaction();
+            database->begin_transaction();
             lv.size();
             lv2.size();
             tr.size();
             tr2.size();
             fn();
-            realm->commit_transaction();
+            database->commit_transaction();
             lv.size();
             lv2.size();
             tr.size();
             tr2.size();
 
-            realm2->refresh();
-            realm2->m_binding_context.release();
+            database2->refresh();
+            database2->m_binding_context.release();
 
             return observer;
         };
 
         auto observe_rollback = [&](std::initializer_list<Obj> rows, auto&& fn) {
             KVOContext observer(rows);
-            observer.realm = realm;
-            realm->m_binding_context.reset(&observer);
+            observer.database = database;
+            database->m_binding_context.reset(&observer);
 
-            realm->begin_transaction();
+            database->begin_transaction();
             lv.size();
             lv2.size();
             tr.size();
             tr2.size();
             fn();
-            realm->cancel_transaction();
+            database->cancel_transaction();
             lv.size();
             lv2.size();
             tr.size();
             tr2.size();
 
-            realm->m_binding_context.release();
+            database->m_binding_context.release();
             return observer;
         };
 
@@ -1389,7 +1389,11 @@ TEST_CASE("Transaction log parsing: changeset calcuation") {
 
         SECTION("array: modifying different table does not produce changes") {
             auto changes = observe({o}, [&] {
-                realm->read_group().get_table("class_origin 2")->begin()->get_linklist("array").add(target_keys[0]);
+                database->read_group()
+                    .get_table("class_origin 2")
+                    ->begin()
+                    ->get_linklist("array")
+                    .add(target_keys[0]);
             });
             REQUIRE_FALSE(changes.modified(0, target_cols[2]));
         }
@@ -1587,7 +1591,7 @@ TEMPLATE_TEST_CASE("DeepChangeChecker collections", "[notifications]", cf::ListO
     TestType test_type("array", "table");
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"table",
          {{"int", PropertyType::Int},
@@ -1829,7 +1833,7 @@ TEMPLATE_TEST_CASE("DeepChangeChecker collections", "[notifications]", cf::ListO
 TEST_CASE("DeepChangeChecker singular links", "[notifications]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{
         "table",
         {

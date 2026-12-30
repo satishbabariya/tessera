@@ -12,7 +12,7 @@
 #include <tessera/db.hpp>
 #include <tessera/list.hpp>
 #include <tessera/merge/instruction_replication.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/property.hpp>
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/sync/sync_manager.hpp>
@@ -33,9 +33,9 @@ using namespace tessera;
 namespace tessera {
 class TestHelper {
 public:
-    static DBRef& get_db(SharedRealm const& shared_realm)
+    static DBRef& get_db(SharedDatabase const& shared_database)
     {
-        return Realm::Internal::get_db(*shared_realm);
+        return Database::Internal::get_db(*shared_database);
     }
 };
 } // namespace tessera
@@ -63,7 +63,7 @@ struct Client {
     std::shared_ptr<ClientState> state = std::make_shared<ClientState>();
     std::shared_ptr<tessera::TokenUser> user; // Windows has another TokenUser
     SyncTestFile config;
-    SharedRealm realm;
+    SharedDatabase database;
     std::atomic<bool>& is_deaf = state->is_deaf;
     std::atomic<int>& num_resets = state->num_resets;
 
@@ -78,7 +78,7 @@ struct Client {
         state->path = config.path;
         if (mode)
             config.sync_config->client_resync_mode = *mode;
-        config.sync_config->notify_after_client_reset = [state = state](SharedRealm, ThreadSafeReference, bool) {
+        config.sync_config->notify_after_client_reset = [state = state](SharedDatabase, ThreadSafeReference, bool) {
             ++state->num_resets;
         };
         config.sync_config->on_sync_client_event_hook = [state = state](std::weak_ptr<SyncSession> weak_session,
@@ -92,7 +92,7 @@ struct Client {
                        ? SyncClientHookAction::EarlyReturn
                        : SyncClientHookAction::NoAction;
         };
-        realm = Realm::get_shared_realm(config);
+        database = Database::get_shared_database(config);
     }
 
     std::vector<SyncError> errors()
@@ -103,15 +103,15 @@ struct Client {
 
     void write(util::FunctionRef<void(Table&)> fn)
     {
-        realm->begin_transaction();
-        fn(*realm->read_group().get_table("class_object"));
-        realm->commit_transaction();
+        database->begin_transaction();
+        fn(*database->read_group().get_table("class_object"));
+        database->commit_transaction();
     }
 
     // The server does not get to know about this
     void write_without_sync(util::FunctionRef<void(Table&)> fn)
     {
-        auto repl = dynamic_cast<sync::SyncReplication*>(TestHelper::get_db(realm)->get_replication());
+        auto repl = dynamic_cast<sync::SyncReplication*>(TestHelper::get_db(database)->get_replication());
         REQUIRE(repl);
         repl->set_short_circuit(true);
         write(fn);
@@ -120,25 +120,25 @@ struct Client {
 
     void sync()
     {
-        REQUIRE_FALSE(wait_for_upload(*realm));
-        REQUIRE_FALSE(wait_for_download(*realm));
-        realm->refresh();
+        REQUIRE_FALSE(wait_for_upload(*database));
+        REQUIRE_FALSE(wait_for_download(*database));
+        database->refresh();
     }
 
     void go_offline()
     {
-        realm->sync_session()->pause();
+        database->sync_session()->pause();
     }
 
     void go_online()
     {
-        realm->sync_session()->resume();
+        database->sync_session()->resume();
     }
 
     Obj object(int64_t id)
     {
-        realm->refresh();
-        auto table = realm->read_group().get_table("class_object");
+        database->refresh();
+        auto table = database->read_group().get_table("class_object");
         auto key = table->find_primary_key(id);
         return key ? table->get_object(key) : Obj();
     }
@@ -202,7 +202,7 @@ TEST_CASE("client recovery", "[sync][client reset]") {
             CHECK(client.ints(id) == other.ints(id));
             CHECK(client.count(id) == other.count(id));
         }
-        CHECK_FALSE(sync::PendingResetStore::has_pending_reset(*TestHelper::get_db(client.realm)->start_frozen()));
+        CHECK_FALSE(sync::PendingResetStore::has_pending_reset(*TestHelper::get_db(client.database)->start_frozen()));
         CHECK(client.user->pending_file_actions().empty());
     };
 
@@ -265,7 +265,7 @@ TEST_CASE("client recovery", "[sync][client reset]") {
         other.sync();
         // The server answers this after the client has given up
         std::atomic<bool> is_download_complete{false};
-        client.realm->sync_session()->wait_for_download_completion([&](Status status) {
+        client.database->sync_session()->wait_for_download_completion([&](Status status) {
             CHECK(status.is_ok());
             CHECK(client.num_resets == 1);
             is_download_complete = true;
@@ -361,8 +361,8 @@ TEST_CASE("client recovery", "[sync][client reset]") {
             std::atomic<int> uploads{0}, disconnects{0};
         };
         auto counts = std::make_shared<Counts>();
-        client.realm->close();
-        client.realm = nullptr;
+        client.database->close();
+        client.database = nullptr;
         client.config.sync_config->on_sync_client_event_hook =
             [counts, path = client.config.path](std::weak_ptr<SyncSession> weak_session,
                                                 const SyncClientHookData& data) {
@@ -377,7 +377,7 @@ TEST_CASE("client recovery", "[sync][client reset]") {
                     return SyncClientHookAction::TriggerReconnect;
                 return SyncClientHookAction::NoAction;
             };
-        client.realm = Realm::get_shared_realm(client.config);
+        client.database = Database::get_shared_database(client.config);
         client.sync();
         CHECK(counts->disconnects > 0);
         CHECK(client.num_resets == 1);
@@ -431,7 +431,7 @@ TEST_CASE("client recovery", "[sync][client reset]") {
         CHECK(errors[0].is_client_reset_requested());
         CHECK(client.num_resets == 0);
         REQUIRE(client.user->pending_file_actions().size() == 1);
-        CHECK(client.user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(client.user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteDatabase);
     }
 
     SECTION("nothing is lost if recovery is impossible") {
@@ -450,6 +450,6 @@ TEST_CASE("client recovery", "[sync][client reset]") {
         CHECK(errors[0].status == ErrorCodes::AutoClientResetFailed);
         CHECK(errors[0].is_client_reset_requested());
         REQUIRE(client.user->pending_file_actions().size() == 1);
-        CHECK(client.user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteRealm);
+        CHECK(client.user->pending_file_actions()[0].action == SyncFileAction::BackUpThenDeleteDatabase);
     }
 }

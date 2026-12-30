@@ -24,7 +24,7 @@
 #include "util/test_utils.hpp"
 
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/results_notifier.hpp>
 #include <tessera/object-store/binding_context.hpp>
 #include <tessera/object-store/keypath_helpers.hpp>
@@ -48,9 +48,9 @@
 namespace tessera {
 class TestHelper {
 public:
-    static DBRef& get_shared_group(SharedRealm const& shared_realm)
+    static DBRef& get_shared_group(SharedDatabase const& shared_database)
     {
-        return Realm::Internal::get_db(*shared_realm);
+        return Database::Internal::get_db(*shared_database);
     }
 };
 } // namespace tessera
@@ -105,18 +105,18 @@ struct TestContext : CppContext {
 
 
 TEST_CASE("notifications: async delivery", "[notifications]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     TestFile config;
     config.in_memory = true;
     config.encryption_key = std::vector<char>();
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"value", PropertyType::Int}}},
     });
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
@@ -141,14 +141,14 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
     };
 
     auto make_remote_change = [&] {
-        auto r2 = coordinator->get_realm();
+        auto r2 = coordinator->get_database();
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->begin()->set(col, 5);
         r2->commit_transaction();
     };
 
     auto make_remote_object_addition = [&] {
-        auto r2 = coordinator->get_realm();
+        auto r2 = coordinator->get_database();
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object().set_all(7);
         r2->commit_transaction();
@@ -583,9 +583,9 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
             r->cancel_transaction();
         }
 
-        SECTION("begin_transaction() does not run stale notifiers if they are for a different Realm") {
-            // this would deadlock if beginning the write on the secondary Realm
-            // waited for the primary Realm to be ready
+        SECTION("begin_transaction() does not run stale notifiers if they are for a different database") {
+            // this would deadlock if beginning the write on the secondary database
+            // waited for the primary database to be ready
             auto lock = coordinator->block_notifier_execution();
             make_remote_change();
 
@@ -634,15 +634,15 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
 
     SECTION("refresh() from within changes_available() works and does not interfere with notification delivery") {
         struct Context : BindingContext {
-            Realm& realm;
-            Context(Realm& realm)
-                : realm(realm)
+            Database& database;
+            Context(Database& database)
+                : database(database)
             {
             }
 
             void changes_available() override
             {
-                REQUIRE(realm.refresh());
+                REQUIRE(database.refresh());
             }
         };
 
@@ -779,21 +779,21 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
 
     SECTION("begin_transaction() from within did_change() does not break delivering collection notification") {
         struct Context : BindingContext {
-            _impl::RealmCoordinator& coordinator;
-            Realm& realm;
-            Context(_impl::RealmCoordinator& coordinator, Realm& realm)
+            _impl::DatabaseCoordinator& coordinator;
+            Database& database;
+            Context(_impl::DatabaseCoordinator& coordinator, Database& database)
                 : coordinator(coordinator)
-                , realm(realm)
+                , database(database)
             {
             }
 
             void did_change(std::vector<ObserverState> const&, std::vector<void*> const&, bool) override
             {
-                if (!realm.is_in_transaction()) {
+                if (!database.is_in_transaction()) {
                     // advances to version from 2 (and recursively calls this, hence the check above)
                     coordinator.on_change();
-                    realm.begin_transaction();
-                    realm.cancel_transaction();
+                    database.begin_transaction();
+                    database.cancel_transaction();
                 }
             }
         };
@@ -856,7 +856,7 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
 
     SECTION("committing a transaction after beginning it refreshed from within a notification works") {
         int calls = 0;
-        auto r2 = coordinator->get_realm();
+        auto r2 = coordinator->get_database();
         auto table2 = r2->read_group().get_table("class_object");
 
         SECTION("other write set skip version") {
@@ -899,16 +899,16 @@ TEST_CASE("notifications: async delivery", "[notifications]") {
 }
 
 TEST_CASE("notifications: skip", "[notifications]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"value", PropertyType::Int}}},
     });
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
@@ -934,7 +934,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
     };
 
     auto make_remote_change = [&] {
-        auto r2 = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+        auto r2 = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
@@ -1053,7 +1053,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
         CollectionChangeSet changes;
 
         // new notifier at a version before the skipped one
-        auto r2 = coordinator->get_realm();
+        auto r2 = coordinator->get_database();
         Results results2(r2, r2->read_group().get_table("class_object")->where());
         int calls2 = 0;
         auto token2 = add_callback(results2, calls2, changes);
@@ -1061,7 +1061,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
         make_local_change(token1);
 
         // new notifier at the skipped version
-        auto r3 = coordinator->get_realm();
+        auto r3 = coordinator->get_database();
         Results results3(r3, r3->read_group().get_table("class_object")->where());
         int calls3 = 0;
         auto token3 = add_callback(results3, calls3, changes);
@@ -1069,7 +1069,7 @@ TEST_CASE("notifications: skip", "[notifications]") {
         make_remote_change();
 
         // new notifier at version after the skipped one
-        auto r4 = coordinator->get_realm();
+        auto r4 = coordinator->get_database();
         Results results4(r4, r4->read_group().get_table("class_object")->where());
         int calls4 = 0;
         auto token4 = add_callback(results4, calls4, changes);
@@ -1264,18 +1264,18 @@ TEST_CASE("notifications: skip", "[notifications]") {
 }
 
 TEST_CASE("notifications: TableView delivery", "[notifications]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
     config.max_number_of_active_versions = 5;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"value", PropertyType::Int}}},
     });
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
@@ -1306,7 +1306,7 @@ TEST_CASE("notifications: TableView delivery", "[notifications]") {
     };
 
     auto make_remote_change = [&] {
-        auto r2 = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+        auto r2 = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
@@ -1424,7 +1424,7 @@ TEST_CASE("notifications: TableView delivery", "[notifications]") {
 
 #if TESSERA_ENABLE_SYNC
 TEST_CASE("notifications: sync", "[sync][notifications]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     TestSyncManager init_sync_manager({}, {false});
     auto& server = init_sync_manager.sync_server();
@@ -1439,27 +1439,27 @@ TEST_CASE("notifications: sync", "[sync][notifications]") {
     };
 
     SECTION("sync progress commits do not distrupt notifications") {
-        auto r = Realm::get_shared_realm(config);
-        auto wait_realm = Realm::get_shared_realm(config);
+        auto r = Database::get_shared_database(config);
+        auto wait_database = Database::get_shared_database(config);
 
         Results results(r, r->read_group().get_table("class_object"));
-        Results wait_results(wait_realm, wait_realm->read_group().get_table("class_object"));
+        Results wait_results(wait_database, wait_database->read_group().get_table("class_object"));
         auto token1 = results.add_notification_callback([&](CollectionChangeSet) {});
         auto token2 = wait_results.add_notification_callback([&](CollectionChangeSet) {});
 
-        // Add an object to the Realm so that notifications are needed
+        // Add an object to the database so that notifications are needed
         {
-            auto write_realm = Realm::get_shared_realm(config);
-            write_realm->begin_transaction();
-            write_realm->read_group().get_table("class_object")->create_object_with_primary_key(0);
-            write_realm->commit_transaction();
+            auto write_database = Database::get_shared_database(config);
+            write_database->begin_transaction();
+            write_database->read_group().get_table("class_object")->create_object_with_primary_key(0);
+            write_database->commit_transaction();
         }
 
         // Wait for the notifications to become ready for the new version
-        wait_realm->refresh();
+        wait_database->refresh();
 
-        // Start the server and wait for the Realm to be uploaded so that sync
-        // makes some writes to the Realm and bumps the version
+        // Start the server and wait for the database to be uploaded so that sync
+        // makes some writes to the database and bumps the version
         server.start();
         wait_for_upload(*r);
 
@@ -1472,11 +1472,11 @@ TEST_CASE("notifications: sync", "[sync][notifications]") {
 #endif
 
 TEST_CASE("notifications: results", "[notifications][results]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema(
         {{"object",
           {{"value", PropertyType::Int},
@@ -1498,7 +1498,7 @@ TEST_CASE("notifications: results", "[notifications][results]") {
          {"other linked to object", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}},
          {"second linked to object", {{"value", PropertyType::Int}, {"value2", PropertyType::Int}}}});
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto other_table = r->read_group().get_table("class_other object");
     auto linked_to_table = r->read_group().get_table("class_linked to object");
@@ -1547,7 +1547,7 @@ TEST_CASE("notifications: results", "[notifications][results]") {
     mixed_list.add(Mixed{ObjLink(second_linked_to_table->get_key(), second_target_keys[0])});
     r->commit_transaction();
 
-    auto r2 = coordinator->get_realm();
+    auto r2 = coordinator->get_database();
     auto r2_table = r2->read_group().get_table("class_object");
 
     Results results(r, table->where().greater(col_value, 0).less(col_value, 10));
@@ -3156,7 +3156,7 @@ TEST_CASE("notifications: results", "[notifications][results]") {
         results = Results(r, table->column<Link>(col_link) != null());
         _impl::CollectionNotifier::Handle<_impl::ResultsNotifierBase> notifier =
             std::make_shared<_impl::ResultsNotifier>(results);
-        _impl::RealmCoordinator::register_notifier(notifier);
+        _impl::DatabaseCoordinator::register_notifier(notifier);
         advance_and_notify(*r);
         TableView tv;
         REQUIRE(notifier->get_tableview(tv));
@@ -3180,7 +3180,7 @@ TEST_CASE("notifications: results", "[notifications][results]") {
             results = Results(r, table).sort({{"link.value", false}});
             _impl::CollectionNotifier::Handle<_impl::ResultsNotifierBase> notifier =
                 std::make_shared<_impl::ResultsNotifier>(results);
-            _impl::RealmCoordinator::register_notifier(notifier);
+            _impl::DatabaseCoordinator::register_notifier(notifier);
             advance_and_notify(*r);
             REQUIRE(notifier->get_tableview(tv));
 
@@ -3208,7 +3208,7 @@ TEST_CASE("notifications: results", "[notifications][results]") {
             results = Results(r, table).sort({{"link.value", false}});
             _impl::CollectionNotifier::Handle<_impl::ResultsNotifierBase> notifier =
                 std::make_shared<_impl::ResultsNotifier>(results);
-            _impl::RealmCoordinator::register_notifier(notifier);
+            _impl::DatabaseCoordinator::register_notifier(notifier);
             advance_and_notify(*r);
             REQUIRE(notifier->get_tableview(tv));
 
@@ -3224,7 +3224,7 @@ TEST_CASE("results: notifications after move", "[notifications][results]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {
@@ -3272,12 +3272,12 @@ TEST_CASE("results: notifications after move", "[notifications][results]") {
 }
 
 TEST_CASE("results: notifier with no callbacks", "[notifications][results]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
-    auto r = coordinator->get_realm(std::move(config), none);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
+    auto r = coordinator->get_database(std::move(config), none);
     r->update_schema({
         {"object",
          {
@@ -3295,7 +3295,7 @@ TEST_CASE("results: notifier with no callbacks", "[notifications][results]") {
         // create a notifier
         results.add_notification_callback([](CollectionChangeSet const&) {});
 
-        auto r2 = coordinator->get_realm(util::Scheduler::make_frozen(VersionID()));
+        auto r2 = coordinator->get_database(util::Scheduler::make_frozen(VersionID()));
         r2->begin_transaction();
         r2->read_group().get_table("class_object")->create_object();
         r2->commit_transaction();
@@ -3319,12 +3319,12 @@ TEST_CASE("results: notifier with no callbacks", "[notifications][results]") {
         r->commit_transaction();
 
         // Give it a chance to deliver the async query results (and fail, becuse
-        // they're for version 1 and the realm is at 2)
+        // they're for version 1 and the database is at 2)
         r->refresh();
     }
 
     SECTION("should not pin the source version even after the database has been closed") {
-        auto r2 = coordinator->get_realm();
+        auto r2 = coordinator->get_database();
         REQUIRE(r != r2);
         r->close();
 
@@ -3342,7 +3342,7 @@ TEST_CASE("results: notifier with no callbacks", "[notifications][results]") {
         table->create_object();
         r2->commit_transaction();
 
-        // Would now be 3 if the closed Realm is still pinning the version it was at
+        // Would now be 3 if the closed database is still pinning the version it was at
         REQUIRE(shared_group->get_number_of_versions() == 2);
     }
 }
@@ -3355,7 +3355,7 @@ TEST_CASE("results: snapshots", "[results]") {
          {{"value", PropertyType::Int}, {"array", PropertyType::Array | PropertyType::Object, "linked to object"}}},
         {"linked to object", {{"value", PropertyType::Int}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     SECTION("snapshot of empty Results") {
         Results results;
@@ -3671,7 +3671,7 @@ TEST_CASE("results: distinct", "[results]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {{"num1", PropertyType::Int},
@@ -3895,10 +3895,10 @@ TEST_CASE("results: sort", "[results]") {
          }},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
-    auto table2 = realm->read_group().get_table("class_object 2");
-    Results r(realm, table);
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
+    auto table2 = database->read_group().get_table("class_object 2");
+    Results r(database, table);
 
     SECTION("invalid keypaths") {
         SECTION("empty property name") {
@@ -3947,7 +3947,7 @@ TEST_CASE("results: sort", "[results]") {
         }
     }
 
-    realm->begin_transaction();
+    database->begin_transaction();
     ObjKeys table_keys;
     ObjKeys table2_keys;
     table->create_objects(4, table_keys);
@@ -3958,7 +3958,7 @@ TEST_CASE("results: sort", "[results]") {
         table->get_object(table_keys[i]).set_all((i + 2) % 4, bool(i % 2)).set(col_link, table2_keys[3 - i]);
         table2->get_object(table2_keys[i]).set_all((i + 1) % 4).set(col_link2, table_keys[i]);
     }
-    realm->commit_transaction();
+    database->commit_transaction();
     /*
      | index | value | bool | link.value | link.link.value |
      |-------|-------|------|------------|-----------------|
@@ -3999,25 +3999,25 @@ TEST_CASE("results: sort", "[results]") {
 }
 
 struct ResultsFromTable {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef table)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef table)
     {
         return Results(std::move(r), table);
     }
 };
 struct ResultsFromQuery {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef table)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef table)
     {
         return Results(std::move(r), table->where());
     }
 };
 struct ResultsFromTableView {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef table)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef table)
     {
         return Results(std::move(r), table->where().find_all());
     }
 };
 struct ResultsFromLinkView {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef table)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef table)
     {
         r->begin_transaction();
         auto link_table = r->read_group().get_table("class_linking_object");
@@ -4031,7 +4031,7 @@ struct ResultsFromLinkView {
 };
 
 struct ResultsFromLinkSet {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef table)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef table)
     {
         r->begin_transaction();
         auto link_table = r->read_group().get_table("class_linking_object");
@@ -4046,14 +4046,14 @@ struct ResultsFromLinkSet {
 };
 
 struct ResultsFromNothing {
-    static Results call(std::shared_ptr<Realm>, ConstTableRef)
+    static Results call(std::shared_ptr<Database>, ConstTableRef)
     {
         return Results();
     }
 };
 
 struct ResultsFromInvalidTable {
-    static Results call(std::shared_ptr<Realm> r, ConstTableRef)
+    static Results call(std::shared_ptr<Database> r, ConstTableRef)
     {
         return Results(std::move(r), ConstTableRef{});
     }
@@ -4065,7 +4065,7 @@ TEMPLATE_TEST_CASE("results: get<Obj>()", "[results]", ResultsFromTable, Results
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {
@@ -4118,7 +4118,7 @@ TEMPLATE_TEST_CASE("results: get<Obj>() intermixed with writes", "[results]", Re
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {
@@ -4173,7 +4173,7 @@ TEMPLATE_TEST_CASE("results: accessor interface", "[results]", ResultsFromTable,
     TestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {
@@ -4215,7 +4215,7 @@ TEMPLATE_TEST_CASE("results: accessor interface", "[results]", ResultsFromTable,
     r->commit_transaction();
 
     Results results = TestType::call(r, table);
-    auto r2 = Realm::get_shared_realm(config);
+    auto r2 = Database::get_shared_database(config);
 
     SECTION("get()") {
         for (int i = 0; i < 10; ++i)
@@ -4241,7 +4241,7 @@ TEMPLATE_TEST_CASE("results: accessor interface", "[results]", ResultsFromTable,
             REQUIRE_EXCEPTION(results.index_of(ctx, std::any(other_obj)), ObjectTypeMismatch,
                               "Object of type 'different type' does not match Results type 'object'");
         }
-        SECTION("wrong realm") {
+        SECTION("wrong database") {
             auto obj = r2->read_group().get_table("class_object")->get_object(0);
             REQUIRE_EXCEPTION(results.index_of(ctx, std::any(obj)), ObjectTypeMismatch,
                               "Object of type 'object' does not match Results type 'object'");
@@ -4258,7 +4258,7 @@ TEST_CASE("results: list of primitives indexes", "[results]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"list", PropertyType::Int | PropertyType::Array | PropertyType::Nullable}}},
     });
@@ -4293,7 +4293,7 @@ TEST_CASE("results: dictionary keys", "[results][dictionary]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object", {{"dictionary", PropertyType::Int | PropertyType::Dictionary | PropertyType::Nullable}}},
     });
@@ -4331,7 +4331,7 @@ TEMPLATE_TEST_CASE("results: aggregate", "[results][query][aggregate]", ResultsF
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {
@@ -4494,9 +4494,9 @@ TEMPLATE_TEST_CASE("results: aggregate", "[results][query][aggregate]", ResultsF
 TEMPLATE_TEST_CASE("results: backed by nothing", "[results]", ResultsFromInvalidTable, ResultsFromNothing)
 {
     InMemoryTestFile config;
-    auto realm = Realm::get_shared_realm(config);
-    Results results = TestType::call(realm, TableRef());
-    TestContext ctx(realm);
+    auto database = Database::get_shared_database(config);
+    Results results = TestType::call(database, TableRef());
+    TestContext ctx(database);
 
     ColKey invalid_col;
     ColKey well_formed_key(ColKey::Idx{0}, col_type_Int, {}, 0);
@@ -4561,48 +4561,48 @@ TEST_CASE("results: set property value on all objects", "[results][batch updates
                                 {"parents", PropertyType::LinkingObjects | PropertyType::Array, "AllTypes", "object"},
                             }}};
     config.schema_version = 0;
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_AllTypes");
-    realm->begin_transaction();
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_AllTypes");
+    database->begin_transaction();
     table->create_object_with_primary_key(1);
     table->create_object_with_primary_key(2);
-    realm->commit_transaction();
-    Results r(realm, table);
+    database->commit_transaction();
+    Results r(database, table);
 
-    TestContext ctx(realm);
+    TestContext ctx(database);
 
     SECTION("non-existing property name") {
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE_THROW_LOGIC_ERROR_WITH_CODE(r.set_property_value(ctx, "i dont exist", std::any(false)),
                                             ErrorCodes::InvalidProperty);
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
 
     SECTION("readonly property") {
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE_THROW_LOGIC_ERROR_WITH_CODE(r.set_property_value(ctx, "parents", std::any(false)),
                                             ErrorCodes::ReadOnlyProperty);
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
 
     SECTION("primarykey property") {
-        realm->begin_transaction();
+        database->begin_transaction();
         REQUIRE_THROW_LOGIC_ERROR_WITH_CODE(r.set_property_value(ctx, "pk", std::any(1)),
                                             ErrorCodes::ModifyPrimaryKey);
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
 
     SECTION("set property values removes object from Results") {
-        realm->begin_transaction();
-        Results results(realm, table->where().equal(table->get_column_key("int"), 0));
+        database->begin_transaction();
+        Results results(database, table->where().equal(table->get_column_key("int"), 0));
         CHECK(results.size() == 2);
         r.set_property_value(ctx, "int", std::any(INT64_C(42)));
         CHECK(results.size() == 0);
-        realm->cancel_transaction();
+        database->cancel_transaction();
     }
 
     SECTION("set property value") {
-        realm->begin_transaction();
+        database->begin_transaction();
 
         r.set_property_value<std::any>(ctx, "bool", std::any(true));
         for (size_t i = 0; i < r.size(); i++) {
@@ -4659,14 +4659,14 @@ TEST_CASE("results: set property value on all objects", "[results][batch updates
         }
 
         ObjKey object_key = table->create_object_with_primary_key(3).get_key();
-        Object linked_obj(realm, "AllTypes", object_key);
+        Object linked_obj(database, "AllTypes", object_key);
         r.set_property_value(ctx, "object", std::any(linked_obj));
         for (size_t i = 0; i < r.size(); i++) {
             CHECK(r.get(i).get<ObjKey>("object") == object_key);
         }
 
         ObjKey list_object_key = table->create_object_with_primary_key(4).get_key();
-        Object list_object(realm, "AllTypes", list_object_key);
+        Object list_object(database, "AllTypes", list_object_key);
         r.set_property_value(ctx, "list", std::any(AnyVector{list_object, list_object}));
         for (size_t i = 0; i < r.size(); i++) {
             auto list = r.get(i).get_linklist("list");
@@ -4745,24 +4745,24 @@ TEST_CASE("results: nullable list of primitives", "[results]") {
                     {"non nullable objectid list", PropertyType::Array | PropertyType::ObjectId},
                 }}};
     config.schema_version = 0;
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_ListTypes");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_ListTypes");
     auto nullable_decimal_col = table->get_column_key("nullable decimal list");
     auto non_nullable_decimal_col = table->get_column_key("non nullable decimal list");
     auto nullable_oid_col = table->get_column_key("nullable objectid list");
     auto non_nullable_oid_col = table->get_column_key("non nullable objectid list");
-    realm->begin_transaction();
+    database->begin_transaction();
     auto obj = table->create_object_with_primary_key(1);
-    List nullable_decimal_list(realm, obj, nullable_decimal_col);
-    List non_nullable_decimal_list(realm, obj, non_nullable_decimal_col);
+    List nullable_decimal_list(database, obj, nullable_decimal_col);
+    List non_nullable_decimal_list(database, obj, non_nullable_decimal_col);
     nullable_decimal_list.add(Decimal128{tessera::null()});
     non_nullable_decimal_list.add(Decimal128{});
-    List nullable_oid_list(realm, obj, nullable_oid_col);
-    List non_nullable_oid_list(realm, obj, non_nullable_oid_col);
+    List nullable_oid_list(database, obj, nullable_oid_col);
+    List non_nullable_oid_list(database, obj, non_nullable_oid_col);
     nullable_oid_list.add(util::Optional<ObjectId>{});
     non_nullable_oid_list.add(ObjectId()); // all zeros
-    realm->commit_transaction();
-    TestContext ctx(realm);
+    database->commit_transaction();
+    TestContext ctx(database);
 
     SECTION("check property values on internal null type") {
         Results r_nullable = nullable_decimal_list.as_results();
@@ -4793,16 +4793,16 @@ TEST_CASE("results: limit", "[results][limit]") {
          }},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
-    realm->begin_transaction();
+    database->begin_transaction();
     for (int i = 0; i < 8; ++i) {
         table->create_object().set(col, (i + 2) % 4);
     }
-    realm->commit_transaction();
-    Results r(realm, table);
+    database->commit_transaction();
+    Results r(database, table);
 
     SECTION("unsorted") {
         REQUIRE(r.limit(0).size() == 0);
@@ -4865,12 +4865,12 @@ TEST_CASE("results: limit", "[results][limit]") {
             }
             ++notification_calls;
         });
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
         REQUIRE(notification_calls == 1);
-        realm->begin_transaction();
+        database->begin_transaction();
         table->create_object().set(col, 5);
-        realm->commit_transaction();
-        advance_and_notify(*realm);
+        database->commit_transaction();
+        advance_and_notify(*database);
         REQUIRE(notification_calls == 2);
     }
 
@@ -4892,12 +4892,12 @@ TEST_CASE("results: limit", "[results][limit]") {
             }
             ++notification_calls;
         });
-        advance_and_notify(*realm);
+        advance_and_notify(*database);
         REQUIRE(notification_calls == 1);
-        realm->begin_transaction();
+        database->begin_transaction();
         table->get_object(1).set(col, 5);
-        realm->commit_transaction();
-        advance_and_notify(*realm);
+        database->commit_transaction();
+        advance_and_notify(*database);
         REQUIRE(notification_calls == 2);
     }
 
@@ -4912,7 +4912,7 @@ TEST_CASE("results: filter", "[results]") {
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{"object", {{"id", PropertyType::Int}, {"val", PropertyType::String}}}});
 
     auto t = r->read_group().get_table("class_object");
@@ -4973,16 +4973,16 @@ TEST_CASE("results: public name declared", "[results]") {
          }},
     };
 
-    auto realm = Realm::get_shared_realm(config);
-    auto table = realm->read_group().get_table("class_object");
+    auto database = Database::get_shared_database(config);
+    auto table = database->read_group().get_table("class_object");
     auto col = table->get_column_key("value");
 
-    realm->begin_transaction();
+    database->begin_transaction();
     for (int i = 0; i < 8; ++i) {
         table->create_object().set(col, (i + 2) % 4);
     }
-    realm->commit_transaction();
-    Results r(realm, table);
+    database->commit_transaction();
+    Results r(database, table);
 
     SECTION("sorted by public_name") {
         auto sorted = r.sort({{"public_value", true}});
@@ -5032,11 +5032,11 @@ TEST_CASE("results: public name declared", "[results]") {
 }
 
 TEST_CASE("notifications: objects with PK recreated", "[results]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"no_pk",
          {
@@ -5062,7 +5062,7 @@ TEST_CASE("notifications: objects with PK recreated", "[results]") {
         });
     };
 
-    auto coordinator = _impl::RealmCoordinator::get_existing_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_existing_coordinator(config.path);
     auto table1 = r->read_group().get_table("class_no_pk");
     auto table2 = r->read_group().get_table("class_int_pk");
     auto table3 = r->read_group().get_table("class_string_pk");

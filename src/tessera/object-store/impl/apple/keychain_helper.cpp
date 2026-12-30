@@ -170,8 +170,8 @@ CFPtr<CFStringRef> bundle_service()
 
 namespace tessera::keychain {
 
-std::optional<std::vector<char>> get_existing_metadata_realm_key(std::string_view app_id,
-                                                                 std::string_view access_group)
+std::optional<std::vector<char>> get_existing_metadata_database_key(std::string_view app_id,
+                                                                    std::string_view access_group)
 {
     auto cf_app_id = string_view_to_cfstring(app_id);
     std::optional<std::vector<char>> key;
@@ -190,7 +190,7 @@ std::optional<std::vector<char>> get_existing_metadata_realm_key(std::string_vie
     // location before returning it.
     //
     // Tessera note: the chain below is inherited from Realm, which stored these
-    // keys several ways over the years. Realm's locations used the service name
+    // keys several ways over the years. Database's locations used the service name
     // "io.realm.sync.keychain"; Tessera uses "io.tessera.sync.keychain", so no
     // Realm-era entry is reachable from here and the legacy lookups can only
     // ever find entries Tessera itself wrote. They are retained because the
@@ -204,8 +204,8 @@ std::optional<std::vector<char>> get_existing_metadata_realm_key(std::string_vie
     //
     // On everything but macOS the keychain is scoped to the app, so there's no
     // need to include the bundle ID. On macOS it's user-wide, and we want each
-    // application using Realm to have separate state. Using multiple server apps
-    // in one client is unusual, but when it's done we want each metadata realm to
+    // application using database to have separate state. Using multiple server apps
+    // in one client is unusual, but when it's done we want each metadata database to
     // have a separate key.
 
 #if TARGET_OS_MAC
@@ -247,7 +247,8 @@ std::optional<std::vector<char>> get_existing_metadata_realm_key(std::string_vie
     return key;
 }
 
-std::optional<std::vector<char>> create_new_metadata_realm_key(std::string_view app_id, std::string_view access_group)
+std::optional<std::vector<char>> create_new_metadata_database_key(std::string_view app_id,
+                                                                  std::string_view access_group)
 {
     auto cf_app_id = string_view_to_cfstring(app_id);
     std::optional<std::vector<char>> key;
@@ -271,7 +272,7 @@ std::optional<std::vector<char>> create_new_metadata_realm_key(std::string_view 
     return key;
 }
 
-void delete_metadata_realm_encryption_key(std::string_view app_id, std::string_view access_group)
+void delete_metadata_database_encryption_key(std::string_view app_id, std::string_view access_group)
 {
     auto cf_app_id = string_view_to_cfstring(app_id);
     if (access_group.size()) {

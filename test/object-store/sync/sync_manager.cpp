@@ -54,22 +54,22 @@ TEST_CASE("SyncManager: set_session_multiplexing", "[sync][sync manager]") {
     SyncTestFile file_2(user_1, "partition2", util::none);
     SyncTestFile file_3(user_2, "partition3", util::none);
 
-    auto realm_1 = Realm::get_shared_realm(file_1);
-    auto realm_2 = Realm::get_shared_realm(file_2);
-    auto realm_3 = Realm::get_shared_realm(file_3);
+    auto database_1 = Database::get_shared_database(file_1);
+    auto database_2 = Database::get_shared_database(file_2);
+    auto database_3 = Database::get_shared_database(file_3);
 
-    wait_for_download(*realm_1);
-    wait_for_download(*realm_2);
-    wait_for_download(*realm_3);
+    wait_for_download(*database_1);
+    wait_for_download(*database_2);
+    wait_for_download(*database_3);
 
     if (sync_multiplexing_allowed) {
-        REQUIRE(conn_id_for_realm(realm_1) == conn_id_for_realm(realm_2));
-        REQUIRE(conn_id_for_realm(realm_2) != conn_id_for_realm(realm_3));
+        REQUIRE(conn_id_for_database(database_1) == conn_id_for_database(database_2));
+        REQUIRE(conn_id_for_database(database_2) != conn_id_for_database(database_3));
     }
     else {
-        REQUIRE(conn_id_for_realm(realm_1) != conn_id_for_realm(realm_2));
-        REQUIRE(conn_id_for_realm(realm_2) != conn_id_for_realm(realm_3));
-        REQUIRE(conn_id_for_realm(realm_1) != conn_id_for_realm(realm_3));
+        REQUIRE(conn_id_for_database(database_1) != conn_id_for_database(database_2));
+        REQUIRE(conn_id_for_database(database_2) != conn_id_for_database(database_3));
+        REQUIRE(conn_id_for_database(database_1) != conn_id_for_database(database_3));
     }
 }
 
@@ -90,7 +90,7 @@ TEST_CASE("SyncManager: has_existing_sessions", "[sync][sync manager][active ses
     };
 
     std::atomic<bool> error_handler_invoked(false);
-    Realm::Config config;
+    Database::Config config;
     auto user = tsm.fake_user("user-name");
     auto create_session = [&](SyncSessionStopPolicy stop_policy) {
         std::shared_ptr<SyncSession> session = sync_session(

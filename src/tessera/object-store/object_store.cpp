@@ -21,7 +21,7 @@
 #include <tessera/object-store/feature_checks.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/schema.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/group.hpp>
 #include <tessera/table.hpp>
@@ -46,8 +46,8 @@ const char* const c_versionColumnName = "version";
 
 const char c_object_table_prefix[] = "class_";
 
-const char* const c_development_mode_msg =
-    "If your app is running in development mode, you can delete the realm and restart the app to update your schema.";
+const char* const c_development_mode_msg = "If your app is running in development mode, you can delete the database "
+                                           "and restart the app to update your schema.";
 
 void create_metadata_tables(Group& group)
 {

@@ -22,7 +22,7 @@
 #include <tessera/object-store/object_store.hpp>
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/schema.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/exceptions.hpp>
 
 namespace {
@@ -268,7 +268,7 @@ void List::delete_all()
 Results List::filter(Query q) const
 {
     verify_attached();
-    return Results(m_realm, std::dynamic_pointer_cast<LnkLst>(m_coll_base), get_query().and_query(std::move(q)));
+    return Results(m_database, std::dynamic_pointer_cast<LnkLst>(m_coll_base), get_query().and_query(std::move(q)));
 }
 
 bool List::operator==(List const& rgt) const noexcept
@@ -278,11 +278,11 @@ bool List::operator==(List const& rgt) const noexcept
            list_base().get_col_key() == rgt.list_base().get_col_key();
 }
 
-List List::freeze(std::shared_ptr<Realm> const& frozen_realm) const
+List List::freeze(std::shared_ptr<Database> const& frozen_database) const
 {
-    auto frozen_list(frozen_realm->import_copy_of(*m_coll_base));
+    auto frozen_list(frozen_database->import_copy_of(*m_coll_base));
     if (frozen_list) {
-        return List(frozen_realm, std::move(frozen_list));
+        return List(frozen_database, std::move(frozen_list));
     }
     else {
         return List{};

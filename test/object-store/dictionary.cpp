@@ -30,7 +30,7 @@
 #include <tessera/object-store/schema.hpp>
 #include <tessera/object-store/thread_safe_reference.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/object_accessor_impl.hpp>
 
 #include <numeric>
@@ -67,7 +67,7 @@ TEST_CASE("nested dictionary in mixed", "[dictionary]") {
     config.automatic_change_notifications = false;
     config.schema = Schema{{"any_collection", {{"any", PropertyType::Mixed | PropertyType::Nullable}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table_any = r->read_group().get_table("class_any_collection");
     r->begin_transaction();
@@ -217,8 +217,8 @@ TEMPLATE_TEST_CASE("dictionary types", "[dictionary]", cf::MixedVal, cf::Int, cf
          {{"value", PropertyType::Int}, {"self_link", PropertyType::Object | PropertyType::Nullable, "target"}}},
         {"source", {{"link", PropertyType::Object | PropertyType::Nullable, "object"}}}};
 
-    auto r = Realm::get_shared_realm(config);
-    auto r2 = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
+    auto r2 = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto target = r->read_group().get_table("class_target");
@@ -270,9 +270,9 @@ TEMPLATE_TEST_CASE("dictionary types", "[dictionary]", cf::MixedVal, cf::Int, cf
         }
     };
 
-    SECTION("get_realm()") {
-        REQUIRE(dict.get_realm() == r);
-        REQUIRE(values_as_results.get_realm() == r);
+    SECTION("get_database()") {
+        REQUIRE(dict.get_database() == r);
+        REQUIRE(values_as_results.get_database() == r);
     }
 
     SECTION("key type") {
@@ -1031,7 +1031,7 @@ TEST_CASE("embedded dictionary", "[dictionary]") {
                  {"links", PropertyType::Dictionary | PropertyType::Object | PropertyType::Nullable, "target"}}},
                {"target", ObjectSchema::ObjectType::Embedded, {{"value", PropertyType::Int}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto origin = r->read_group().get_table("class_origin");
     auto target = r->read_group().get_table("class_target");
@@ -1105,7 +1105,7 @@ TEMPLATE_TEST_CASE("dictionary of objects", "[dictionary][links]", cf::MixedVal,
         {"target", {{"value", TestType::property_type}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     auto table = r->read_group().get_table("class_object");
     auto target = r->read_group().get_table("class_target");
     r->begin_transaction();
@@ -1218,7 +1218,7 @@ TEST_CASE("dictionary with mixed links", "[dictionary]") {
         {"target2",
          {{"value2", PropertyType::Int}, {"link2", PropertyType::Object | PropertyType::Nullable, "target2"}}}};
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto target1 = r->read_group().get_table("class_target1");
@@ -1354,7 +1354,7 @@ TEST_CASE("dictionary nullify", "[dictionary]") {
         {"IntObject", {{"intCol", PropertyType::Int}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     r->begin_transaction();
@@ -1393,7 +1393,7 @@ TEST_CASE("nested collection set by Object::create", "[dictionary]") {
          }},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     Any value{AnyDict{{"_id", INT64_C(5)},
@@ -1513,7 +1513,7 @@ TEST_CASE("dictionary assign", "[dictionary]") {
          }},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     r->begin_transaction();
@@ -1574,7 +1574,7 @@ TEST_CASE("dictionary assign", "[dictionary]") {
     r->commit_transaction();
 }
 
-TEST_CASE("dictionary comparison different realm", "[dictionary]") {
+TEST_CASE("dictionary comparison different database", "[dictionary]") {
     TestFile config1;
     TestFile config2;
     Schema schema{
@@ -1583,8 +1583,8 @@ TEST_CASE("dictionary comparison different realm", "[dictionary]") {
     config1.schema = schema;
     config2.schema = schema;
 
-    auto r1 = Realm::get_shared_realm(config1);
-    auto r2 = Realm::get_shared_realm(config2);
+    auto r1 = Database::get_shared_database(config1);
+    auto r2 = Database::get_shared_database(config2);
 
     CppContext ctx1(r1);
     CppContext ctx2(r2);
@@ -1612,7 +1612,7 @@ TEST_CASE("dictionary snapshot null", "[dictionary]") {
         {"target", {{"id", PropertyType::Int}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     r->begin_transaction();
@@ -1678,7 +1678,7 @@ TEST_CASE("dictionary aggregate", "[dictionary][aggregate]") {
         {"IntObject", {{"intCol", PropertyType::Int}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     r->begin_transaction();
@@ -1701,7 +1701,7 @@ TEST_CASE("callback with empty keypatharray", "[dictionary]") {
         {"target", {{"value", PropertyType::Int}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     auto table = r->read_group().get_table("class_object");
     auto target = r->read_group().get_table("class_target");
 
@@ -1787,7 +1787,7 @@ TEST_CASE("dictionary sort by keyPath value", "[dictionary]") {
          }},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     CppContext ctx(r);
 
     r->begin_transaction();
@@ -1885,7 +1885,7 @@ TEST_CASE("dictionary sort by linked object value", "[dictionary]") {
         {"target", {{"value", PropertyType::Int}}},
     };
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
 
     auto table = r->read_group().get_table("class_object");
     auto target = r->read_group().get_table("class_target");

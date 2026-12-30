@@ -19,8 +19,8 @@
 #include <tessera/object-store/impl/collection_notifier.hpp>
 
 #include <tessera/object-store/impl/deep_change_checker.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/db.hpp>
 #include <tessera/dictionary.hpp>
@@ -126,9 +126,9 @@ bool CollectionNotifier::all_callbacks_filtered() const noexcept
     return m_all_callbacks_filtered;
 }
 
-CollectionNotifier::CollectionNotifier(std::shared_ptr<Realm> realm)
-    : m_realm(std::move(realm))
-    , m_transaction(Realm::Internal::get_transaction_ref(*m_realm))
+CollectionNotifier::CollectionNotifier(std::shared_ptr<Database> database)
+    : m_database(std::move(database))
+    , m_transaction(Database::Internal::get_transaction_ref(*m_database))
 {
     if (auto logger = m_transaction->get_logger()) {
         // We only have logging at debug and trace levels
@@ -140,7 +140,7 @@ CollectionNotifier::CollectionNotifier(std::shared_ptr<Realm> realm)
 
 CollectionNotifier::~CollectionNotifier()
 {
-    // Need to do this explicitly to ensure m_realm is destroyed with the mutex
+    // Need to do this explicitly to ensure m_database is destroyed with the mutex
     // held to avoid potential double-deletion
     unregister();
     if (m_logger) {
@@ -168,7 +168,7 @@ static bool all_have_filters(std::vector<NotificationCallback> const& callbacks)
 uint64_t CollectionNotifier::add_callback(CollectionChangeCallback callback,
                                           std::optional<KeyPathArray> key_path_array)
 {
-    m_realm->verify_thread();
+    m_database->verify_thread();
 
     util::CheckedLockGuard lock(m_callback_mutex);
     // If we're adding a callback with a keypath filter or if previously all
@@ -182,7 +182,7 @@ uint64_t CollectionNotifier::add_callback(CollectionChangeCallback callback,
     m_callbacks.push_back({std::move(callback), {}, {}, std::move(key_path_array), token, false, false});
 
     if (m_callback_index == npos) { // Don't need to wake up if we're already sending notifications
-        Realm::Internal::get_coordinator(*m_realm).wake_up_notifier_worker();
+        Database::Internal::get_coordinator(*m_database).wake_up_notifier_worker();
         m_have_callbacks = true;
     }
     return token;
@@ -224,10 +224,10 @@ void CollectionNotifier::remove_callback(uint64_t token)
 void CollectionNotifier::suppress_next_notification(uint64_t token)
 {
     {
-        std::lock_guard<std::mutex> lock(m_realm_mutex);
-        TESSERA_ASSERT(m_realm);
-        m_realm->verify_thread();
-        if (!m_realm->is_in_transaction()) {
+        std::lock_guard<std::mutex> lock(m_database_mutex);
+        TESSERA_ASSERT(m_database);
+        m_database->verify_thread();
+        if (!m_database->is_in_transaction()) {
             throw WrongTransactionState("Suppressing the notification from a write transaction must be done from "
                                         "inside the write transaction.");
         }
@@ -236,7 +236,7 @@ void CollectionNotifier::suppress_next_notification(uint64_t token)
     util::CheckedLockGuard lock(m_callback_mutex);
     auto it = find_callback(token);
     if (it != end(m_callbacks)) {
-        // We're inside a write on this collection's Realm, so the callback
+        // We're inside a write on this collection's database, so the callback
         // should have already been called and there are no versions after
         // this one yet
         TESSERA_ASSERT(it->changes_to_deliver.empty());
@@ -260,8 +260,8 @@ std::vector<NotificationCallback>::iterator CollectionNotifier::find_callback(ui
 void CollectionNotifier::unregister() noexcept
 {
     {
-        std::lock_guard lock(m_realm_mutex);
-        m_realm = nullptr;
+        std::lock_guard lock(m_database_mutex);
+        m_database = nullptr;
     }
     m_is_alive.store(false, std::memory_order_release);
 }
@@ -273,7 +273,7 @@ bool CollectionNotifier::is_alive() const noexcept
 
 std::unique_lock<std::mutex> CollectionNotifier::lock_target()
 {
-    return std::unique_lock<std::mutex>{m_realm_mutex};
+    return std::unique_lock<std::mutex>{m_database_mutex};
 }
 
 void CollectionNotifier::add_required_change_info(TransactionChangeInfo& info)
@@ -403,10 +403,10 @@ void CollectionNotifier::after_advance()
     });
 }
 
-bool CollectionNotifier::is_for_realm(Realm& realm) const noexcept
+bool CollectionNotifier::is_for_database(Database& database) const noexcept
 {
-    std::lock_guard<std::mutex> lock(m_realm_mutex);
-    return m_realm.get() == &realm;
+    std::lock_guard<std::mutex> lock(m_database_mutex);
+    return m_database.get() == &database;
 }
 
 bool CollectionNotifier::package_for_delivery()
@@ -418,7 +418,7 @@ bool CollectionNotifier::package_for_delivery()
         // changes_to_deliver will normally be empty here. If it's non-empty
         // then that means package_for_delivery() was called multiple times
         // without the notification actually being delivered, which can happen
-        // if the Realm was refreshed from within a notification callback.
+        // if the database was refreshed from within a notification callback.
         callback.changes_to_deliver.merge(std::move(callback.accumulated_changes));
         callback.accumulated_changes = {};
     }
@@ -464,7 +464,7 @@ void CollectionNotifier::attach_to(std::shared_ptr<Transaction> tr)
 
 Transaction& CollectionNotifier::source_shared_group()
 {
-    return Realm::Internal::get_transaction(*m_realm);
+    return Database::Internal::get_transaction(*m_database);
 }
 
 void CollectionNotifier::report_collection_root_is_deleted()
@@ -496,7 +496,7 @@ void CollectionNotifier::add_changes(CollectionChangeBuilder change)
 }
 
 NotifierPackage::NotifierPackage(std::vector<std::shared_ptr<CollectionNotifier>> notifiers,
-                                 RealmCoordinator* coordinator)
+                                 DatabaseCoordinator* coordinator)
     : m_notifiers(std::move(notifiers))
     , m_coordinator(coordinator)
 {

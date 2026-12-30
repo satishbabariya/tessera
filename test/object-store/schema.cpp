@@ -85,7 +85,7 @@ struct StringMaker<SchemaChange> {
 using namespace Catch::Matchers;
 
 TEST_CASE("ObjectSchema") {
-    SECTION("Aliases are still present in schema returned from the Realm") {
+    SECTION("Aliases are still present in schema returned from the database") {
         TestFile config;
         config.schema_version = 1;
         config.schema = Schema{
@@ -93,8 +93,8 @@ TEST_CASE("ObjectSchema") {
              {{"value", PropertyType::Int, Property::IsPrimary{false}, Property::IsIndexed{false}, "alias"}}},
         };
 
-        auto realm = Realm::get_shared_realm(config);
-        REQUIRE(realm->schema().find("object")->property_for_name("value")->public_name == "alias");
+        auto database = Database::get_shared_database(config);
+        REQUIRE(database->schema().find("object")->property_for_name("value")->public_name == "alias");
     }
 
     SECTION("looking up properties by alias matches name if alias is not set") {
@@ -384,7 +384,7 @@ TEST_CASE("Schema") {
             REQUIRE_NOTHROW(schema.validate(SchemaValidationMode::Sync));
         }
 
-        SECTION("asymmetric tables not allowed in local realm") {
+        SECTION("asymmetric tables not allowed in local database") {
             Schema schema = {
                 {"location",
                  ObjectSchema::ObjectType::TopLevelAsymmetric,

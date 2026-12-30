@@ -22,7 +22,7 @@
 #include "util/test_file.hpp"
 #include "util/test_utils.hpp"
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/list.hpp>
 #include <tessera/object-store/results.hpp>
 #include <tessera/object-store/sectioned_results.hpp>
@@ -467,19 +467,19 @@ struct UnboxedOptional : BaseT {
 } // namespace tessera::sectioned_results_fixtures
 
 TEST_CASE("sectioned results", "[sectioned results]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({{"object",
                        {{"name_col", PropertyType::String},
                         {"int_col", PropertyType::Int},
                         {"array_string_col", PropertyType::String | PropertyType::Array},
                         {"array_int_col", PropertyType::Int | PropertyType::Array}}}});
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto name_col = table->get_column_key("name_col");
     auto array_string_col = table->get_column_key("array_string_col");
@@ -495,9 +495,9 @@ TEST_CASE("sectioned results", "[sectioned results]") {
     Results results(r, table);
     auto sorted = results.sort({{"name_col", true}});
     int algo_run_count = 0;
-    auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, const SharedRealm& realm) {
+    auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, const SharedDatabase& database) {
         algo_run_count++;
-        auto obj = Object(realm, value.get_link());
+        auto obj = Object(database, value.get_link());
         auto v = obj.get_column_value<StringData>("name_col");
         return v.prefix(1);
     });
@@ -570,9 +570,9 @@ TEST_CASE("sectioned results", "[sectioned results]") {
     }
 
     SECTION("reset section callback") {
-        sectioned_results.reset_section_callback([&](Mixed value, SharedRealm realm) {
+        sectioned_results.reset_section_callback([&](Mixed value, SharedDatabase database) {
             algo_run_count++;
-            auto obj = Object(realm, value.get_link());
+            auto obj = Object(database, value.get_link());
             auto v = obj.get_column_value<StringData>("name_col");
             return v.prefix(2);
         });
@@ -591,9 +591,9 @@ TEST_CASE("sectioned results", "[sectioned results]") {
         REQUIRE(algo_run_count == 5);
         algo_run_count = 0;
 
-        sectioned_results.reset_section_callback([&](Mixed value, SharedRealm realm) {
+        sectioned_results.reset_section_callback([&](Mixed value, SharedDatabase database) {
             algo_run_count++;
-            auto obj = Object(realm, value.get_link());
+            auto obj = Object(database, value.get_link());
             return obj.get_column_value<StringData>("name_col").contains("o");
         });
         REQUIRE(algo_run_count == 0);
@@ -606,7 +606,7 @@ TEST_CASE("sectioned results", "[sectioned results]") {
 
     SECTION("correctly asserts key") {
         // Should throw on Object being a section key.
-        auto sr = sorted.sectioned_results([](Mixed value, SharedRealm) {
+        auto sr = sorted.sectioned_results([](Mixed value, SharedDatabase) {
             return value.get_link();
         });
         REQUIRE_EXCEPTION(sr.size(), InvalidArgument,
@@ -623,8 +623,8 @@ TEST_CASE("sectioned results", "[sectioned results]") {
         r->commit_transaction();
 
         // Should throw on `type_TypedLink` being a section key.
-        sr = sorted.sectioned_results([&](Mixed value, SharedRealm realm) {
-            auto obj = Object(realm, value.get_link());
+        sr = sorted.sectioned_results([&](Mixed value, SharedDatabase database) {
+            auto obj = Object(database, value.get_link());
             return obj.get_obj().get<Mixed>(col_mixed);
         });
         REQUIRE_EXCEPTION(sr.size(), InvalidArgument,
@@ -1053,9 +1053,9 @@ TEST_CASE("sectioned results", "[sectioned results]") {
 
         // Descending
         sorted = results.sort({{"name_col", false}});
-        sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm realm) {
+        sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase database) {
             algo_run_count++;
-            auto obj = Object(realm, value.get_link());
+            auto obj = Object(database, value.get_link());
             auto v = obj.get_column_value<StringData>("name_col");
             return v.prefix(1);
         });
@@ -1108,11 +1108,12 @@ TEST_CASE("sectioned results", "[sectioned results]") {
         auto str_list = o1.get_list<StringData>(array_string_col);
         r->commit_transaction();
         List lst(r, o1, array_string_col);
-        sectioned_results = lst.sort({{"self", true}}).sectioned_results([&algo_run_count](Mixed value, SharedRealm) {
-            algo_run_count++;
-            auto v = value.get_string();
-            return v.prefix(1);
-        });
+        sectioned_results =
+            lst.sort({{"self", true}}).sectioned_results([&algo_run_count](Mixed value, SharedDatabase) {
+                algo_run_count++;
+                auto v = value.get_string();
+                return v.prefix(1);
+            });
 
         SectionedResultsChangeSet changes;
         auto token = sectioned_results.add_notification_callback([&](SectionedResultsChangeSet c) {
@@ -1155,7 +1156,7 @@ TEST_CASE("sectioned results", "[sectioned results]") {
 
         // Descending
         sectioned_results =
-            lst.sort({{"self", false}}).sectioned_results([&algo_run_count](Mixed value, SharedRealm) {
+            lst.sort({{"self", false}}).sectioned_results([&algo_run_count](Mixed value, SharedDatabase) {
                 algo_run_count++;
                 auto v = value.get_string();
                 return v.prefix(1);
@@ -1437,9 +1438,9 @@ TEST_CASE("sectioned results", "[sectioned results]") {
     }
 
     SECTION("frozen") {
-        auto frozen_realm = r->freeze();
+        auto frozen_database = r->freeze();
         REQUIRE(!sectioned_results.is_frozen());
-        auto sr_frozen = sectioned_results.freeze(frozen_realm);
+        auto sr_frozen = sectioned_results.freeze(frozen_database);
         REQUIRE(sr_frozen.is_frozen());
         REQUIRE(sr_frozen.size() == 3);
         REQUIRE(sr_frozen[0].size() == 3);
@@ -1504,7 +1505,7 @@ TEST_CASE("sectioned results", "[sectioned results]") {
             REQUIRE(section.is_valid());
             REQUIRE(section.key().get_string() == exp_keys[i]);
             for (size_t y = 0; y < section.size(); y++) {
-                auto val = Object(frozen_realm, section[y].get_link()).get_column_value<StringData>("name_col");
+                auto val = Object(frozen_database, section[y].get_link()).get_column_value<StringData>("name_col");
                 REQUIRE(expected[count] == val);
                 count++;
             }
@@ -1515,12 +1516,12 @@ TEST_CASE("sectioned results", "[sectioned results]") {
 }
 
 TEST_CASE("sectioned results link notification bug", "[sectioned results]") {
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema(
         {{"Transaction",
           {{"_id", PropertyType::String, Property::IsPrimary{true}},
@@ -1528,7 +1529,7 @@ TEST_CASE("sectioned results link notification bug", "[sectioned results]") {
            {"account", PropertyType::Object | PropertyType::Nullable, "Account"}}},
          {"Account", {{"_id", PropertyType::String, Property::IsPrimary{true}}, {"name", PropertyType::String}}}});
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto transaction_table = r->read_group().get_table("class_Transaction");
     transaction_table->get_column_key("date");
     auto account_col = transaction_table->get_column_key("account");
@@ -1543,8 +1544,8 @@ TEST_CASE("sectioned results link notification bug", "[sectioned results]") {
 
     Results results(r, transaction_table);
     auto sorted = results.sort({{"date", false}});
-    auto sectioned_results = sorted.sectioned_results([](Mixed value, SharedRealm realm) {
-        auto obj = Object(realm, value.get_link());
+    auto sectioned_results = sorted.sectioned_results([](Mixed value, SharedDatabase database) {
+        auto obj = Object(database, value.get_link());
         auto ts = obj.get_column_value<Timestamp>("date");
         auto tp = ts.get_time_point();
         auto day = std::chrono::floor<std::chrono::hours>(tp);
@@ -1594,18 +1595,18 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 {
     using T = typename TestType::Type;
 
-    _impl::RealmCoordinator::assert_no_open_realms();
+    _impl::DatabaseCoordinator::assert_no_open_databases();
 
     InMemoryTestFile config;
     config.automatic_change_notifications = false;
 
-    auto r = Realm::get_shared_realm(config);
+    auto r = Database::get_shared_database(config);
     r->update_schema({
         {"object",
          {{"value_col", TestType::property_type}, {"array_col", PropertyType::Array | TestType::property_type}}},
     });
 
-    auto coordinator = _impl::RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = _impl::DatabaseCoordinator::get_coordinator(config.path);
     auto table = r->read_group().get_table("class_object");
     auto array_col = table->get_column_key("array_col");
 
@@ -1626,7 +1627,7 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 
     SECTION("primitives section correctly with sort ascending") {
         auto sorted = results.sort({{"self", true}});
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });
@@ -1652,7 +1653,7 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 
     SECTION("primitives section correctly with sort decending") {
         auto sorted = results.sort({{"self", false}});
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });
@@ -1677,7 +1678,7 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 
     SECTION("notifications") {
         auto sorted = results.sort({{"self", true}});
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });
@@ -1702,7 +1703,7 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 
     SECTION("notifications on section") {
         auto sorted = results.sort({{"self", true}});
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });
@@ -1761,12 +1762,12 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
 
     SECTION("frozen primitive") {
         auto sorted = results.sort({{"self", true}});
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });
-        auto frozen_realm = r->freeze();
-        auto frozen_sr = sectioned_results.freeze(frozen_realm);
+        auto frozen_database = r->freeze();
+        auto frozen_sr = sectioned_results.freeze(frozen_database);
         auto size = frozen_sr.size();
         REQUIRE(size == TestType::expected_size);
         auto results_idx = 0;
@@ -1785,9 +1786,9 @@ TEMPLATE_TEST_CASE("sectioned results primitive types", "[sectioned results]", c
     }
 
     SECTION("frozen results primitive") {
-        auto frozen_realm = r->freeze();
-        auto sorted = results.sort({{"self", true}}).freeze(frozen_realm);
-        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedRealm) -> Mixed {
+        auto frozen_database = r->freeze();
+        auto sorted = results.sort({{"self", true}}).freeze(frozen_database);
+        auto sectioned_results = sorted.sectioned_results([&algo_run_count](Mixed value, SharedDatabase) -> Mixed {
             algo_run_count++;
             return TestType::comparison_value(value);
         });

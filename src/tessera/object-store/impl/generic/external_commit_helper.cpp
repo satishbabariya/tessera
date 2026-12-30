@@ -18,7 +18,7 @@
 
 #include <tessera/object-store/impl/external_commit_helper.hpp>
 
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 
 #include <tessera/history.hpp>
 #include <tessera/replication.hpp>
@@ -26,9 +26,9 @@
 using namespace tessera;
 using namespace tessera::_impl;
 
-ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const RealmConfig& config)
+ExternalCommitHelper::ExternalCommitHelper(DatabaseCoordinator& parent, const DatabaseConfig& config)
     : m_parent(parent)
-    , m_sg(DB::create(tessera::make_in_realm_history(), config.path,
+    , m_sg(DB::create(tessera::make_in_database_history(), config.path,
                       DBOptions(parent.is_in_memory() ? DBOptions::Durability::MemOnly : DBOptions::Durability::Full,
                                 parent.get_encryption_key().data())))
     , m_thread(std::async(std::launch::async, [=] {

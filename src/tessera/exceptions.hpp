@@ -54,7 +54,7 @@ Status exception_to_status() noexcept;
 
 /// The UnsupportedFileFormatVersion exception is thrown by DB::open()
 /// constructor when opening a database that uses a deprecated file format
-/// and/or a deprecated history schema which this version of Realm cannot
+/// and/or a deprecated history schema which this version of Tessera cannot
 /// upgrade from.
 struct UnsupportedFileFormatVersion : Exception {
     UnsupportedFileFormatVersion(int version);
@@ -86,7 +86,7 @@ struct KeyAlreadyUsed : Exception {
 /// exception class by name. Note how this contrasts with other exception
 /// classes, such as \c NoSuchTable, which are part of the public API, and are
 /// supposed to be mentioned in the documentation by name. The \c LogicError
-/// exception is part of Realm's private API.
+/// exception is part of Tessera's private API.
 ///
 /// In other words, the \c LogicError class should exclusively be used in
 /// replacement (or in addition to) asserts (debug or not) in order to

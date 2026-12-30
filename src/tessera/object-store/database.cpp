@@ -16,10 +16,10 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/object-store/impl/collection_notifier.hpp>
-#include <tessera/object-store/impl/realm_coordinator.hpp>
+#include <tessera/object-store/impl/database_coordinator.hpp>
 #include <tessera/object-store/impl/transact_log_handler.hpp>
 
 #include <tessera/object-store/binding_context.hpp>
@@ -75,13 +75,13 @@ private:
 };
 } // namespace
 
-bool RealmConfig::needs_file_format_upgrade() const
+bool DatabaseConfig::needs_file_format_upgrade() const
 {
     return DB::needs_file_format_upgrade(path, encryption_key);
 }
 
-Realm::Realm(Config config, util::Optional<VersionID> version, std::shared_ptr<_impl::RealmCoordinator> coordinator,
-             Private)
+Database::Database(Config config, util::Optional<VersionID> version,
+                   std::shared_ptr<_impl::DatabaseCoordinator> coordinator, Private)
     : m_config(std::move(config))
     , m_frozen_version(version)
     , m_scheduler(m_config.scheduler)
@@ -99,7 +99,7 @@ Realm::Realm(Config config, util::Optional<VersionID> version, std::shared_ptr<_
     m_coordinator = std::move(coordinator);
 }
 
-Realm::~Realm()
+Database::~Database()
 {
     if (m_transaction) {
         // Wait for potential syncing to finish
@@ -108,16 +108,16 @@ Realm::~Realm()
     }
 
     if (m_coordinator) {
-        m_coordinator->unregister_realm(this);
+        m_coordinator->unregister_database(this);
     }
 }
 
-Group& Realm::read_group()
+Group& Database::read_group()
 {
     return transaction();
 }
 
-Transaction& Realm::transaction()
+Transaction& Database::transaction()
 {
     verify_open();
     if (!m_transaction)
@@ -125,35 +125,35 @@ Transaction& Realm::transaction()
     return *m_transaction;
 }
 
-Transaction& Realm::transaction() const
+Transaction& Database::transaction() const
 {
     // one day we should change the way we use constness
-    Realm* nc_realm = const_cast<Realm*>(this);
-    return nc_realm->transaction();
+    Database* nc_database = const_cast<Database*>(this);
+    return nc_database->transaction();
 }
 
-std::shared_ptr<Transaction> Realm::transaction_ref()
+std::shared_ptr<Transaction> Database::transaction_ref()
 {
     return m_transaction;
 }
 
-std::shared_ptr<Transaction> Realm::duplicate() const
+std::shared_ptr<Transaction> Database::duplicate() const
 {
     auto version = read_transaction_version(); // does the validity check first
     return m_coordinator->begin_read(version, is_frozen());
 }
 
-std::shared_ptr<DB>& Realm::Internal::get_db(Realm& realm)
+std::shared_ptr<DB>& Database::Internal::get_db(Database& database)
 {
-    return realm.m_coordinator->m_db;
+    return database.m_coordinator->m_db;
 }
 
-void Realm::Internal::begin_read(Realm& realm, VersionID version_id)
+void Database::Internal::begin_read(Database& database, VersionID version_id)
 {
-    realm.begin_read(version_id);
+    database.begin_read(version_id);
 }
 
-void Realm::begin_read(VersionID version_id)
+void Database::begin_read(VersionID version_id)
 {
     TESSERA_ASSERT(!m_transaction);
     m_transaction = m_coordinator->begin_read(version_id, bool(m_frozen_version));
@@ -161,47 +161,47 @@ void Realm::begin_read(VersionID version_id)
     read_schema_from_group_if_needed();
 }
 
-SharedRealm Realm::get_shared_realm(Config config)
+SharedDatabase Database::get_shared_database(Config config)
 {
-    auto coordinator = RealmCoordinator::get_coordinator(config.path);
-    return coordinator->get_realm(std::move(config), util::none);
+    auto coordinator = DatabaseCoordinator::get_coordinator(config.path);
+    return coordinator->get_database(std::move(config), util::none);
 }
 
-SharedRealm Realm::get_frozen_realm(Config config, VersionID version)
+SharedDatabase Database::get_frozen_database(Config config, VersionID version)
 {
-    auto coordinator = RealmCoordinator::get_coordinator(config.path);
-    return coordinator->get_realm(std::move(config), version);
+    auto coordinator = DatabaseCoordinator::get_coordinator(config.path);
+    return coordinator->get_database(std::move(config), version);
 }
 
-SharedRealm Realm::get_shared_realm(ThreadSafeReference ref, std::shared_ptr<util::Scheduler> scheduler)
+SharedDatabase Database::get_shared_database(ThreadSafeReference ref, std::shared_ptr<util::Scheduler> scheduler)
 {
     if (!scheduler)
         scheduler = util::Scheduler::make_default();
-    SharedRealm realm = ref.resolve<std::shared_ptr<Realm>>(nullptr);
-    TESSERA_ASSERT(realm);
-    auto& config = realm->config();
-    auto coordinator = RealmCoordinator::get_coordinator(config.path);
-    if (auto realm = coordinator->get_cached_realm(config, scheduler))
-        return realm;
-    realm->m_scheduler = scheduler;
-    coordinator->bind_to_context(*realm);
-    return realm;
+    SharedDatabase database = ref.resolve<std::shared_ptr<Database>>(nullptr);
+    TESSERA_ASSERT(database);
+    auto& config = database->config();
+    auto coordinator = DatabaseCoordinator::get_coordinator(config.path);
+    if (auto database = coordinator->get_cached_database(config, scheduler))
+        return database;
+    database->m_scheduler = scheduler;
+    coordinator->bind_to_context(*database);
+    return database;
 }
 
 #if TESSERA_ENABLE_SYNC
-std::shared_ptr<AsyncOpenTask> Realm::get_synchronized_realm(Config config)
+std::shared_ptr<AsyncOpenTask> Database::get_synchronized_database(Config config)
 {
-    auto coordinator = RealmCoordinator::get_coordinator(config.path);
-    return coordinator->get_synchronized_realm(std::move(config));
+    auto coordinator = DatabaseCoordinator::get_coordinator(config.path);
+    return coordinator->get_synchronized_database(std::move(config));
 }
 
-std::shared_ptr<SyncSession> Realm::sync_session() const
+std::shared_ptr<SyncSession> Database::sync_session() const
 {
     return m_coordinator ? m_coordinator->sync_session() : nullptr;
 }
 #endif
 
-void Realm::set_schema(Schema const& reference, Schema schema)
+void Database::set_schema(Schema const& reference, Schema schema)
 {
     m_dynamic_schema = false;
     schema.copy_keys_from(reference, m_config.schema_subset_mode);
@@ -209,7 +209,7 @@ void Realm::set_schema(Schema const& reference, Schema schema)
     notify_schema_changed();
 }
 
-void Realm::read_schema_from_group_if_needed()
+void Database::read_schema_from_group_if_needed()
 {
     if (m_config.immutable()) {
         TESSERA_ASSERT(m_transaction);
@@ -250,7 +250,7 @@ void Realm::read_schema_from_group_if_needed()
     notify_schema_changed();
 }
 
-bool Realm::reset_file(Schema& schema, std::vector<SchemaChange>& required_changes)
+bool Database::reset_file(Schema& schema, std::vector<SchemaChange>& required_changes)
 {
     // FIXME: this does not work if multiple processes try to open the file at
     // the same time, or even multiple threads if there is not any external
@@ -266,8 +266,8 @@ bool Realm::reset_file(Schema& schema, std::vector<SchemaChange>& required_chang
     return false;
 }
 
-bool Realm::schema_change_needs_write_transaction(Schema& schema, std::vector<SchemaChange>& changes,
-                                                  uint64_t version)
+bool Database::schema_change_needs_write_transaction(Schema& schema, std::vector<SchemaChange>& changes,
+                                                     uint64_t version)
 {
     if (version == m_schema_version && changes.empty())
         return false;
@@ -315,13 +315,13 @@ bool Realm::schema_change_needs_write_transaction(Schema& schema, std::vector<Sc
 }
 
 // Schema version is not allowed to decrease.
-void Realm::verify_schema_version_not_decreasing(uint64_t version)
+void Database::verify_schema_version_not_decreasing(uint64_t version)
 {
     if (version < m_schema_version && m_schema_version != ObjectStore::NotVersioned)
         throw InvalidSchemaVersionException(m_schema_version, version, false);
 }
 
-Schema Realm::get_full_schema()
+Schema Database::get_full_schema()
 {
     if (!m_config.immutable())
         do_refresh();
@@ -342,12 +342,12 @@ Schema Realm::get_full_schema()
     return actual_schema;
 }
 
-bool Realm::is_empty()
+bool Database::is_empty()
 {
     return ObjectStore::is_empty(read_group());
 }
 
-Class Realm::get_class(StringData object_type)
+Class Database::get_class(StringData object_type)
 {
     auto it = m_schema.find(object_type);
     if (it == m_schema.end()) {
@@ -356,7 +356,7 @@ Class Realm::get_class(StringData object_type)
     return {shared_from_this(), &*it};
 }
 
-std::vector<Class> Realm::get_classes()
+std::vector<Class> Database::get_classes()
 {
     std::vector<Class> ret;
     ret.reserve(m_schema.size());
@@ -367,7 +367,7 @@ std::vector<Class> Realm::get_classes()
     return ret;
 }
 
-void Realm::set_schema_subset(Schema schema)
+void Database::set_schema_subset(Schema schema)
 {
     verify_thread();
     verify_open();
@@ -400,8 +400,8 @@ void Realm::set_schema_subset(Schema schema)
     set_schema(m_schema, std::move(schema));
 }
 
-void Realm::update_schema(Schema schema, uint64_t version, MigrationFunction migration_function,
-                          DataInitializationFunction initialization_function, bool in_transaction)
+void Database::update_schema(Schema schema, uint64_t version, MigrationFunction migration_function,
+                             DataInitializationFunction initialization_function, bool in_transaction)
 {
     uint64_t validation_mode = SchemaValidationMode::Basic;
 #if TESSERA_ENABLE_SYNC
@@ -418,7 +418,7 @@ void Realm::update_schema(Schema schema, uint64_t version, MigrationFunction mig
     bool was_in_read_transaction = is_in_read_transaction();
     Schema actual_schema = get_full_schema();
 
-    // Frozen Realms never modify the schema on disk and we just need to verify
+    // Frozen databases never modify the schema on disk and we just need to verify
     // that the requested schema is compatible with what actually exists on disk
     // at that frozen version. Tables are allowed to be missing as those can be
     // represented by empty Results, but tables which exist must have all of the
@@ -477,15 +477,15 @@ void Realm::update_schema(Schema schema, uint64_t version, MigrationFunction mig
             auto config = m_config;
             config.schema_mode = SchemaMode::ReadOnly;
             config.schema = util::none;
-            // Don't go through the normal codepath for opening a Realm because
+            // Don't go through the normal codepath for opening a database because
             // we're using a mismatched config
-            auto old_realm = std::make_shared<Realm>(std::move(config), none, m_coordinator, Private());
-            // block autorefresh for the old realm
-            old_realm->m_auto_refresh = false;
-            migration_function(old_realm, shared_from_this(), m_schema);
+            auto old_database = std::make_shared<Database>(std::move(config), none, m_coordinator, Private());
+            // block autorefresh for the old database
+            old_database->m_auto_refresh = false;
+            migration_function(old_database, shared_from_this(), m_schema);
         };
 
-        // migration function needs to see the target schema on the "new" Realm
+        // migration function needs to see the target schema on the "new" database
         std::swap(m_schema, schema);
         std::swap(m_schema_version, version);
         m_in_migration = true;
@@ -532,12 +532,12 @@ void Realm::update_schema(Schema schema, uint64_t version, MigrationFunction mig
     notify_schema_changed();
 }
 
-void Realm::rename_property(Schema schema, StringData object_type, StringData old_name, StringData new_name)
+void Database::rename_property(Schema schema, StringData object_type, StringData old_name, StringData new_name)
 {
     ObjectStore::rename_property(read_group(), schema, object_type, old_name, new_name);
 }
 
-void Realm::add_schema_change_handler()
+void Database::add_schema_change_handler()
 {
     if (m_config.immutable())
         return;
@@ -554,7 +554,7 @@ void Realm::add_schema_change_handler()
     });
 }
 
-void Realm::cache_new_schema()
+void Database::cache_new_schema()
 {
     if (is_closed()) {
         return;
@@ -569,7 +569,7 @@ void Realm::cache_new_schema()
     m_new_schema = util::none;
 }
 
-void Realm::translate_schema_error()
+void Database::translate_schema_error()
 {
     // Read the new (incompatible) schema without changing our read transaction
     auto new_schema = ObjectStore::schema_from_group(*m_coordinator->begin_read());
@@ -581,51 +581,52 @@ void Realm::translate_schema_error()
     throw;
 }
 
-void Realm::notify_schema_changed()
+void Database::notify_schema_changed()
 {
     if (m_binding_context) {
         m_binding_context->schema_did_change(m_schema);
     }
 }
 
-static void check_can_create_write_transaction(const Realm* realm)
+static void check_can_create_write_transaction(const Database* database)
 {
-    realm->verify_thread();
-    realm->verify_open();
-    if (realm->config().immutable() || realm->config().read_only()) {
+    database->verify_thread();
+    database->verify_open();
+    if (database->config().immutable() || database->config().read_only()) {
         throw WrongTransactionState("Can't perform transactions on read-only databases.");
     }
-    if (realm->is_frozen()) {
+    if (database->is_frozen()) {
         throw WrongTransactionState("Can't perform transactions on a frozen database");
     }
-    if (!realm->is_closed() && realm->get_number_of_versions() > realm->config().max_number_of_active_versions) {
+    if (!database->is_closed() &&
+        database->get_number_of_versions() > database->config().max_number_of_active_versions) {
         throw WrongTransactionState(
             util::format("Number of active versions (%1) in the database exceeded the limit of %2",
-                         realm->get_number_of_versions(), realm->config().max_number_of_active_versions));
+                         database->get_number_of_versions(), database->config().max_number_of_active_versions));
     }
 }
 
-void Realm::verify_thread() const
+void Database::verify_thread() const
 {
     if (m_scheduler && !m_scheduler->is_on_thread())
         throw LogicError(ErrorCodes::WrongThread, "database accessed from incorrect thread.");
 }
 
-void Realm::verify_in_write() const
+void Database::verify_in_write() const
 {
     if (!is_in_transaction()) {
         throw WrongTransactionState("Cannot modify managed objects outside of a write transaction.");
     }
 }
 
-void Realm::verify_open() const
+void Database::verify_open() const
 {
     if (is_closed()) {
-        throw LogicError(ErrorCodes::ClosedRealm, "Cannot access realm that has been closed.");
+        throw LogicError(ErrorCodes::ClosedDatabase, "Cannot access database that has been closed.");
     }
 }
 
-bool Realm::verify_notifications_available(bool throw_on_error) const
+bool Database::verify_notifications_available(bool throw_on_error) const
 {
     if (is_frozen()) {
         if (throw_on_error)
@@ -635,7 +636,7 @@ bool Realm::verify_notifications_available(bool throw_on_error) const
     }
     if (config().immutable()) {
         if (throw_on_error)
-            throw WrongTransactionState("Cannot create asynchronous query for immutable Realms");
+            throw WrongTransactionState("Cannot create asynchronous query for immutable databases");
         return false;
     }
     if (throw_on_error) {
@@ -653,7 +654,7 @@ bool Realm::verify_notifications_available(bool throw_on_error) const
     return true;
 }
 
-VersionID Realm::read_transaction_version() const
+VersionID Database::read_transaction_version() const
 {
     verify_thread();
     verify_open();
@@ -661,24 +662,24 @@ VersionID Realm::read_transaction_version() const
     return m_transaction->get_version_of_current_transaction();
 }
 
-uint_fast64_t Realm::get_number_of_versions() const
+uint_fast64_t Database::get_number_of_versions() const
 {
     verify_open();
     return m_coordinator->get_number_of_versions();
 }
 
-bool Realm::is_in_transaction() const noexcept
+bool Database::is_in_transaction() const noexcept
 {
     return !m_config.immutable() && !is_closed() && m_transaction &&
            transaction().get_transact_stage() == DB::transact_Writing;
 }
 
-bool Realm::is_in_async_transaction() const noexcept
+bool Database::is_in_async_transaction() const noexcept
 {
     return !m_config.immutable() && !is_closed() && m_transaction && m_transaction->is_async();
 }
 
-util::Optional<VersionID> Realm::current_transaction_version() const
+util::Optional<VersionID> Database::current_transaction_version() const
 {
     util::Optional<VersionID> ret;
     if (m_transaction) {
@@ -691,7 +692,7 @@ util::Optional<VersionID> Realm::current_transaction_version() const
 }
 
 // Get the version of the latest snapshot
-util::Optional<DB::version_type> Realm::latest_snapshot_version() const
+util::Optional<DB::version_type> Database::latest_snapshot_version() const
 {
     util::Optional<DB::version_type> ret;
     if (m_transaction) {
@@ -700,13 +701,13 @@ util::Optional<DB::version_type> Realm::latest_snapshot_version() const
     return ret;
 }
 
-void Realm::enable_wait_for_change()
+void Database::enable_wait_for_change()
 {
     verify_open();
     m_coordinator->enable_wait_for_change();
 }
 
-bool Realm::wait_for_change()
+bool Database::wait_for_change()
 {
     verify_open();
     if (m_frozen_version || m_config.schema_mode == SchemaMode::Immutable) {
@@ -715,26 +716,26 @@ bool Realm::wait_for_change()
     return m_transaction && m_coordinator->wait_for_change(m_transaction);
 }
 
-void Realm::wait_for_change_release()
+void Database::wait_for_change_release()
 {
     verify_open();
     m_coordinator->wait_for_change_release();
 }
 
-bool Realm::has_pending_async_work() const
+bool Database::has_pending_async_work() const
 {
     verify_thread();
     return !m_async_commit_q.empty() || !m_async_write_q.empty() || (m_transaction && m_transaction->is_async());
 }
 
-void Realm::run_writes_on_proper_thread()
+void Database::run_writes_on_proper_thread()
 {
     m_scheduler->invoke([self = shared_from_this()] {
         self->run_writes();
     });
 }
 
-void Realm::call_completion_callbacks()
+void Database::call_completion_callbacks()
 {
     if (m_is_running_async_commit_completions || m_async_commit_q.empty()) {
         return;
@@ -761,13 +762,13 @@ void Realm::call_completion_callbacks()
     }
 }
 
-void Realm::run_async_completions()
+void Database::run_async_completions()
 {
     call_completion_callbacks();
     check_pending_write_requests();
 }
 
-void Realm::check_pending_write_requests()
+void Database::check_pending_write_requests()
 {
     if (!m_async_write_q.empty()) {
         if (m_transaction->is_async()) {
@@ -779,7 +780,7 @@ void Realm::check_pending_write_requests()
     }
 }
 
-void Realm::end_current_write(bool check_pending)
+void Database::end_current_write(bool check_pending)
 {
     if (!m_transaction) {
         return;
@@ -795,10 +796,10 @@ void Realm::end_current_write(bool check_pending)
     }
 }
 
-void Realm::run_writes()
+void Database::run_writes()
 {
     if (!m_transaction) {
-        // Realm might have been closed
+        // Database might have been closed
         return;
     }
     if (m_transaction->is_synchronizing()) {
@@ -857,7 +858,7 @@ void Realm::run_writes()
             return;
         }
 
-        // Realm may have been closed in the write function
+        // Database may have been closed in the write function
         if (!m_transaction) {
             return;
         }
@@ -883,7 +884,8 @@ void Realm::run_writes()
     end_current_write();
 }
 
-auto Realm::async_begin_transaction(util::UniqueFunction<void()>&& the_write_block, bool notify_only) -> AsyncHandle
+auto Database::async_begin_transaction(util::UniqueFunction<void()>&& the_write_block,
+                                       bool notify_only) -> AsyncHandle
 {
     check_can_create_write_transaction(this);
     if (m_is_running_async_commit_completions) {
@@ -907,8 +909,8 @@ auto Realm::async_begin_transaction(util::UniqueFunction<void()>&& the_write_blo
     return handle;
 }
 
-auto Realm::async_commit_transaction(util::UniqueFunction<void(std::exception_ptr)>&& completion, bool allow_grouping)
-    -> AsyncHandle
+auto Database::async_commit_transaction(util::UniqueFunction<void(std::exception_ptr)>&& completion,
+                                        bool allow_grouping) -> AsyncHandle
 {
     check_can_create_write_transaction(this);
     if (m_is_running_async_commit_completions) {
@@ -968,7 +970,7 @@ auto Realm::async_commit_transaction(util::UniqueFunction<void(std::exception_pt
     return handle;
 }
 
-bool Realm::async_cancel_transaction(AsyncHandle handle)
+bool Database::async_cancel_transaction(AsyncHandle handle)
 {
     verify_thread();
     verify_open();
@@ -991,7 +993,7 @@ bool Realm::async_cancel_transaction(AsyncHandle handle)
     return false;
 }
 
-void Realm::begin_transaction()
+void Database::begin_transaction()
 {
     check_can_create_write_transaction(this);
 
@@ -1009,7 +1011,7 @@ void Realm::begin_transaction()
     do_begin_transaction();
 }
 
-void Realm::do_begin_transaction()
+void Database::do_begin_transaction()
 {
     CountGuard sending_notifications(m_is_sending_notifications);
     try {
@@ -1025,7 +1027,7 @@ void Realm::do_begin_transaction()
     }
 }
 
-void Realm::commit_transaction()
+void Database::commit_transaction()
 {
     check_can_create_write_transaction(this);
 
@@ -1036,7 +1038,7 @@ void Realm::commit_transaction()
     m_coordinator->commit_write(*this, /* commit_to_disk */ true);
     cache_new_schema();
 
-    // Realm might have been closed
+    // Database might have been closed
     if (m_transaction) {
         // Any previous async commits got flushed along with the sync commit
         call_completion_callbacks();
@@ -1045,7 +1047,7 @@ void Realm::commit_transaction()
     }
 }
 
-void Realm::cancel_transaction()
+void Database::cancel_transaction()
 {
     check_can_create_write_transaction(this);
 
@@ -1068,13 +1070,13 @@ void Realm::cancel_transaction()
     }
 }
 
-void Realm::invalidate()
+void Database::invalidate()
 {
     verify_thread();
     verify_open();
 
     if (m_is_sending_notifications) {
-        // This was originally because closing the Realm during notification
+        // This was originally because closing the database during notification
         // sending would break things, but we now support that. However, it's a
         // breaking change so we keep the old behavior for now.
         return;
@@ -1087,7 +1089,7 @@ void Realm::invalidate()
     do_invalidate();
 }
 
-void Realm::do_invalidate()
+void Database::do_invalidate()
 {
     if (!m_config.immutable() && m_transaction) {
         m_transaction->prepare_for_close();
@@ -1100,7 +1102,7 @@ void Realm::do_invalidate()
     m_async_commit_q.clear();
 }
 
-bool Realm::compact()
+bool Database::compact()
 {
     verify_thread();
     verify_open();
@@ -1117,18 +1119,18 @@ bool Realm::compact()
     return m_coordinator->compact();
 }
 
-void Realm::convert(const Config& config, bool merge_into_existing)
+void Database::convert(const Config& config, bool merge_into_existing)
 {
     verify_thread();
     verify_open();
 
 
     if (merge_into_existing && util::File::exists(config.path)) {
-        auto destination_realm = Realm::get_shared_realm(config);
-        destination_realm->begin_transaction();
-        auto destination = destination_realm->transaction_ref();
+        auto destination_database = Database::get_shared_database(config);
+        destination_database->begin_transaction();
+        auto destination = destination_database->transaction_ref();
         m_transaction->copy_to(destination);
-        destination_realm->commit_transaction();
+        destination_database->commit_transaction();
         return;
     }
 
@@ -1149,7 +1151,7 @@ void Realm::convert(const Config& config, bool merge_into_existing)
             if (config.encryption_key.size()) {
                 options.encryption_key = config.encryption_key.data();
             }
-            auto db = DB::create(make_in_realm_history(), config.path, options);
+            auto db = DB::create(make_in_database_history(), config.path, options);
             db->create_new_history(sync::make_client_replication());
 #endif
         }
@@ -1159,7 +1161,7 @@ void Realm::convert(const Config& config, bool merge_into_existing)
     }
 }
 
-OwnedBinaryData Realm::write_copy()
+OwnedBinaryData Database::write_copy()
 {
     verify_thread();
     BinaryData buffer = read_group().write_to_mem();
@@ -1169,7 +1171,7 @@ OwnedBinaryData Realm::write_copy()
     return OwnedBinaryData(std::unique_ptr<char[]>((char*)buffer.data()), buffer.size());
 }
 
-void Realm::notify()
+void Database::notify()
 {
     if (is_closed() || is_in_transaction() || is_frozen()) {
         return;
@@ -1226,15 +1228,15 @@ void Realm::notify()
     }
 }
 
-bool Realm::refresh()
+bool Database::refresh()
 {
     verify_thread();
     return do_refresh();
 }
 
-bool Realm::do_refresh()
+bool Database::do_refresh()
 {
-    // Frozen Realms never change.
+    // Frozen databases never change.
     if (is_frozen()) {
         return false;
     }
@@ -1280,7 +1282,7 @@ bool Realm::do_refresh()
     return true;
 }
 
-void Realm::set_auto_refresh(bool auto_refresh)
+void Database::set_auto_refresh(bool auto_refresh)
 {
     if (is_frozen() && auto_refresh) {
         throw WrongTransactionState("Auto-refresh cannot be enabled for frozen databases.");
@@ -1289,7 +1291,7 @@ void Realm::set_auto_refresh(bool auto_refresh)
 }
 
 
-bool Realm::can_deliver_notifications() const noexcept
+bool Database::can_deliver_notifications() const noexcept
 {
     if (m_config.immutable() || !m_config.automatic_change_notifications) {
         return false;
@@ -1302,30 +1304,30 @@ bool Realm::can_deliver_notifications() const noexcept
     return true;
 }
 
-uint64_t Realm::get_schema_version(const Realm::Config& config)
+uint64_t Database::get_schema_version(const Database::Config& config)
 {
-    auto coordinator = RealmCoordinator::get_coordinator(config.path);
+    auto coordinator = DatabaseCoordinator::get_coordinator(config.path);
     auto version = coordinator->get_schema_version();
     if (version == ObjectStore::NotVersioned)
-        version = ObjectStore::get_schema_version(coordinator->get_realm(config, util::none)->read_group());
+        version = ObjectStore::get_schema_version(coordinator->get_database(config, util::none)->read_group());
     return version;
 }
 
 
-bool Realm::is_frozen() const
+bool Database::is_frozen() const
 {
     bool result = bool(m_frozen_version);
     TESSERA_ASSERT_DEBUG(!result || !m_transaction || m_transaction->is_frozen());
     return result;
 }
 
-SharedRealm Realm::freeze()
+SharedDatabase Database::freeze()
 {
     read_group(); // Freezing requires a read transaction
-    return m_coordinator->freeze_realm(*this);
+    return m_coordinator->freeze_database(*this);
 }
 
-void Realm::copy_schema_from(const Realm& source)
+void Database::copy_schema_from(const Database& source)
 {
     TESSERA_ASSERT(is_frozen());
     TESSERA_ASSERT(m_frozen_version == source.read_transaction_version());
@@ -1335,13 +1337,13 @@ void Realm::copy_schema_from(const Realm& source)
     m_dynamic_schema = false;
 }
 
-void Realm::close()
+void Database::close()
 {
     if (is_closed()) {
         return;
     }
     if (m_coordinator) {
-        m_coordinator->unregister_realm(this);
+        m_coordinator->unregister_database(this);
     }
 
     do_invalidate();
@@ -1352,12 +1354,12 @@ void Realm::close()
     m_config = {};
 }
 
-void Realm::delete_files(const std::string& realm_file_path, bool* did_delete_realm)
+void Database::delete_files(const std::string& database_file_path, bool* did_delete_database)
 {
     bool lock_successful = false;
     try {
-        lock_successful = DB::call_with_lock(realm_file_path, [=](auto const& path) {
-            DB::delete_files(path, did_delete_realm);
+        lock_successful = DB::call_with_lock(database_file_path, [=](auto const& path) {
+            DB::delete_files(path, did_delete_database);
         });
     }
     catch (const FileAccessError& e) {
@@ -1366,16 +1368,16 @@ void Realm::delete_files(const std::string& realm_file_path, bool* did_delete_re
         }
         // Thrown only if the parent directory of the lock file does not exist,
         // which obviously indicates that we didn't need to delete anything
-        if (did_delete_realm) {
-            *did_delete_realm = false;
+        if (did_delete_database) {
+            *did_delete_database = false;
         }
         return;
     }
     if (!lock_successful) {
         throw FileAccessError(
-            ErrorCodes::DeleteOnOpenRealm,
-            util::format("Cannot delete files of an open database: '%1' is still in use.", realm_file_path),
-            realm_file_path);
+            ErrorCodes::DeleteOnOpenDatabase,
+            util::format("Cannot delete files of an open database: '%1' is still in use.", database_file_path),
+            database_file_path);
     }
 }
 
@@ -1559,7 +1561,7 @@ bool KeyPathResolver::_resolve(PropId& current, const char* path)
 
 } // namespace
 
-KeyPathArray Realm::create_key_path_array(StringData table_name, const std::vector<std::string>& key_paths)
+KeyPathArray Database::create_key_path_array(StringData table_name, const std::vector<std::string>& key_paths)
 {
     std::vector<const char*> vec;
     vec.reserve(key_paths.size());
@@ -1569,7 +1571,7 @@ KeyPathArray Realm::create_key_path_array(StringData table_name, const std::vect
     return create_key_path_array(m_schema.find(table_name)->table_key, vec.size(), &vec.front());
 }
 
-KeyPathArray Realm::create_key_path_array(TableKey table_key, size_t num_key_paths, const char** all_key_paths)
+KeyPathArray Database::create_key_path_array(TableKey table_key, size_t num_key_paths, const char** all_key_paths)
 {
     auto object_schema = m_schema.find(table_key);
     TESSERA_ASSERT(object_schema != m_schema.end());
@@ -1585,7 +1587,7 @@ KeyPathArray Realm::create_key_path_array(TableKey table_key, size_t num_key_pat
 }
 
 #ifdef TESSERA_DEBUG
-void Realm::print_key_path_array(const KeyPathArray& kpa)
+void Database::print_key_path_array(const KeyPathArray& kpa)
 {
     auto& g = read_group();
     for (auto& kp : kpa) {

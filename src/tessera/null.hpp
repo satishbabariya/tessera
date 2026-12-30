@@ -32,9 +32,9 @@ namespace tessera {
 /*
 Represents null in Query, find(), get(), set(), etc.
 
-Float/Double: Realm can both store user-given NaNs and null. Any user-given signaling NaN is converted to
+Float/Double: Database can both store user-given NaNs and null. Any user-given signaling NaN is converted to
 0x7fa00000 (if float) or 0x7ff4000000000000 (if double). Any user-given quiet NaN is converted to
-0x7fc00000 (if float) or 0x7ff8000000000000 (if double). So Realm does not preserve the optional bits in
+0x7fc00000 (if float) or 0x7ff8000000000000 (if double). So Tessera does not preserve the optional bits in
 user-given NaNs.
 
 However, since both clang and gcc on x64 and ARM, and also Java on x64, return these bit patterns when
@@ -72,7 +72,7 @@ struct null {
         return std::memcmp(&i, &v, sizeof(T)) == 0;
     }
 
-    /// Returns the quiet NaNs that represent null for floats/doubles in Realm in stored payload.
+    /// Returns the quiet NaNs that represent null for floats/doubles in Tessera in stored payload.
     template <class T>
     static T get_null_float()
     {
@@ -99,7 +99,7 @@ struct null {
     /// Converts any signaling or quiet NaN to their their respective bit patterns that are used on x64 gcc+clang,
     /// ARM clang and x64 Java.
     template <class T>
-    static T to_realm(T v)
+    static T to_database(T v)
     {
         if (std::isnan(static_cast<double>(v))) {
             typename std::conditional<std::is_same<T, float>::value, uint32_t, uint64_t>::type i;

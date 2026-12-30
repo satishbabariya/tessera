@@ -70,11 +70,11 @@ struct Property {
     using IsIndexed = util::TaggedBool<class IsIndexedTag>;
     using IsFulltextIndexed = util::TaggedBool<class IsFulltextIndexedTag>;
 
-    // The internal column name used in the Realm file.
+    // The internal column name used in the database file.
     std::string name;
 
-    // The public name used by the binding to represent the internal column name in the Realm file. Bindings can use
-    // this to expose a different name in the binding API, e.g. to map between different naming conventions.
+    // The public name used by the binding to represent the internal column name in the database file. Bindings can
+    // use this to expose a different name in the binding API, e.g. to map between different naming conventions.
     //
     // Public names are only ever user defined, they are not persisted on disk, so reading the schema from the file
     // will leave this field empty. If `public_name` is empty, the internal and public name are considered to be the

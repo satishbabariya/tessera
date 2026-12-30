@@ -40,13 +40,13 @@ class Group;
 class GroupWriter;
 
 /// Thrown by Group and DB constructors if the specified file
-/// (or memory buffer) does not appear to contain a valid Realm
+/// (or memory buffer) does not appear to contain a valid database
 /// database.
 struct InvalidDatabase;
 
 
-/// The allocator that is used to manage the memory of a Realm
-/// group, i.e., a Realm database.
+/// The allocator that is used to manage the memory of a database
+/// group, i.e., a database.
 ///
 /// Optionally, it can be attached to an pre-existing database (file
 /// or memory buffer) which then becomes an immuatble part of the
@@ -104,7 +104,7 @@ public:
     /// Config::session_initiator be true as well.
     ///
     /// \var Config::clear_file_on_error
-    /// If the file being opened is not a valid Realm file (possibly due to a
+    /// If the file being opened is not a valid database file (possibly due to a
     /// decryption failure), reinitialize it as if clear_file was set.
     struct Config {
         const char* encryption_key = nullptr;
@@ -123,11 +123,11 @@ public:
     /// \brief Attach this allocator to the specified file.
     ///
     /// It is an error if this function is called at a time where the specified
-    /// Realm file (file system inode) is modified asynchronously.
+    /// database file (file system inode) is modified asynchronously.
     ///
     /// In non-shared mode (when this function is called on behalf of a
     /// free-standing Group instance), it is the responsibility of the
-    /// application to ensure that the Realm file is not modified concurrently
+    /// application to ensure that the database file is not modified concurrently
     /// from any other thread or process.
     ///
     /// In shared mode (when this function is called on behalf of a DB
@@ -697,7 +697,7 @@ private:
     /// Throws if free-lists are no longer valid.
     const Chunks& get_free_read_only() const;
 
-    /// Throws InvalidDatabase if the file is not a Realm file, if the file is
+    /// Throws InvalidDatabase if the file is not a database file, if the file is
     /// corrupted, or if the specified encryption key is incorrect. This
     /// function will not detect all forms of corruption, though.
     /// Returns the top_ref for the latest commit.

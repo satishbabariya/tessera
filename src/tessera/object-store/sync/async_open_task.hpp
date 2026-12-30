@@ -27,15 +27,15 @@
 #include <vector>
 
 namespace tessera {
-class Realm;
+class Database;
 class SyncSession;
 class ThreadSafeReference;
 class Status;
 namespace _impl {
-class RealmCoordinator;
+class DatabaseCoordinator;
 }
 
-// Class used to wrap the intent of opening a new Realm or fully synchronize it before returning it to the user
+// Class used to wrap the intent of opening a new database or fully synchronize it before returning it to the user
 // Timeouts are not handled by this class but must be handled by each binding.
 class AsyncOpenTask : public std::enable_shared_from_this<AsyncOpenTask> {
     struct Private {};
@@ -43,22 +43,22 @@ class AsyncOpenTask : public std::enable_shared_from_this<AsyncOpenTask> {
 public:
     using AsyncOpenCallback = util::UniqueFunction<void(ThreadSafeReference, std::exception_ptr)>;
 
-    explicit AsyncOpenTask(Private, std::shared_ptr<_impl::RealmCoordinator> coordinator,
+    explicit AsyncOpenTask(Private, std::shared_ptr<_impl::DatabaseCoordinator> coordinator,
                            std::shared_ptr<tessera::SyncSession> session);
     AsyncOpenTask(const AsyncOpenTask&) = delete;
     AsyncOpenTask& operator=(const AsyncOpenTask&) = delete;
 
-    // Starts downloading the Realm. The callback will be triggered either when the download completes
+    // Starts downloading the database. The callback will be triggered either when the download completes
     // or an error is encountered.
     //
-    // If multiple AsyncOpenTasks all attempt to download the same Realm and one of them is canceled,
+    // If multiple AsyncOpenTasks all attempt to download the same database and one of them is canceled,
     // the other tasks will receive a "Cancelled" exception.
     void start(AsyncOpenCallback callback) REQUIRES(!m_mutex);
 
-    // Starts downloading the Realm. The future will be fulfilled either when the download completes
+    // Starts downloading the database. The future will be fulfilled either when the download completes
     // or an error is encountered.
     //
-    // If multiple AsyncOpenTasks all attempt to download the same Realm and one of them is canceled,
+    // If multiple AsyncOpenTasks all attempt to download the same database and one of them is canceled,
     // the other tasks will receive a cancelled Status
     util::Future<ThreadSafeReference> start() REQUIRES(!m_mutex);
 
@@ -72,12 +72,12 @@ public:
     void unregister_download_progress_notifier(uint64_t token) REQUIRES(!m_mutex);
 
 private:
-    friend _impl::RealmCoordinator;
+    friend _impl::DatabaseCoordinator;
 
-    void async_open_complete(AsyncOpenCallback&&, std::shared_ptr<_impl::RealmCoordinator>, Status)
+    void async_open_complete(AsyncOpenCallback&&, std::shared_ptr<_impl::DatabaseCoordinator>, Status)
         REQUIRES(!m_mutex);
 
-    std::shared_ptr<_impl::RealmCoordinator> m_coordinator GUARDED_BY(m_mutex);
+    std::shared_ptr<_impl::DatabaseCoordinator> m_coordinator GUARDED_BY(m_mutex);
     std::shared_ptr<SyncSession> m_session GUARDED_BY(m_mutex);
     std::vector<uint64_t> m_registered_callbacks GUARDED_BY(m_mutex);
     util::CheckedMutex m_mutex;

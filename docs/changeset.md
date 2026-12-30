@@ -6,7 +6,7 @@ A changeset is a list of instructions that can be applied to a database for the 
 
 ### Integer encoding
 
-Integers are encoded as variable-length integers of arbitrary size as LEB128. See [integer_codec.hpp](../src/realm/noinst/integer_codec.hpp) for the implementation.
+Integers are encoded as variable-length integers of arbitrary size as LEB128. See [integer_codec.hpp](../src/tessera/merge/integer_codec.hpp) for the implementation.
 
 ### Strings
 

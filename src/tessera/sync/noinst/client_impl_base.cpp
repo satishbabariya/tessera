@@ -1407,7 +1407,7 @@ void Connection::handle_protocol_error(Status status)
 // Sessions are guaranteed to be granted the opportunity to send a message in
 // the order that they enlist. Note that this is important to ensure
 // nonoverlapping communication with the server for consecutive sessions
-// associated with the same Realm file.
+// associated with the same database file.
 //
 // CAUTION: The specified session may get destroyed before this function
 // returns, but only if its Session::send_message() puts it into the Deactivated
@@ -1529,7 +1529,7 @@ void Session::continue_client_reset(const UploadCursor& progress)
         persisted.upload = progress;
         VersionInfo version_info;
         history.set_sync_progress(persisted, 0, version_info); // Throws
-        do_recognize_sync_version(version_info.realm_version);
+        do_recognize_sync_version(version_info.database_version);
         m_progress.upload = progress;
         if (progress.client_version > m_upload_progress.client_version)
             m_upload_progress = progress;
@@ -1600,7 +1600,7 @@ void Session::activate()
     logger.debug("Activating"); // Throws
 
     if (TESSERA_LIKELY(!get_client().is_dry_run())) {
-        bool file_exists = util::File::exists(get_realm_path());
+        bool file_exists = util::File::exists(get_database_path());
 
         logger.info("client_reset_config = %1, database exists = %2, upload messages allowed = %3",
                     get_client_reset_config().has_value(), file_exists, upload_messages_allowed() ? "yes" : "no");
@@ -1746,7 +1746,7 @@ void Session::send_bind_message()
 
     session_ident_type session_ident = m_ident;
     // Request an ident if we don't already have one and there isn't a pending client reset diff
-    // The file ident can be 0 when a client reset is being performed if a brand new local realm
+    // The file ident can be 0 when a client reset is being performed if a brand new local database
     // has been opened (or using Async open) and a client reset occurs when first connecting
     // to the server.
     bool need_client_file_ident = !have_client_file_ident() && !get_client_reset_config();
@@ -1986,7 +1986,7 @@ bool Session::client_reset_if_needed()
     std::vector<UnrecoveredChangeInfo> unrecovered;
 
     try {
-        // The file ident from the fresh realm will be copied over to the local realm
+        // The file ident from the fresh database will be copied over to the local database
         auto result = client_reset::perform_client_reset(logger, *get_db(), std::move(*client_reset_config));
 
         call_debug_hook(SyncClientHookEvent::ClientResetMergeComplete);
@@ -2004,8 +2004,8 @@ bool Session::client_reset_if_needed()
         return false;
     }
 
-    // The fresh Realm has been used to reset the state
-    logger.debug("Client reset is completed, path = %1", get_realm_path()); // Throws
+    // The fresh database has been used to reset the state
+    logger.debug("Client reset is completed, path = %1", get_database_path()); // Throws
 
     // Update the version, file ident and progress info after the client reset diff is done
     get_history().get_status(m_last_version_available, m_client_file_ident, m_progress); // Throws
@@ -2055,7 +2055,7 @@ Status Session::receive_ident_message(SaltedFileIdent client_file_ident)
                  client_file_ident.salt); // Throws
 
     // Ignore the message if the deactivation process has been initiated,
-    // because in that case, the associated Realm and SessionWrapper must
+    // because in that case, the associated database and SessionWrapper must
     // not be accessed any longer.
     if (m_state != Active)
         return Status::OK(); // Success
@@ -2093,7 +2093,7 @@ Status Session::receive_ident_message(SaltedFileIdent client_file_ident)
 Status Session::receive_download_message(const DownloadMessage& message)
 {
     // Ignore the message if the deactivation process has been initiated,
-    // because in that case, the associated Realm and SessionWrapper must
+    // because in that case, the associated database and SessionWrapper must
     // not be accessed any longer.
     if (m_state != Active)
         return Status::OK();
@@ -2208,7 +2208,7 @@ Status Session::receive_mark_message(request_ident_type request_ident)
     logger.debug("Received: MARK(request_ident=%1)", request_ident); // Throws
 
     // Ignore the message if the deactivation process has been initiated,
-    // because in that case, the associated Realm and SessionWrapper must
+    // because in that case, the associated database and SessionWrapper must
     // not be accessed any longer.
     if (m_state != Active)
         return Status::OK(); // Success

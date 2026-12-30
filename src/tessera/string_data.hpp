@@ -50,12 +50,12 @@ uint_least64_t cityhash_64(const unsigned char* data, size_t len) noexcept;
 /// attempt to manage the lifetime of it.
 ///
 /// A null character inside the referenced region is considered a part of the
-/// string by Realm.
+/// string by Tessera.
 ///
-/// For compatibility with C-style strings, when a string is stored in a Realm
+/// For compatibility with C-style strings, when a string is stored in a database
 /// database, it is always followed by a terminating null character, regardless
 /// of whether the string itself has internal null characters. This means that
-/// when a StringData object is extracted from Realm, the referenced region is
+/// when a StringData object is extracted from Tessera, the referenced region is
 /// guaranteed to be followed immediately by an extra null character, but that
 /// null character is not inside the referenced region. Therefore, all of the
 /// following forms are guaranteed to return a pointer to a null-terminated

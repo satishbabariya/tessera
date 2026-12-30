@@ -27,7 +27,7 @@
 namespace tessera::_impl {
 class ObjectNotifier : public CollectionNotifier {
 public:
-    ObjectNotifier(std::shared_ptr<Realm> realm, const Obj&);
+    ObjectNotifier(std::shared_ptr<Database> database, const Obj&);
 
 private:
     TableRef m_table;

@@ -18,19 +18,19 @@
 
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/object_store.hpp>
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 
 #include <tessera/parser/keypath_mapping.hpp>
 
 namespace tessera {
 /// Populate the mapping from public name to internal name for queries.
-inline void populate_keypath_mapping(query_parser::KeyPathMapping& mapping, Realm& realm)
+inline void populate_keypath_mapping(query_parser::KeyPathMapping& mapping, Database& database)
 {
-    for (auto& object_schema : realm.schema()) {
+    for (auto& object_schema : database.schema()) {
         TableRef table;
         auto get_table = [&] {
             if (!table)
-                table = realm.read_group().get_table(object_schema.table_key);
+                table = database.read_group().get_table(object_schema.table_key);
             return table;
         };
 

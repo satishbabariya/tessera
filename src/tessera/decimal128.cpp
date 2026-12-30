@@ -431,7 +431,7 @@ static const int bid_innertable_exp[] = {
     -89,  -86,  -83,  -79,  -76,  -73,  -69,  -66,  -63,  -60,  -56,  -53,  -50,  -46,
 };
 
-void realm_binary64_to_bid128(BID_UINT128* pres, double* px, _IDEC_flags* pfpsf)
+void database_binary64_to_bid128(BID_UINT128* pres, double* px, _IDEC_flags* pfpsf)
 {
     double x = *px;
     BID_UINT128 c;
@@ -1361,7 +1361,7 @@ Decimal128::Decimal128(double val, RoundTo rounding_precision) noexcept
     uint64_t largest_coeff = (rounding_precision == RoundTo::Digits7) ? 9999999 : 999999999999999;
     unsigned flags = 0;
     BID_UINT128 converted_value;
-    realm_binary64_to_bid128(&converted_value, &val, &flags);
+    database_binary64_to_bid128(&converted_value, &val, &flags);
     memcpy(this, &converted_value, sizeof(*this));
 
     // If the precision is already less than 15 decimals, or val is infinity or NaN, there's no need to quantize

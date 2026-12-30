@@ -757,7 +757,7 @@ void Transaction::do_end_read() noexcept
         TESSERA_ASSERT(m_async_commit_has_failed);
         // We need to not release our read lock on m_oldest_version_not_persisted
         // as that's the version the top pointer is referencing and overwriting
-        // that version will corrupt the Realm file.
+        // that version will corrupt the database file.
         db->leak_read_lock(*m_oldest_version_not_persisted);
     }
     db->release_read_lock(m_read_lock);

@@ -19,11 +19,13 @@ done
 
 # 2. The storage layer must not include upward from sync or object-store.
 #    Storage is the bottom of the stack; anything above it is a layering break.
-UP=$(grep -rIn '#include <realm/\(sync\|object-store\)/' \
-       --include='*.cpp' --include='*.hpp' src/realm \
-     | grep -v '^src/realm/sync/' \
-     | grep -v '^src/realm/object-store/' \
-     | grep -v '^src/realm/exec/' || true)
+#    api.hpp is the umbrella header over all layers.
+UP=$(grep -rIn '#include <tessera/\(sync\|object-store\)/' \
+       --include='*.cpp' --include='*.hpp' src/tessera \
+     | grep -v '^src/tessera/sync/' \
+     | grep -v '^src/tessera/object-store/' \
+     | grep -v '^src/tessera/exec/' \
+     | grep -v '^src/tessera/api\.hpp:' || true)
 if [ -n "$UP" ]; then
     echo "FAIL: the storage layer includes upward from a higher layer:"
     echo "$UP"
@@ -33,8 +35,8 @@ fi
 # 3. The sync layer must not depend on object-store. Sync sits below the
 #    high-level API. This one caught a real violation in Phase 0a:
 #    pending_bootstrap_store.hpp included object-store/c_api/util.hpp.
-SYNC_UP=$(grep -rIn '#include <realm/object-store/' \
-            --include='*.cpp' --include='*.hpp' src/realm/sync || true)
+SYNC_UP=$(grep -rIn '#include <tessera/object-store/' \
+            --include='*.cpp' --include='*.hpp' src/tessera/sync || true)
 if [ -n "$SYNC_UP" ]; then
     echo "FAIL: the sync layer depends on object-store:"
     echo "$SYNC_UP"

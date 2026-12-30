@@ -31,10 +31,10 @@ class SyncManager;
 class SyncSession;
 
 enum class SyncFileAction {
-    // The Realm files at the given directory will be deleted.
-    DeleteRealm,
-    // The Realm file will be copied to a 'recovery' directory, and the original Realm files will be deleted.
-    BackUpThenDeleteRealm
+    // The database files at the given directory will be deleted.
+    DeleteDatabase,
+    // The database file will be copied to a 'recovery' directory, and the original database files will be deleted.
+    BackUpThenDeleteDatabase
 };
 
 class SyncUser {
@@ -74,7 +74,7 @@ public:
     // The sync server has told the client to refresh the user's access token
     virtual void request_access_token(CompletionHandler&&) = 0;
 
-    // if the action is BackUpThenDeleteRealm, the path where it was backed up is returned
+    // if the action is BackUpThenDeleteDatabase, the path where it was backed up is returned
     virtual std::string create_file_action(SyncFileAction action, std::string_view original_path,
                                            std::optional<std::string> requested_recovery_dir) = 0;
 };

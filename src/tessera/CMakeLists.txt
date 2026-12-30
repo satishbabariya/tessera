@@ -367,7 +367,7 @@ endif()
 
 # On systems without a built-in SHA-2 implementation (or one provided by a dependency)
 # we need to bundle the public domain implementation.
-# Note: This is also used on Windows because Windows lacks a native SHA224 hash needed for realm encryption
+# Note: This is also used on Windows because Windows lacks a native SHA224 hash needed for database encryption
 if(NOT APPLE AND NOT TESSERA_HAVE_OPENSSL)
     add_library(sha2 OBJECT ../external/sha-2/sha224.cpp ../external/sha-2/sha256.cpp)
     target_include_directories(Storage PRIVATE ../external/sha-2)

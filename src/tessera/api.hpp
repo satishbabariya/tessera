@@ -31,7 +31,7 @@
 /// include <tessera/engine.hpp> instead. That surface is also stable, but it is
 /// lower level and assumes you know what a transaction boundary is.
 
-#include <tessera/object-store/shared_db.hpp>
+#include <tessera/object-store/database.hpp>
 #include <tessera/object-store/object.hpp>
 #include <tessera/object-store/object_schema.hpp>
 #include <tessera/object-store/results.hpp>
