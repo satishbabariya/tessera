@@ -514,27 +514,29 @@ void ChangesetIndex::add_instruction_at(Ranges& ranges, Changeset& changeset, Ch
 
     Changeset::Range incoming{pos, next};
 
-    auto cmp = [](const Changeset::Range& range_a, const Changeset::Range& range_b) {
-        return range_a.begin < range_b.begin;
-    };
-
-    auto it = std::lower_bound(ranges_for_changeset.begin(), ranges_for_changeset.end(), incoming, cmp);
-
-    it = ranges_for_changeset.insert(it, incoming);
-    if (it != ranges_for_changeset.begin())
-        --it;
-
-    // Merge adjacent overlapping ranges
-    while (it + 1 != ranges_for_changeset.end()) {
-        auto next_it = it + 1;
-        if (it->end >= next_it->begin) {
-            it->end = std::max(it->end, next_it->end);
-            next_it = ranges_for_changeset.erase(next_it);
-            it = next_it - 1;
-        }
-        else {
-            ++it;
-        }
+    // The ranges are sorted, and there is a gap between any two of them. Find the ones that overlap with the
+    // incoming range or are next to it, and replace them with one that covers everything.
+    //
+    // Do not extend a range in place and then erase its neighbor: optimized builds with MSVC 19.52 lose the
+    // extension, and an instruction that is missing in the index is never merged. See docs/findings/11.
+    auto first = std::lower_bound(ranges_for_changeset.begin(), ranges_for_changeset.end(), incoming,
+                                  [](const Changeset::Range& range, const Changeset::Range& incoming) {
+                                      return range.end < incoming.begin;
+                                  });
+    auto last = first;
+    while (last != ranges_for_changeset.end() && last->begin <= incoming.end) {
+        if (last->begin < incoming.begin)
+            incoming.begin = last->begin;
+        if (incoming.end < last->end)
+            incoming.end = last->end;
+        ++last;
+    }
+    if (first == last) {
+        ranges_for_changeset.insert(first, incoming);
+    }
+    else {
+        *first = incoming;
+        ranges_for_changeset.erase(first + 1, last);
     }
 }
 

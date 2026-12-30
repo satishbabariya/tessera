@@ -218,20 +218,6 @@ int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
             }
             checksum[std::size_t(index)] = sum;
 
-            // DIAGNOSTIC, not to be merged: does the difference go away by itself?
-            if (getenv("LT_DIAG")) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                session.wait_for_download_complete_or_client_stopped();
-                auto rt2 = db->start_read();
-                std::int64_t sum2 = 0;
-                ConstTableRef t2 = rt2->get_table("class_load");
-                for (auto& obj : *t2)
-                    sum2 += obj.get<std::int64_t>(t2->get_column_key("payload"));
-                if (sum2 != sum)
-                    std::fprintf(stderr, "client %d: LATE CHANGE, sum %lld became %lld\n", index, (long long)sum,
-                                 (long long)sum2);
-            }
-
             // Only a lower bound is asserted here. An equality check against
             // clients * transactions holds solely on an empty server, and every
             // real one has history: pointed at a server that already held 200
