@@ -440,8 +440,8 @@ TEST_CASE("sync: error handling", "[sync][session]") {
         manager->tear_down_for_testing();
     }
 
-    // requires test resource files and a server implementation
-#if !(defined(SWIFT_PACKAGE) || TESSERA_MOBILE)
+    // Requires test resource files and a TLS server, which only macOS has among Apple's platforms
+#if !(defined(SWIFT_PACKAGE) || (TESSERA_PLATFORM_APPLE && TESSERA_MOBILE))
     SECTION("reports TLS error as handshake failed") {
         TestSyncManager ssl_sync_manager({}, {StartImmediately{true}, EnableSSL{true}});
         auto user = ssl_sync_manager.fake_user();
@@ -463,7 +463,7 @@ TEST_CASE("sync: error handling", "[sync][session]") {
                    Catch::Matchers::StartsWith("TLS handshake failed: OpenSSL error: certificate verify failed"));
 #endif
     }
-#endif // !defined(SWIFT_PACKAGE) && !TESSERA_MOBILE
+#endif
 
     using ProtocolErrorInfo = tessera::sync::ProtocolErrorInfo;
 

@@ -47,10 +47,6 @@ using namespace tessera::test_util;
 
 namespace {
 
-#if !TESSERA_MOBILE
-
-#endif // !TESSERA_MOBILE
-
 TEST(Sync_HistoryCompression)
 {
     SHARED_GROUP_TEST_PATH(path);

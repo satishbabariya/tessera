@@ -1224,11 +1224,12 @@ std::size_t Stream::ssl_perform(Oper oper, std::error_code& ec, Want& want) noex
             want = Want::write;
             return 0;
         case SSL_ERROR_SYSCALL:
-            if (TESSERA_UNLIKELY(sys_error != 0)) {
-                ec = util::make_basic_system_error_code(sys_error);
-            }
-            else if (TESSERA_UNLIKELY(m_bio_error_code)) {
+            if (TESSERA_UNLIKELY(m_bio_error_code)) {
                 ec = m_bio_error_code;
+            }
+            else if (TESSERA_UNLIKELY(sys_error != 0)) {
+                // OpenSSL packs the value of errno together with where it came from
+                ec = util::make_basic_system_error_code(ERR_GET_REASON(static_cast<unsigned long>(sys_error)));
             }
             else if (ret == 0) {
                 // ret = 0, ssl_eror = SSL_ERROR_SYSCALL, sys_error = 0

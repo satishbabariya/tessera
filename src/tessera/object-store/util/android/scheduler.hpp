@@ -104,7 +104,10 @@ public:
         if (!m_looper) {
             return;
         }
-        init();
+        // Any thread can be the first to get here, and the others have to wait for the pipe
+        std::call_once(m_init_flag, [this] {
+            init();
+        });
         m_queue.push(std::move(fn));
         notify_fd(m_message_pipe.write);
     }
@@ -127,6 +130,7 @@ private:
     InvocationQueue m_queue;
     ALooper* m_looper = ALooper_forThread();
     pthread_t m_thread = pthread_self();
+    std::once_flag m_init_flag;
     bool m_initialized = false;
 
     // pipe file descriptor pair we use to signal ALooper
@@ -137,10 +141,7 @@ private:
 
     void init()
     {
-        if (m_initialized)
-            return;
         m_initialized = true;
-
         {
             std::lock_guard lock(s_schedulers_mutex);
             s_live_schedulers.push_back(this);
@@ -182,7 +183,7 @@ private:
                 if (std::find(s_live_schedulers.begin(), s_live_schedulers.end(), data) != s_live_schedulers.end()) {
                     // Even if the weak_ptr can be found in the list, the object still can be destroyed in between.
                     // But share_ptr can ensure we either have a valid pointer or the object has gone.
-                    shared = static_cast<ALooperScheduler*>(data)->shared_from_this();
+                    shared = static_cast<ALooperScheduler*>(data)->weak_from_this().lock();
                 }
             }
             if (shared) {

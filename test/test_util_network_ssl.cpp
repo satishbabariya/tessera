@@ -44,7 +44,8 @@ using namespace tessera::util;
 // `experiments/testcase.cpp` and then run `sh build.sh
 // check-testcase` (or one of its friends) from the command line.
 
-#if !TESSERA_MOBILE
+// Only macOS can load a server's certificate with SecureTransport
+#if !(TESSERA_PLATFORM_APPLE && TESSERA_MOBILE)
 namespace {
 
 network::Endpoint bind_acceptor(network::Acceptor& acceptor)
@@ -1289,4 +1290,4 @@ TEST_IF(Util_Network_SSL_Certificate_From_Windows_Cert_Store, IsDebuggerPresent(
 
 #endif // _WIN32
 
-#endif // !TESSERA_MOBILE
+#endif // !(TESSERA_PLATFORM_APPLE && TESSERA_MOBILE)

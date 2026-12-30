@@ -11,6 +11,8 @@
 #include <Security/Security.h>
 #include <TargetConditionals.h>
 
+#include <string_view>
+
 using namespace tessera;
 using namespace tessera::sync;
 
@@ -29,6 +31,90 @@ PKey &PKey::operator=(PKey &&) = default;
 
 PKey::~PKey() = default;
 
+#if TESSERA_MOBILE
+// SecItemImport() is only on macOS. The other platforms have SecKeyCreateWithData(),
+// which takes the DER of an RSAPublicKey or RSAPrivateKey. A PEM file usually wraps
+// that in a structure that names the algorithm, so unwrap it.
+
+// Take one DER element from the front of `in`, and return its contents.
+static std::string_view take_der_element(std::string_view& in, unsigned char expected_tag)
+{
+    auto invalid = [] {
+        return CryptoError(std::string("The PEM data does not hold an RSA key of the expected kind."));
+    };
+    if (in.size() < 2 || static_cast<unsigned char>(in[0]) != expected_tag)
+        throw invalid();
+    size_t length = static_cast<unsigned char>(in[1]);
+    size_t header_size = 2;
+    if (length >= 0x80) {
+        size_t num_bytes = length & 0x7f;
+        if (num_bytes == 0 || num_bytes > 4 || in.size() < header_size + num_bytes)
+            throw invalid();
+        length = 0;
+        for (size_t i = 0; i < num_bytes; ++i)
+            length = length << 8 | static_cast<unsigned char>(in[header_size + i]);
+        header_size += num_bytes;
+    }
+    if (in.size() - header_size < length)
+        throw invalid();
+    auto contents = in.substr(header_size, length);
+    in.remove_prefix(header_size + length);
+    return contents;
+}
+
+static std::string_view unwrap_rsa_key(std::string_view der, bool is_private)
+{
+    constexpr unsigned char integer = 0x02, bit_string = 0x03, octet_string = 0x04, sequence = 0x30;
+    std::string_view rest = der;
+    std::string_view key = take_der_element(rest, sequence);
+    if (is_private)
+        take_der_element(key, integer); // The version, in both structures
+    if (key.empty() || static_cast<unsigned char>(key[0]) != sequence)
+        return der; // Nothing around it
+    take_der_element(key, sequence); // The algorithm
+    if (is_private)
+        return take_der_element(key, octet_string);
+    auto bits = take_der_element(key, bit_string);
+    if (bits.empty())
+        return bits;
+    return bits.substr(1); // After the number of unused bits
+}
+
+static CFPtr<SecKeyRef> load_from_data(CFDataRef pem_data, bool is_private)
+{
+    NSString* pem = [[[NSString alloc] initWithData:(__bridge NSData*)pem_data encoding:NSUTF8StringEncoding] autorelease];
+    NSRange begin = pem ? [pem rangeOfString:@"-----BEGIN [A-Z ]*KEY-----" options:NSRegularExpressionSearch]
+                        : NSMakeRange(NSNotFound, 0);
+    if (begin.location == NSNotFound)
+        throw CryptoError(std::string("Could not import PEM data: there is no key in it."));
+    NSString* body = [pem substringFromIndex:NSMaxRange(begin)];
+    NSRange end = [body rangeOfString:@"-----END "];
+    if (end.location == NSNotFound)
+        throw CryptoError(std::string("Could not import PEM data: the key has no end."));
+    NSData* der = [[[NSData alloc] initWithBase64EncodedString:[body substringToIndex:end.location]
+                                                       options:NSDataBase64DecodingIgnoreUnknownCharacters]
+        autorelease];
+    if (!der)
+        throw CryptoError(std::string("Could not import PEM data: the key is not base64."));
+
+    auto key_data = unwrap_rsa_key({static_cast<const char*>(der.bytes), der.length}, is_private);
+    NSDictionary* attributes = @{
+        (__bridge id)kSecAttrKeyType : (__bridge id)kSecAttrKeyTypeRSA,
+        (__bridge id)kSecAttrKeyClass : (__bridge id)(is_private ? kSecAttrKeyClassPrivate : kSecAttrKeyClassPublic),
+    };
+    CFErrorRef error = nullptr;
+    auto key = adoptCF(SecKeyCreateWithData((__bridge CFDataRef)[NSData dataWithBytes:key_data.data()
+                                                                             length:key_data.size()],
+                                            (__bridge CFDictionaryRef)attributes, &error));
+    if (!key) {
+        auto error_owner = adoptCF(error);
+        throw CryptoError(std::string("Could not import PEM data: ") +
+                          ((__bridge NSError*)error).localizedDescription.UTF8String);
+    }
+    return key;
+}
+#endif
+
 // Mirrors load_public_from_data; SecItemImport is told to expect a private key
 // rather than a public one. The Impl already carried a `private_key` member that
 // nothing ever assigned, because signing was declared in crypto_server.hpp and
@@ -36,8 +122,7 @@ PKey::~PKey() = default;
 // docs/findings/0b-a-signature-nothing-could-produce.md.
 static CFPtr<SecKeyRef> load_private_from_data(CFDataRef pem_data) {
 #if TESSERA_MOBILE
-    static_cast<void>(pem_data);
-    TESSERA_UNREACHABLE();
+    return load_from_data(pem_data, true);
 #else
     CFArrayRef itemsCF = nullptr;
     auto scope_exit = util::make_scope_exit([&]() noexcept {
@@ -75,8 +160,7 @@ static CFPtr<SecKeyRef> load_private_from_data(CFDataRef pem_data) {
 
 static CFPtr<SecKeyRef> load_public_from_data(CFDataRef pem_data) {
 #if TESSERA_MOBILE
-    static_cast<void>(pem_data);
-    TESSERA_UNREACHABLE();
+    return load_from_data(pem_data, false);
 #else
     CFArrayRef itemsCF = nullptr;
     auto scope_exit = util::make_scope_exit([&]() noexcept {

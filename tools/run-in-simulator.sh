@@ -1,32 +1,41 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Runs a test executable in an iOS simulator, and exits with its exit status.
+#
+# Usage: tools/run-in-simulator.sh <app bundle> [args...]
+#   e.g. tools/run-in-simulator.sh build-ios/test/tessera-tests.app
+#
+# UNITTEST_* variables are passed on. Uses the simulator that is running, or else
+# starts the newest iPhone, and leaves it running for the next suite.
+#
+# The executable is started inside the simulator without being installed. An
+# installed app would have to start a user interface within twenty seconds, and
+# simctl does not say how it ended.
+set -euo pipefail
 
-set -xeo pipefail
+APP="$1"; shift
+EXECUTABLE="$(cd "$APP" && pwd)/$(basename "$APP" .app)"
 
-appPath="$1"
-bundleId="$2"
-outputFile="$3"
+booted() { xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -n 1; }
 
-xcrun simctl list runtimes
-id="$(echo $RANDOM | shasum | cut -f 1 -d ' ')"
-# Sample output: "iOS 15.5 (15.5 - 19F70) - com.apple.CoreSimulator.SimRuntime.iOS-15-5"
-# We're extracting the part starting with com.apple, looking for a runtime that's iOS 13 or newer
-runtimeId="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-1[3-9][0-9-]*' | head -n 1)"
+DEVICE="$(booted || true)"
+if [ -z "$DEVICE" ]; then
+    # Runtimes are listed from the oldest to the newest
+    DEVICE="$(xcrun simctl list devices available iPhone \
+        | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | tail -n 1)"
+    xcrun simctl boot "$DEVICE"
+fi
+xcrun simctl bootstatus "$DEVICE" -b >&2
 
-xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-11 "$runtimeId"
-xcrun simctl boot "$id"
+# The tests write to Documents in the home directory
+SIMULATED_HOME="$(mktemp -d)"
+mkdir "$SIMULATED_HOME/Documents" "$SIMULATED_HOME/tmp"
+trap 'rm -rf "$SIMULATED_HOME"' EXIT
 
-xcrun simctl install "$id" "$appPath"
-xcrun simctl launch --console-pty "$id" "$bundleId"
+while IFS='=' read -r name value; do
+    export "SIMCTL_CHILD_$name=$value"
+done < <(env | grep '^UNITTEST_' || true)
+export SIMCTL_CHILD_CFFIXED_USER_HOME="$SIMULATED_HOME"
+export SIMCTL_CHILD_HOME="$SIMULATED_HOME"
+export SIMCTL_CHILD_TMPDIR="$SIMULATED_HOME/tmp/"
 
-# When running inside a VM, simulators don't flush disk writes immediately even
-# with F_FULLFSYNC, and any unflushed writes are lost entirely if the simulator
-# is shut down. As a result, we need to wait for the test results file to
-# actually appear on disk before continuing.
-# Wait 5 seconds before checking the first time
-sleep 5
-while [ ! -s "$outputFile" ] && [ $((retries++)) -lt 100 ]; do
-    sleep 5
-done
-
-xcrun simctl shutdown "$id"
-xcrun simctl delete "$id"
+xcrun simctl spawn "$DEVICE" "$EXECUTABLE" "$@"
