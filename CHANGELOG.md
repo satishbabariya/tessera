@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Internal
+
+* A test of progress reports no longer fails on a busy machine, where one report can stand
+  for more than one step.
+
 ## 1.1.0 (2026-12-31)
 
 ### What 1.1.0 changes for you
