@@ -87,7 +87,7 @@ void change(DB& db, const char* text)
 } // unnamed namespace
 
 
-TEST(Compatibility_OpenEncryptedFile)
+TEST_IF(Compatibility_OpenEncryptedFile, TESSERA_ENABLE_ENCRYPTION)
 {
     for (std::string version : g_versions) {
         SHARED_GROUP_TEST_PATH(path);

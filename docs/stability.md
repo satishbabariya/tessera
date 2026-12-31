@@ -27,7 +27,8 @@ libraries are not binary compatible.
 * the CMake targets of the package
 
 **Programs that use the C interface.** They run with the `tessera-c` library of every
-later 1.x version without being compiled again. The values of its constants and the
+later 1.x version without being compiled again. Where that library is static, on iOS and on
+the web, link them again. The values of its constants and the
 layout of its structs do not change. See [the guide](c-interface.md).
 
 **Commands.** The options of `tessera-sync-server` and `tessera-token` keep working.
@@ -65,8 +66,8 @@ at the earliest.
 
 ## How this is checked
 
-* The tests open files that older versions made, and synchronize them, on every platform
-  and for every change.
+* The tests open files that older versions made, and synchronize them: for every change on
+  Linux, macOS and Windows, and every night on Android and iOS.
 * Every night, `tools/verify/works-with-older-version.sh` builds an older version from its
   tag. The two versions use each other's clients and servers with conflicting changes, and
   this version opens the older one's files, compiles its code and runs its C programs.

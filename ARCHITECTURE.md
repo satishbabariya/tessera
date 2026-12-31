@@ -153,8 +153,9 @@ layer on top of everything else, in `src/tessera/c/`, and a shared library of it
 Tier 1 is what most applications want. Tier 2 is direct engine access for binding
 authors and unusual requirements. They compose; use both in one program.
 
-Anything not reachable from these headers carries no stability promise, and neither do the
-engine's internals that are only reachable because C++ needs them there.
+The query parser, the sync client and the sync server have headers of their own, listed in
+`tools/api-entry-points.txt`. What else is reachable from there, such as the merge code and
+the engine's internals, carries no stability promise.
 `tools/check-header-tiers.sh` enforces the boundary. Six `impl/` headers are
 reachable today because core engine headers require them -- documented in
 `docs/findings/0b-header-tiers.md`, capped so the exposure cannot grow.

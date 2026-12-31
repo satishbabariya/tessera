@@ -92,11 +92,11 @@ echo "  source code: ok"
 
 # --- The C interface ---------------------------------------------------------------------
 
-# The values of all constants, and the sizes of all structs, are part of every C program
+# The values of all constants, and the layout of all structs, are part of every C program
 tools/verify/c-interface-constants.py "$OLD/include" > "$TEMP/constants-old"
 tools/verify/c-interface-constants.py "$NEW/include" > "$TEMP/constants-new"
 changed=$(comm -23 "$TEMP/constants-old" "$TEMP/constants-new")
-[ -z "$changed" ] || fail "the C interface had these constants and sizes, and they are gone or different:
+[ -z "$changed" ] || fail "the C interface had these constants and struct layouts, and they are gone or different:
 $changed"
 
 library_directory() { dirname "$(find "$1" -name 'libtessera-c.so' -o -name 'libtessera-c.dylib' | head -1)"; }

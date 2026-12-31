@@ -23,7 +23,14 @@ void SyncReplication::do_initiate_transact(Group& group, version_type current_ve
     Replication::do_initiate_transact(group, current_version, history_updated);
     m_transaction = dynamic_cast<Transaction*>(&group); // FIXME: Is this safe?
     m_write_validator = make_write_validator(*m_transaction);
+    m_refused_value = false;
     reset();
+}
+
+void SyncReplication::check_nothing_was_refused() const
+{
+    if (m_refused_value)
+        throw IllegalOperation("This transaction tried to write a value that cannot be synchronized. Roll it back");
 }
 
 Instruction::Payload SyncReplication::as_payload(Mixed value)
@@ -66,6 +73,7 @@ Instruction::Payload SyncReplication::as_payload(Mixed value)
             constexpr int32_t limit = Timestamp::nanoseconds_per_second;
             if (nanoseconds <= -limit || nanoseconds >= limit || (seconds > 0 && nanoseconds < 0) ||
                 (seconds < 0 && nanoseconds > 0)) {
+                m_refused_value = true;
                 throw InvalidArgument("The nanoseconds of a timestamp must be less than a second, and must have the "
                                       "same sign as the seconds");
             }

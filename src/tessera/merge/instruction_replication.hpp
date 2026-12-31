@@ -99,8 +99,13 @@ protected:
         return {};
     }
 
+    // Throws if a value was refused in this transaction. Accessors change the file before
+    // they report it here, so the file has the value, and the changeset does not.
+    void check_nothing_was_refused() const;
+
 private:
     bool m_short_circuit = false;
+    bool m_refused_value = false;
 
     ChangesetEncoder m_encoder;
     Transaction* m_transaction;

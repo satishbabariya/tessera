@@ -16,8 +16,8 @@
 
 * Optimized builds let C++ code write a `Timestamp` whose nanoseconds have another sign than
   its seconds, or are a second or more. A synchronized client could then never upload again.
-  Writing one to a synchronized database throws `InvalidArgument` now. Debug builds stop in
-  the constructor, as before.
+  Writing one to a synchronized database throws `InvalidArgument` now, and the transaction
+  can only be rolled back. Debug builds stop in the constructor, as before.
 
 ### Internal
 

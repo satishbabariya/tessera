@@ -8,7 +8,8 @@ files, clients, servers and programs of older ones. Two things here check it.
 one, every night, and lets them work with each other.
 
 **`../resources/from_<version>_*`** are files that the version in their name made.
-`../test_compatibility.cpp` opens them, with every change and on every platform.
+`../test_compatibility.cpp` opens them, with every change on
+Linux, macOS and Windows, and every night on Android and iOS.
 `make-files.sh` made them, with `app.cpp`:
 
 | | |

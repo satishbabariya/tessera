@@ -253,6 +253,7 @@ void ClientHistory::compress_stored_changesets()
 // Overriding member function in tessera::Replication
 auto ClientReplication::prepare_changeset(const char* data, size_t size, version_type orig_version) -> version_type
 {
+    check_nothing_was_refused(); // Throws
     m_history.ensure_updated(orig_version);
     m_history.prepare_for_write(); // Throws
 

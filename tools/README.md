@@ -35,7 +35,7 @@ structural violation should not wait on a build.
 | `check-surface-is-reachable.sh` | every installed header is reachable from a declared entry point in `api-entry-points.txt`, and every entry point compiles on its own |
 | `verify/survives-a-hard-kill.sh` | SIGKILL the server mid-life; the rows it acknowledged are still there and it reopens its directory |
 | `verify/works-with-older-version.sh` | what [docs/stability.md](../docs/stability.md) promises, against an older version built from its tag: files, mixed clients and servers, C programs, C++ code. Every night |
-| `verify/c-interface-constants.py` | prints the constants and struct sizes of the C interface; used by the one above |
+| `verify/c-interface-constants.py` | prints the constants and struct layouts of the C interface; used by the one above |
 | `package-windows-server.sh` | makes the Windows server download; fails if a program needs a library that Windows does not have |
 | `verify/windows-server-test.py` | the Windows server download works as `docs/windows-server.md` says, including when Windows starts it |
 | `verify/server-binary.sh` | resolves the path of the server, the token tool and the load test across platforms |
