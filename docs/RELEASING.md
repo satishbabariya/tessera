@@ -358,8 +358,9 @@ the code, re-run the failed jobs. It refuses a tag that is not the version in `d
 
 It also starts `linux and macos server`, which does the same for
 `tessera-server-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` and `-macos-arm64.tar.gz`,
-and attaches them together at the end. So a complete release has eight files: four
-downloads, each with a checksum.
+and attaches them at the end. If one platform fails, the others are attached without it, and
+re-running the failed jobs adds it. So count them: a complete release has eight files, which
+are four downloads and a checksum for each.
 
 The Linux programs contain OpenSSL and zlib. Look for security fixes in them before a
 release: their versions are in `tools/build-linux-server.sh`.

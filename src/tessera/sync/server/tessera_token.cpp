@@ -252,19 +252,23 @@ void generate_keys(const std::string& private_path, const std::string& public_pa
     auto save = [](util::File& file, const std::string& pem) {
         file.write(0, pem.data(), pem.size());
     };
-    {
-        util::File file;
-        create_private_file(file, private_path);
-        save(file, keys.private_pem);
-    }
+    // Half a pair is of no use, and would be in the way of the next attempt. Only what was
+    // made here is removed: another program can have made one of these files meanwhile.
+    bool made_private = false, made_public = false;
     try {
-        util::File file;
-        file.open(public_path, util::File::access_ReadWrite, util::File::create_Must, 0);
-        save(file, keys.public_pem);
+        util::File private_file, public_file;
+        create_private_file(private_file, private_path);
+        made_private = true;
+        save(private_file, keys.private_pem);
+        public_file.open(public_path, util::File::access_ReadWrite, util::File::create_Must, 0);
+        made_public = true;
+        save(public_file, keys.public_pem);
     }
     catch (...) {
-        // Nobody has used this key, and it would be in the way of the next attempt
-        util::File::try_remove(private_path);
+        if (made_private)
+            util::File::try_remove(private_path);
+        if (made_public)
+            util::File::try_remove(public_path);
         throw;
     }
 }
