@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+**A server older than this version cannot open a file that this version has opened.** Make
+a backup of the server's directory before you upgrade if you may want to go back. Clients
+do not need an upgrade.
+
+### Enhancements
+
+* **The sync server's files stop growing with every change.** A record of a few dozen bytes
+  stayed for every change that was uploaded, and for every deleted object, every dictionary
+  key and every member of a set that was ever used. The server now removes these when every
+  client has confirmed them, also from files made by earlier versions. How it works, and the
+  little that still grows, is in
+  [docs/findings/12-files-that-stop-growing.md](docs/findings/12-files-that-stop-growing.md).
+* The server adds up increments of counters inside embedded objects too, instead of keeping
+  each one.
+
+### Fixed
+
+* If more than about 250,000 objects of a synchronized database changed again and again, the
+  server's file grew with every change, as if history compaction was off. (Since 0.9.0)
+* When a new client uploaded changes before it had downloaded anything, the server's file
+  needed room for one more entry for every change ever made to the database, until that
+  client had caught up.
+
 ## 1.0.0 (2026-12-31)
 
 ### What 1.0.0 means for you

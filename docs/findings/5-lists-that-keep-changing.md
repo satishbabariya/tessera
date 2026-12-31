@@ -63,6 +63,9 @@ now thrown away when history is rewritten.
 
 ## What still grows
 
+Since 1.1.0, only the last of these. See
+[12-files-that-stop-growing.md](12-files-that-stop-growing.md).
+
 - A few dozen bytes for each uploaded change, and one instruction for each deleted
   object, dictionary key and set member that was ever used. A client that made the
   same one offline has to learn that it was deleted.

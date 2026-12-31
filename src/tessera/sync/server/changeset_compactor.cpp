@@ -61,13 +61,6 @@ std::string make_object_key(const Changeset& changeset, const Instruction::Objec
     return key;
 }
 
-std::string make_property_key(const Changeset& changeset, const Instruction::PathInstruction& instr)
-{
-    std::string key = make_object_key(changeset, instr);   // Throws
-    append_string(key, changeset.get_string(instr.field)); // Throws
-    return key;
-}
-
 // Whether an Update instruction leaves nothing of what was there.
 bool replaces_value(const Instruction::Update& instr) noexcept
 {
@@ -207,13 +200,11 @@ struct ChangesetCompactor::Value {
     // A later instruction clears the collection.
     bool contents_replaced = false;
 
-    // These two are used only for a property of an object that is not embedded.
-    //
-    // Version of the changeset holding a later increment, or zero.
+    // Version of the changeset holding a later increment that earlier ones can be
+    // added to, or zero.
     version_type increment_version = 0;
-    // Version of the changeset holding the latest seen instruction that
-    // increments cannot be moved across, or zero.
-    version_type barrier_version = 0;
+    // The number of instructions after that increment in the changeset
+    std::size_t increment_position = 0;
 
     // By dictionary key, or by property of an embedded object
     std::unordered_map<std::string, std::unique_ptr<Value>> children;
@@ -237,6 +228,20 @@ struct ChangesetCompactor::Value {
         num_tracked -= later_set_values.size() + later_set_numbers.size();
         later_set_values.clear();
         later_set_numbers.clear();
+    }
+
+    // An increment after this point cannot take over one from before it. That goes
+    // for everything inside the value too.
+    void forget_increments()
+    {
+        increment_version = 0;
+        for (auto& entry : children)
+            entry.second->forget_increments();
+        if (list) {
+            list->for_each_state([](std::uint32_t, Value& element) {
+                element.forget_increments();
+            });
+        }
     }
 
     Value& get_child(StringData key)
@@ -407,9 +412,11 @@ ChangesetCompactor& ChangesetCompactor::operator=(ChangesetCompactor&& other) no
     m_num_tracked = std::move(other.m_num_tracked);
     m_max_tracked = other.m_max_tracked;
     m_adjustments = std::move(other.m_adjustments);
-    m_barrier_version = other.m_barrier_version;
+    m_first_hash = other.m_first_hash;
+    m_last_hash = other.m_last_hash;
     m_oldest_version = other.m_oldest_version;
     m_forgotten_version = other.m_forgotten_version;
+    m_forgotten_objects = std::move(other.m_forgotten_objects);
     m_has_sets_with_mixed_numbers = other.m_has_sets_with_mixed_numbers;
     return *this;
 }
@@ -419,7 +426,62 @@ void ChangesetCompactor::forget() noexcept
 {
     m_objects.clear();
     *m_num_tracked = 0;
-    m_forgotten_version = m_oldest_version;
+    if (m_forgotten_version == 0 || m_oldest_version < m_forgotten_version)
+        m_forgotten_version = m_oldest_version;
+}
+
+
+bool ChangesetCompactor::next_pass() noexcept
+{
+    if (m_last_hash == std::size_t(-1))
+        return false;
+    m_objects.clear();
+    *m_num_tracked = 0;
+    m_first_hash = m_last_hash + 1;
+    m_last_hash = std::size_t(-1);
+    return true;
+}
+
+
+// Forget objects until there are few enough. What has to be done to their lists is
+// added at the beginning of the changeset, and stays there. Returns true if there
+// is any of that.
+bool ChangesetCompactor::forget_some(Changeset& changeset)
+{
+    PendingBuilder builder{changeset};
+    std::hash<std::string> hash;
+    while (*m_num_tracked >= m_max_tracked) {
+        std::vector<std::size_t> hashes;
+        hashes.reserve(m_objects.size()); // Throws
+        for (const auto& entry : m_objects)
+            hashes.push_back(hash(entry.first));
+        auto middle = hashes.begin() + hashes.size() / 2;
+        std::nth_element(hashes.begin(), middle, hashes.end());
+        bool can_split = (*std::min_element(hashes.begin(), hashes.end()) < *middle);
+        if (!can_split) {
+            // One object with very many properties, keys or elements
+            for (auto& [key, object] : m_objects) {
+                builder.add_object(object); // Throws
+                object.properties.clear();
+                auto i = m_forgotten_objects.try_emplace(key, m_oldest_version).first; // Throws
+                i->second = std::min(i->second, m_oldest_version);
+            }
+            break;
+        }
+        for (auto i = m_objects.begin(); i != m_objects.end();) {
+            if (hash(i->first) < *middle) {
+                ++i;
+                continue;
+            }
+            builder.add_object(i->second); // Throws
+            i = m_objects.erase(i);
+            --*m_num_tracked;
+        }
+        m_last_hash = *middle - 1;
+    }
+    auto& instructions = builder.instructions;
+    changeset.insert(changeset.begin(), instructions.begin(), instructions.end()); // Throws
+    return !instructions.empty();
 }
 
 
@@ -463,13 +525,21 @@ void ChangesetCompactor::remove_pending(Changeset& changeset, std::size_t num_in
 }
 
 
-auto ChangesetCompactor::process(const Changeset& changeset, Instruction& instr, version_type version) -> Action
+auto ChangesetCompactor::process(const Changeset& changeset, Instruction& instr, version_type version,
+                                 std::size_t num_after) -> Action
 {
     auto object_instr = instr.get_if<Instruction::ObjectInstruction>();
     if (!object_instr)
         return Action::keep;
 
-    auto [i, inserted] = m_objects.try_emplace(make_object_key(changeset, *object_instr)); // Throws
+    std::string key = make_object_key(changeset, *object_instr); // Throws
+    std::size_t hash = std::hash<std::string>{}(key);
+    if (hash > m_last_hash)
+        return Action::keep;
+    if (hash < m_first_hash)
+        return is_leftover(instr) && is_removable(instr, key, version) ? Action::remove : Action::keep;
+
+    auto [i, inserted] = m_objects.try_emplace(std::move(key)); // Throws
     Object& object = i->second;
     if (inserted) {
         ++*m_num_tracked;
@@ -494,13 +564,13 @@ auto ChangesetCompactor::process(const Changeset& changeset, Instruction& instr,
 
     std::unique_ptr<Value>& property = object.properties[changeset.get_string(path_instr->field)]; // Throws
     if (!property)
-        property = std::make_unique<Value>(*m_num_tracked);        // Throws
-    return process_in_value(changeset, instr, *property, version); // Throws
+        property = std::make_unique<Value>(*m_num_tracked);                   // Throws
+    return process_in_value(changeset, instr, *property, version, num_after); // Throws
 }
 
 
 auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instruction& instr, Value& property,
-                                          version_type version) -> Action
+                                          version_type version, std::size_t num_after) -> Action
 {
     auto& path = instr.get_if<Instruction::PathInstruction>()->path;
     auto insert = instr.get_if<Instruction::ArrayInsert>();
@@ -580,9 +650,8 @@ auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instructio
     auto set_erase = instr.get_if<Instruction::SetErase>();
     if (set_insert || set_erase) {
         const Instruction::Payload& set_value = (set_insert ? set_insert->value : set_erase->value);
-        if (value->contents_replaced ||
-            !value->add_set_value(changeset, set_value, set_erase != nullptr,
-                                  m_has_sets_with_mixed_numbers)) // Throws
+        if (value->contents_replaced || !value->add_set_value(changeset, set_value, set_erase != nullptr,
+                                                              m_has_sets_with_mixed_numbers)) // Throws
             return Action::remove;
         return action;
     }
@@ -593,24 +662,19 @@ auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instructio
             value->forget_contents();
         }
         else {
-            // An increment after this write cannot take over one from before it.
-            value->increment_version = 0;
-            value->barrier_version = version;
+            value->forget_increments();
         }
         return action;
     }
 
-    auto add = instr.get_if<Instruction::AddInteger>();
-    if (add && path.size() == 0) {
+    if (auto add = instr.get_if<Instruction::AddInteger>()) {
         if (value->increment_version == 0) {
-            // apply_adjustments() finds an increment by its property alone, so
-            // only the last one in a changeset can take over earlier ones.
-            if (value->barrier_version != version && m_barrier_version != version)
-                value->increment_version = version;
+            value->increment_version = version;
+            value->increment_position = num_after;
             return action;
         }
         // Increments wrap around, so the order of addition does not matter.
-        std::int64_t& sum = m_adjustments[value->increment_version][make_property_key(changeset, *add)]; // Throws
+        std::int64_t& sum = m_adjustments[value->increment_version][value->increment_position]; // Throws
         sum = std::int64_t(std::uint64_t(sum) + std::uint64_t(add->value));
         return Action::remove;
     }
@@ -629,21 +693,34 @@ bool ChangesetCompactor::has_leftovers(const Changeset& changeset)
 }
 
 
-void ChangesetCompactor::remove_leftovers(Changeset& changeset, version_type version) const
+// Whether nothing older can create what the instruction deletes.
+bool ChangesetCompactor::is_removable(const Instruction& leftover, const std::string& object_key,
+                                      version_type version) const
 {
     if (m_forgotten_version != 0 && version >= m_forgotten_version)
-        return;
+        return false;
+    if (m_has_sets_with_mixed_numbers) {
+        auto set_erase = leftover.get_if<Instruction::SetErase>();
+        if (set_erase && is_numeric(set_erase->value.type))
+            return false;
+    }
+    auto i = m_forgotten_objects.find(object_key);
+    return i == m_forgotten_objects.end() || version < i->second;
+}
+
+
+void ChangesetCompactor::remove_leftovers(Changeset& changeset, version_type version) const
+{
     for (auto i = changeset.begin(); i != changeset.end();) {
         const Instruction* instr = *i;
-        bool remove = (instr && is_leftover(*instr));
-        if (remove && m_has_sets_with_mixed_numbers) {
-            auto set_erase = instr->get_if<Instruction::SetErase>();
-            remove = !(set_erase && is_numeric(set_erase->value.type));
+        if (instr && is_leftover(*instr)) {
+            std::string key = make_object_key(changeset, *instr->get_if<Instruction::ObjectInstruction>()); // Throws
+            if (std::hash<std::string>{}(key) <= m_last_hash && is_removable(*instr, key, version)) {
+                i = changeset.erase_stable(i); // Throws
+                continue;
+            }
         }
-        if (remove)
-            i = changeset.erase_stable(i); // Throws
-        else
-            ++i;
+        ++i;
     }
 }
 
@@ -668,9 +745,8 @@ bool ChangesetCompactor::compact(Changeset& changeset, version_type version)
             std::move(pending.rbegin(), pending.rend(), std::back_inserter(result)); // Throws
             modified = modified || !pending.empty();
             forget();
-            m_barrier_version = version;
         }
-        Action action = process(changeset, *i, version); // Throws
+        Action action = process(changeset, *i, version, result.size()); // Throws
         if (action != Action::keep)
             modified = true;
         if (action != Action::remove)
@@ -687,33 +763,23 @@ bool ChangesetCompactor::compact(Changeset& changeset, version_type version)
         m_adjustments.erase(i);
     }
 
-    if (*m_num_tracked >= m_max_tracked) {
-        if (add_pending(changeset) != 0) // Throws
-            modified = true;
-        forget();
-    }
+    if (*m_num_tracked >= m_max_tracked && forget_some(changeset)) // Throws
+        modified = true;
     return modified;
 }
 
 
 void ChangesetCompactor::apply_adjustments(Changeset& changeset, const Adjustments& adjustments)
 {
-    // A changeset can hold increments of the same property on either side of a
-    // write to it. The last one is the one that takes over the others.
-    std::map<std::string, Instruction::AddInteger*> last;
+    std::vector<Instruction*> instructions;
     for (Instruction* instr : changeset) {
-        if (!instr)
-            continue;
-        auto add = instr->get_if<Instruction::AddInteger>();
-        if (add && add->path.size() == 0) {
-            std::string key = make_property_key(changeset, *add); // Throws
-            if (adjustments.count(key) != 0)
-                last[std::move(key)] = add; // Throws
-        }
+        if (instr)
+            instructions.push_back(instr); // Throws
     }
-    TESSERA_ASSERT_RELEASE(last.size() == adjustments.size());
-    for (const auto& [key, amount] : adjustments) {
-        std::int64_t& value = last[key]->value;
-        value = std::int64_t(std::uint64_t(value) + std::uint64_t(amount));
+    for (const auto& [num_after, amount] : adjustments) {
+        TESSERA_ASSERT_RELEASE(num_after < instructions.size());
+        auto add = instructions[instructions.size() - 1 - num_after]->get_if<Instruction::AddInteger>();
+        TESSERA_ASSERT_RELEASE(add);
+        add->value = std::int64_t(std::uint64_t(add->value) + std::uint64_t(amount));
     }
 }

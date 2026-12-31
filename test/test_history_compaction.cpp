@@ -331,6 +331,11 @@ TEST(HistoryCompaction_NothingGrows)
          [&](Group& group, int) {
              object(group).get_linked_object("child").add_int("value", 1);
          }},
+        // More than what is remembered at a time, see below
+        {"many objects",
+         [&](Group& group, int i) {
+             group.get_table("class_table")->create_object_with_primary_key(i % 100).set("value", i);
+         }},
     };
     for (const Kind& kind : kinds) {
         SHARED_GROUP_TEST_PATH(server_path);
@@ -349,6 +354,9 @@ TEST(HistoryCompaction_NothingGrows)
             table->create_object_with_primary_key(0).create_and_set_linked_object(table->get_column_key("child"));
         });
         CompactionState state;
+        CompactionParams params;
+        if (kind.name == std::string("many objects"))
+            params.max_tracked = 60;
         int num_changes = 0;
         auto make_changes = [&](int end) {
             while (num_changes < end) {
@@ -358,7 +366,7 @@ TEST(HistoryCompaction_NothingGrows)
                 ++num_changes;
                 if (num_changes % 50 == 0) {
                     CHECK(client.upload());
-                    while (file.compact(state) == CompactionResult::in_progress) {
+                    while (file.compact(state, params) == CompactionResult::in_progress) {
                     }
                 }
             }
@@ -495,7 +503,6 @@ TEST(HistoryCompaction_RemovedEntries)
     CHECK_EQUAL(file.get_version().version, version.version + 1);
     file.check(test_context);
 }
-
 
 
 // Clients that make conflicting changes, sometimes while offline, and new ones
@@ -636,6 +643,7 @@ TEST(HistoryCompaction_Interrupted)
         CompactionParams params;
         params.max_step_size = 1000;
         params.max_step_entries = 30;
+        params.max_tracked = random.draw_bool() ? 100 : 100'000;
         int num_steps = 0, num_restarts = 0;
         bool new_client = false;
         for (;;) {
@@ -1258,6 +1266,36 @@ TEST(HistoryCompaction_MigrateFromSchemaVersion20)
     CHECK_LESS(file.get_history_size(), size_before);
     file.check(test_context);
     CHECK_EQUAL(file.get_version().version, end);
+}
+
+
+// The file was made by version 1.0.0, which had compacted all of it, but left the
+// empty entries and the deletions. 51 values were set, and nine objects created and
+// deleted.
+TEST(HistoryCompaction_MigrateFromSchemaVersion21)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    util::File::copy(get_test_resource_path() + "server_history_schema_21.bin", path);
+    ServerFile file{path};
+    SaltedVersion version = file.get_version();
+    CHECK_EQUAL(version.version, 54);
+    CHECK_EQUAL(file.history.get_history_contents().sync_history.size(), 54);
+    file.check(test_context);
+
+    // It does not wait for more history
+    CompactionState state;
+    CompactionParams params;
+    params.min_size = 1'000'000;
+    CompactionResult result;
+    while ((result = file.compact(state, params)) == CompactionResult::in_progress)
+        file.check(test_context);
+    CHECK(result == CompactionResult::complete);
+    CHECK_LESS_EQUAL(file.history.get_history_contents().sync_history.size(), 5);
+    CHECK_EQUAL(file.get_version().version, version.version);
+    CHECK_EQUAL(file.get_version().salt, version.salt);
+    file.check(test_context);
+    CHECK_EQUAL(get_value(*file.db), 50);
+    CHECK(file.compact(state, params) == CompactionResult::nothing_to_do);
 }
 
 } // unnamed namespace

@@ -1866,9 +1866,7 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type datab
     TESSERA_ASSERT(m_acc->sh_timestamps.size() == m_history_size);
     TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.size() == m_history_size);
 
-    m_server_version_salt =
-        (m_history_size > 0 ? salt_type(m_acc->sh_version_salts.get(m_history_size - 1))
-                            : 0);
+    m_server_version_salt = (m_history_size > 0 ? salt_type(m_acc->sh_version_salts.get(m_history_size - 1)) : 0);
 
     m_ct_history_size = m_acc->ct_history.size();
     m_ct_base_version = database_version - m_ct_history_size;
@@ -2331,7 +2329,7 @@ bool ServerHistory::begin_compaction(CompactionState& state, const CompactionPar
     state.m_position = count_entries_until(limit);
     state.m_num_entries_before = state.m_position;
     state.m_size_before = get_size(0, limit) - entry_overhead * state.m_num_entries_before;
-    state.m_compactor = ChangesetCompactor{};
+    state.m_compactor = ChangesetCompactor{params.max_tracked};                        // Throws
     logger.debug("Compacting history up to version %1 of %2", limit, current_version); // Throws
     return true;
 }
@@ -2409,6 +2407,11 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
     add_pending(); // Throws
 
     // The rest is for the next transaction
+    if (state.m_position == 0 && state.m_compactor.next_pass()) {
+        state.m_position = count_entries_until(state.m_limit);
+        state.m_leftover_versions.clear();
+        state.m_num_pending = 0;
+    }
     return true;
 }
 

@@ -39,20 +39,24 @@ namespace _impl {
 ///  - Movements of list elements. The elements are inserted in their final place.
 ///  - Every insertion or erasure of a value in a set but the last one.
 ///  - Every increment of an integer property but the last one since it was last
-///    set. The last one gets the sum. This is not done inside embedded objects.
+///    set. The last one gets the sum.
 ///
 /// Schema instructions are never removed.
+///
+/// What has to be remembered for that grows with the history. If it gets too much,
+/// the compactor goes on with only a part of the objects, and leaves the others as
+/// they are. Then the history has to be passed again for those, see next_pass().
 class ChangesetCompactor {
 public:
     using version_type = Replication::version_type;
     using Instruction = sync::Instruction;
 
     /// Amounts to be added to increments in one changeset that has already been
-    /// passed to compact(). The key identifies the object and the property.
-    using Adjustments = std::map<std::string, std::int64_t>;
+    /// passed to compact(). The key is the number of instructions after it.
+    using Adjustments = std::map<std::size_t, std::int64_t>;
 
     /// \param max_tracked How many objects, properties and list elements to
-    /// remember. When there are more, all are forgotten before the next
+    /// remember. If a single object has more, they are forgotten before the next
     /// changeset. The result is still correct, but some redundant instructions
     /// stay.
     explicit ChangesetCompactor(std::size_t max_tracked = 500'000);
@@ -63,6 +67,11 @@ public:
     /// Remove the redundant instructions of \a changeset, which must be older
     /// than every changeset passed earlier. Returns true if it was modified.
     bool compact(sync::Changeset& changeset, version_type version);
+
+    /// Must be called after the oldest changeset of the history has been passed to
+    /// compact(). If it returns true, all of the history has to be passed again,
+    /// with the same versions, for the objects that were left out.
+    bool next_pass() noexcept;
 
     /// The adjustments needed to changesets that were passed to compact()
     /// before the latest call of this function. These must be saved together
@@ -86,8 +95,8 @@ public:
 
     /// The last deletion of an object, a dictionary key or a value in a set has to
     /// stay as long as something older can still create what it deletes. When the
-    /// oldest changeset of the history has been passed to compact(), nothing does
-    /// any more. Then this function removes the deletions from \a changeset, which
+    /// oldest changeset of the history has been passed to compact() for the last
+    /// time, nothing does any more. Then this function removes the deletions from \a changeset, which
     /// must be one that was passed to compact() for \a version.
     ///
     /// Those that have to stay for another reason are kept, such as when forget()
@@ -113,22 +122,31 @@ private:
     std::unordered_map<std::string, Object> m_objects;
     std::map<version_type, Adjustments> m_adjustments;
 
-    // Version of the latest seen changeset that removes a table or a column
-    version_type m_barrier_version = 0;
+    // Only objects whose keys have a hash in this range are looked at. Those below
+    // were done in an earlier pass.
+    std::size_t m_first_hash = 0;
+    std::size_t m_last_hash = std::size_t(-1);
 
     // The version last passed to compact()
     version_type m_oldest_version = 0;
-    // What is older than this has not been passed to compact() before everything
-    // was forgotten for the last time. Zero if nothing was ever forgotten.
+    // Everything seen in this version and later ones was forgotten in some pass.
+    // Zero if that never happened.
     version_type m_forgotten_version = 0;
+    // The same for single objects, by their keys
+    std::unordered_map<std::string, version_type> m_forgotten_objects;
     // Some set has been seen to hold both decimal and other numbers.
     bool m_has_sets_with_mixed_numbers = false;
 
     enum class Action { keep, modified, remove };
 
-    Action process(const sync::Changeset&, Instruction&, version_type);
-    Action process_in_value(const sync::Changeset&, Instruction&, Value& property, version_type);
+    // `num_after` is the number of instructions that follow in the rewritten
+    // changeset.
+    Action process(const sync::Changeset&, Instruction&, version_type, std::size_t num_after);
+    Action process_in_value(const sync::Changeset&, Instruction&, Value& property, version_type,
+                            std::size_t num_after);
     std::vector<Instruction> get_pending(sync::Changeset&) const;
+    bool is_removable(const Instruction& leftover, const std::string& object_key, version_type) const;
+    bool forget_some(sync::Changeset&);
 };
 
 } // namespace _impl

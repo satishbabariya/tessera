@@ -251,6 +251,8 @@ public:
         std::size_t max_step_size = 0x400000; // 4 MiB
         /// The same as a number of history entries, however small they are.
         std::size_t max_step_entries = 10'000;
+        /// How much to remember at a time, see ChangesetCompactor.
+        std::size_t max_tracked = 500'000;
     };
 
     enum class CompactionResult {
