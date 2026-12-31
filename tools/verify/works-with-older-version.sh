@@ -112,8 +112,8 @@ new_libraries=$(library_directory "$NEW")
 if [ ! -e "$new_libraries/$old_soname" ]; then
     # Only 1.0 may have another name than the version before it, because 0.x promised
     # nothing. The program itself must still work.
-    case "$OLD_REVISION" in
-        v0.*) ;;
+    case "$(sed -n 's/^VERSION: *//p' "$SOURCE/dependencies.yml")" in
+        0.*) ;;
         *) fail "a C program that was built with $OLD_REVISION looks for $old_soname, which this version does not have" ;;
     esac
     mkdir -p "$TEMP/renamed"
