@@ -11,8 +11,9 @@ and the two exceptions.
 
 **Upgrading from 0.13.0 is easy.** 1.0 opens its files and works with its clients and
 servers, so you can upgrade in any order. C++ code compiles as it is, unless it uses
-`Object::obj()`. Programs that use the C interface have to be built again once, because the
-library is now called `libtessera-c.so.1`.
+`Object::obj()`. Programs that use the C interface have to be built again once on
+Linux and macOS, because the library has another name there now, such as
+`libtessera-c.so.1`.
 
 **From an older version,** read what 0.13.0 changes first. Its sync protocol does not work
 with that of 0.12.0.

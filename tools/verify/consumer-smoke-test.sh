@@ -123,7 +123,7 @@ cp "$EXAMPLES/tasks.c" "$WORK/tasks.c"
 cmake -S "$WORK" -B "$WORK/build" -DCMAKE_PREFIX_PATH="$PREFIX" > /dev/null
 
 # The package must accept its own version and refuse the next major one.
-VERSION=$(sed -n 's/^VERSION: *//p' dependencies.yml)
+VERSION=$(sed -n 's/^VERSION: *//p' "$(dirname "$0")/../../dependencies.yml")
 MAJOR=${VERSION%%.*}
 for wanted in "$VERSION" "$((MAJOR + 1)).0"; do
     mkdir -p "$WORK/version"

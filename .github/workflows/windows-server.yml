@@ -112,11 +112,14 @@ jobs:
           UNITTEST_THREADS: 2
       - name: ObjectStoreTests
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
-        timeout-minutes: 20
+        # "Reclaim Frozen" makes 50,000 commits in an optimized build. That took most of
+        # the 11 to 17 minutes that this usually needs, and once it was more than 20. The
+        # durations are printed as the tests end, so a test that hangs can be found.
+        timeout-minutes: 45
         run: |
           TMP="$(cygpath -w "$(mktemp -d)")"
           export TMP TEMP="$TMP"
-          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+          "$(tools/verify/test-binary.sh build tessera-object-store-tests)" --durations yes
       - name: SyncTests
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 25
