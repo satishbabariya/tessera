@@ -11,14 +11,19 @@ cannot open a file that 1.1.0 has opened. So stop the server and copy its whole 
 before you start the new version. That copy is the only way back, and it does not have what
 clients upload after the upgrade. The same goes for programs that embed the server.
 
-**Nothing else needs to change.** Clients of 1.0.0 and 0.13.0 work with the new server, and
+**Nothing else needs to change if you have 1.0.0.** Clients of 1.0.0 and 0.13.0 work with the new server, and
 new clients with an old one, so clients can be upgraded at any time or not at all. The files
 of clients and of databases without synchronization stay as they are. C++ code compiles as
 it is, and programs that use the C interface run without being built again.
 
+**From an older version,** read what the versions in between change first. Coming from 0.13.0,
+replace `Object::obj()`, and build programs that use the C interface again on Linux and macOS.
+Clients of 0.12.0 and earlier cannot synchronize with this server until they are upgraded.
+
 **The server's files stop growing with every change.** Files made by earlier versions are
 cleaned up too, the next time that clients synchronize. The space is used again. A file
-gets smaller when a server opens it and more than half of it is free.
+of more than 1 MiB gets smaller when a server opens it, more than half of it is free, and no
+other program has it open.
 
 ### What 1.1.0 still does not promise
 
@@ -32,7 +37,8 @@ gets smaller when a server opens it and more than half of it is free.
   server keeps its history.
 - A server's file still grows in a few rare cases, such as changes to the schema. And if a
   client never comes back, everything after its last visit is kept, unless you set
-  `--history-retention`.
+  `--history-retention`. A client that is away for longer than that may have to reset, which
+  can cost it changes that it had not uploaded. The README says how to choose.
 
 ### Enhancements
 
