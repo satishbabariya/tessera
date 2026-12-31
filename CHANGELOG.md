@@ -2,9 +2,37 @@
 
 ## Unreleased
 
-**A server older than this version cannot open a file that this version has opened.** Make
-a backup of the server's directory before you upgrade if you may want to go back. Clients
-do not need an upgrade.
+## 1.1.0 (2026-12-31)
+
+### What 1.1.0 changes for you
+
+**Upgrading a sync server is one-way. Make a backup first.** A server older than 1.1.0
+cannot open a file that 1.1.0 has opened. So stop the server and copy its whole directory
+before you start the new version. That copy is the only way back, and it does not have what
+clients upload after the upgrade. The same goes for programs that embed the server.
+
+**Nothing else needs to change.** Clients of 1.0.0 and 0.13.0 work with the new server, and
+new clients with an old one, so clients can be upgraded at any time or not at all. The files
+of clients and of databases without synchronization stay as they are. C++ code compiles as
+it is, and programs that use the C interface run without being built again.
+
+**The server's files stop growing with every change.** Files made by earlier versions are
+cleaned up too, the next time that clients synchronize. The space is used again. A file
+gets smaller when a server opens it and more than half of it is free.
+
+### What 1.1.0 still does not promise
+
+- Nothing runs on a real phone. Android runs the tests nightly in an emulator, iOS in a
+  simulator, and the web in Chrome. macOS, Linux and Windows run them for every change.
+- The programs in the Windows download are not signed, so Windows can warn about them.
+- A client whose data differs from the server's without being stuck is not repaired,
+  because nothing tells it that it differs. Random tests of conflicting changes find no
+  more ways to get there, which does not show that there are none.
+- A reset client can in rare cases make a change twice, if it was away for longer than the
+  server keeps its history.
+- A server's file still grows in a few rare cases, such as changes to the schema. And if a
+  client never comes back, everything after its last visit is kept, unless you set
+  `--history-retention`.
 
 ### Enhancements
 
