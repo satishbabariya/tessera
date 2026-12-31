@@ -46,8 +46,8 @@ else()
     endif()
 
     # Android looks for a library by its exact name. On other platforms, a
-    # program finds the version that it was built with. Until 1.0, any version
-    # can change the interface.
+    # program finds the version that it was built with. Versions 0.x
+    # could change the interface at any time.
     if(NOT ANDROID)
         if(CONFIG_VERSION_MAJOR EQUAL 0)
             set(so_version 0.${CONFIG_VERSION_MINOR})

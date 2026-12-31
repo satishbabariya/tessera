@@ -139,7 +139,7 @@ refuses to do.
 
 ## The public API
 
-Two supported surfaces, both stable from 1.0 on ([docs/stability.md](docs/stability.md)):
+Two supported surfaces, both stable ([docs/stability.md](docs/stability.md)):
 
 ```cpp
 #include <tessera/api.hpp>      // tier 1: schemas, objects, results, notifications

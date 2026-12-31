@@ -24,8 +24,8 @@
 /// Tier 1: the high-level API.
 ///
 /// This is what most users write against: schemas, typed objects, live results
-/// and change notifications. It is the stable public surface, and from v1.0
-/// onwards it follows semantic versioning.
+/// and change notifications. It is the stable public surface, and
+/// it follows semantic versioning.
 ///
 /// For direct access to the storage engine -- tables, queries, transactions --
 /// include <tessera/engine.hpp> instead. That surface is also stable, but it is

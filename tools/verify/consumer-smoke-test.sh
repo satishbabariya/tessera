@@ -121,6 +121,25 @@ EXAMPLES="$(cd "$(dirname "$0")/../../examples/c-interface" && pwd)"
 cp "$(dirname "$0")/readme-example.cpp" "$WORK/readme_example.cpp"
 cp "$EXAMPLES/tasks.c" "$WORK/tasks.c"
 cmake -S "$WORK" -B "$WORK/build" -DCMAKE_PREFIX_PATH="$PREFIX" > /dev/null
+
+# The package must accept its own version and refuse the next major one.
+VERSION=$(sed -n 's/^VERSION: *//p' dependencies.yml)
+MAJOR=${VERSION%%.*}
+for wanted in "$VERSION" "$((MAJOR + 1)).0"; do
+    mkdir -p "$WORK/version"
+    printf 'cmake_minimum_required(VERSION 3.15)\nproject(v CXX)\nfind_package(Tessera %s QUIET)\nif(NOT Tessera_FOUND)\n  message(FATAL_ERROR "refused")\nendif()\n' \
+        "$wanted" > "$WORK/version/CMakeLists.txt"
+    rm -rf "$WORK/version/build"
+    if cmake -S "$WORK/version" -B "$WORK/version/build" -DCMAKE_PREFIX_PATH="$PREFIX" > /dev/null 2>&1; then
+        found=yes
+    else
+        found=no
+    fi
+    expected=$([ "$wanted" = "$VERSION" ] && echo yes || echo no)
+    [ "$found" = "$expected" ] \
+      || { echo "FAIL: find_package(Tessera $wanted): found=$found, expected $expected"; exit 1; }
+done
+echo "find_package accepts version $VERSION and refuses the next major one"
 cmake --build "$WORK/build" -j"$(getconf _NPROCESSORS_ONLN)" > /dev/null
 
 SRVDIR="$WORK/server-root"

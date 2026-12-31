@@ -1,6 +1,33 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (not released yet)
+
+### What 1.0.0 means for you
+
+**What you build on 1.0 keeps working in all 1.x versions:** your files, your clients and
+servers together, your C++ code, and programs that use the C interface.
+[docs/stability.md](docs/stability.md) says exactly what is covered, what can still change,
+and the two exceptions.
+
+**Upgrading from 0.13.0 is easy.** 1.0 opens its files and works with its clients and
+servers, so you can upgrade in any order. C++ code compiles as it is, unless it uses
+`Object::obj()`. Programs that use the C interface have to be built again once, because the
+library is now called `libtessera-c.so.1`.
+
+**From an older version,** read what 0.13.0 changes first. Its sync protocol does not work
+with that of 0.12.0.
+
+### What 1.0.0 still does not promise
+
+- Nothing runs on a real phone. Android runs the tests nightly in an emulator, iOS in a
+  simulator, and the web in Chrome. macOS, Linux and Windows run them for every change.
+- The programs in the Windows download are not signed, so Windows can warn about them.
+- A client whose data differs from the server's without being stuck is not repaired,
+  because nothing tells it that it differs. Random tests of conflicting changes find no
+  more ways to get there, which does not show that there are none.
+- A reset client can in rare cases make a change twice, if it was away for longer than the
+  server keeps its history.
+- A server file still grows by a few dozen bytes for every change that is uploaded.
 
 ### Breaking changes
 
@@ -8,7 +35,9 @@
 
 ### Enhancements
 
-* **[docs/stability.md](docs/stability.md) says what will stay compatible from 1.0 on:** files,
+* `find_package(Tessera 1.0)` works. The CMake package had no version, so asking for one
+  always failed.
+* **[docs/stability.md](docs/stability.md) says what stays compatible:** files,
   synchronization, C++ code and programs that use the C interface. It also says what can
   still change.
 

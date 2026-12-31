@@ -396,7 +396,15 @@ install(EXPORT tessera
         COMPONENT devel
         )
 
+# Lets a program ask for a version: find_package(Tessera 1.0). A version with
+# another major number is refused, see docs/stability.md.
+include(CMakePackageConfigHelpers)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
+        VERSION ${CONFIG_VERSION_MAJOR}.${CONFIG_VERSION_MINOR}.${CONFIG_VERSION_PATCH}
+        COMPATIBILITY SameMajorVersion)
+
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfig.cmake
+              ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
         DESTINATION share/cmake/Tessera
         COMPONENT devel
         )

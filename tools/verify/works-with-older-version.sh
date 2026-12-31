@@ -108,9 +108,19 @@ soname() { # the name that a program asks for at run time
     else objdump -p "$1" | awk '$1 == "SONAME" { print $2 }'; fi
 }
 old_soname=$(soname "$(library_directory "$OLD")/$(basename "$(find "$OLD" -name 'libtessera-c.so' -o -name 'libtessera-c.dylib' | head -1)")")
-[ -e "$(library_directory "$NEW")/$old_soname" ] \
-    || fail "a C program that was built with $OLD_REVISION looks for $old_soname, which this version does not have"
-output=$(LD_LIBRARY_PATH="$(library_directory "$NEW")" DYLD_LIBRARY_PATH="$(library_directory "$NEW")" \
+new_libraries=$(library_directory "$NEW")
+if [ ! -e "$new_libraries/$old_soname" ]; then
+    # Only 1.0 may have another name than the version before it, because 0.x promised
+    # nothing. The program itself must still work.
+    case "$OLD_REVISION" in
+        v0.*) ;;
+        *) fail "a C program that was built with $OLD_REVISION looks for $old_soname, which this version does not have" ;;
+    esac
+    mkdir -p "$TEMP/renamed"
+    ln -sf "$(find "$new_libraries" -name 'libtessera-c.so' -o -name 'libtessera-c.dylib' | head -1)" "$TEMP/renamed/$old_soname"
+    new_libraries="$TEMP/renamed"
+fi
+output=$(LD_LIBRARY_PATH="$new_libraries" DYLD_LIBRARY_PATH="$new_libraries" \
     "$TEMP/tasks" "$TEMP/tasks.tess" 2>&1) || fail "the C example of $OLD_REVISION, with this library: $output"
 case "$output" in
     *"to do: Buy milk"*"to do: Write to Bob"*) ;;

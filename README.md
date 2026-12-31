@@ -8,8 +8,10 @@ daemon, no connection string. It is a fork of
 Realm mobile databases, continued as an independent project after MongoDB wound
 the originals down. See [FORK.md](FORK.md).
 
-**Status: pre-release.** The API is settling and the file format is new. It is not
-yet recommended for production data you cannot regenerate.
+**Status: stable.** Files, synchronization, the C++ API and the C interface stay compatible
+in all 1.x versions; [docs/stability.md](docs/stability.md) says exactly what that covers.
+Tessera is still young, and few people have used it so far. Keep backups of data that you
+cannot regenerate.
 
 ## Why you might want it
 
@@ -65,7 +67,7 @@ for platform specifics and cross-compilation.
 ## Using it
 
 ```cmake
-find_package(Tessera REQUIRED)
+find_package(Tessera 1.0 REQUIRED)
 target_link_libraries(myapp PRIVATE Tessera::Storage)
 ```
 
@@ -398,7 +400,7 @@ and no vendor. Link `Tessera::SyncServer` instead if you would rather embed it.
 Tier 1 (`api.hpp`) is the high-level API most applications want: declare a schema,
 work with typed objects, subscribe to changes. Tier 2 (`engine.hpp`) is direct
 access to the storage engine for binding authors and anyone with unusual needs.
-Both are supported, and both can be used in the same program. From 1.0 on, code that uses
+Both are supported, and both can be used in the same program. Code that uses
 them keeps working in every 1.x version: [docs/stability.md](docs/stability.md) says what
 exactly stays compatible, also of files, synchronization and the C interface.
 
@@ -434,7 +436,7 @@ interface came last: 194 install now.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the engine works: storage layout, MVCC, sync |
 | [FORK.md](FORK.md) | Lineage, licensing, and what changed from Realm |
 | [how-to-build.md](how-to-build.md) | Platform-specific build instructions |
-| [docs/stability.md](docs/stability.md) | What stays compatible from 1.0 on, and what can change |
+| [docs/stability.md](docs/stability.md) | What stays compatible in all 1.x versions, and what can change |
 | [docs/c-interface.md](docs/c-interface.md) | Using Tessera from C, Python and other languages |
 | [docs/protocol.md](docs/protocol.md) | The sync wire protocol, message by message |
 | [docs/algebra_of_changesets.md](docs/algebra_of_changesets.md) | Why concurrent edits converge |

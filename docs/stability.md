@@ -1,6 +1,6 @@
 # What stays compatible
 
-From 1.0 on, Tessera's version numbers follow [semantic versioning](https://semver.org).
+Tessera's version numbers follow [semantic versioning](https://semver.org).
 Every 1.x version works with what you built, stored and deployed with an earlier 1.x
 version. Something that breaks this waits for 2.0.
 
@@ -77,7 +77,7 @@ at the earliest.
 If something broke anyway, that is a bug. Please
 [report it](https://github.com/satishbabariya/tessera/issues).
 
-## Before 1.0
+## Versions before 1.0
 
-Versions 0.x promise none of this. 1.0 opens the files of 0.13.0 and works with its clients
+Versions 0.x promised none of this. 1.0 opens the files of 0.13.0 and works with its clients
 and servers.
