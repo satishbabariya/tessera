@@ -124,9 +124,9 @@ Expected counts, which differ legitimately between configurations:
 
 | Suite | Debug | Release |
 |---|---|---|
-| CoreTests | 1672 | 1667 |
-| SyncTests | 508 | 507 |
-| ObjectStoreTests | 356 | 356 |
+| CoreTests | 1674 | 1669 |
+| SyncTests | 513 | 512 |
+| ObjectStoreTests | 377 | 377 |
 | Tests disabled by `TEST_IF`, CoreTests | 32 | 36 |
 | Tests disabled by `TEST_IF`, SyncTests | 4 | 4 |
 
@@ -191,14 +191,18 @@ has not been bisected the same way.
 ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
-**Test counts are stable and are the ones to check.** 1667 / 507 / 356 in
-Release at 0.12.0 (1667 / 500 / 355 at 0.11.0, 1665 / 489 / 355 at 0.10.0, 1663 / 481 / 355 at 0.9.0, 1660 / 462 / 355 at 0.8.0, 1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+**Test counts are stable and are the ones to check.** 1669 / 512 / 377 in
+Release at 0.13.0 (1667 / 507 / 356 at 0.12.0, 1667 / 500 / 355 at 0.11.0, 1665 / 489 / 355 at 0.10.0, 1663 / 481 / 355 at 0.9.0, 1660 / 462 / 355 at 0.8.0, 1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
-Measured on macOS by CI, 2026-12-30, on the last commit before 0.12.0 (#105):
+Measured on macOS by CI, 2026-12-30, on the last commit before 0.13.0 (#115):
+ObjectStoreTests gained 21, most of them with the C interface, SyncTests five and
+CoreTests two. Linux runs one more SyncTest (514 in Debug) and one fewer
+ObjectStoreTest (376), and Windows 510 and 375. Measured on macOS by CI, 2026-12-30, on
+the last commit before 0.12.0 (#105):
 SyncTests gained seven and ObjectStoreTests one with clients that reset
 themselves. Linux still runs one more SyncTest (509 in Debug) and one fewer
 ObjectStoreTest (355). Measured on macOS by CI, 2026-12-27, on the last commit
@@ -338,9 +342,9 @@ that cannot be done.
 
 Publishing the release on GitHub starts the `windows server` workflow, which builds the
 server from the tag, tries it, and attaches `tessera-server-<version>-windows-x64.zip`
-and its checksum. That takes about half an hour, so the release is without them at
-first. If it fails for a reason that has nothing to do with the code, re-run the failed
-jobs. It refuses a tag that is not the version in `dependencies.yml`.
+and its checksum. That takes an hour or two, as it runs all tests first, so the
+release is without them until then. If it fails for a reason that has nothing to do with
+the code, re-run the failed jobs. It refuses a tag that is not the version in `dependencies.yml`.
 
 ```sh
 gh release view v0.1.0 --json assets --jq '.assets[].name'

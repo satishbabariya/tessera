@@ -2,15 +2,59 @@
 
 ## Unreleased
 
-### Breaking changes
+## 0.13.0 (2026-12-31)
 
-This release removes what the API and the sync protocol had only for MongoDB's App
-Services, which Tessera never had. The file formats are as they were.
+### What 0.13.0 changes for you
 
 **Upgrade clients and servers together.** The sync protocol is version 2, and there is
 no version that both 0.12.0 and this release speak. The server refuses other clients
 with "400 Bad Request" at the handshake. Changes that were not uploaded yet stay in the
 client's file, and are uploaded after the upgrade.
+
+**Your C++ code needs changes.** Most of it is one replacement: `Realm` is `Database`
+now, and `realm` is `database`. The rest is under "Breaking changes".
+
+**If you built an earlier version with optimization and a recent Visual Studio, build
+this one.** A bug in the compiler made those builds merge conflicting changes wrongly.
+Reset clients whose data already differs.
+
+**New: a C interface for other languages, and a server for Windows that you can
+download and run.** The download is attached to the release on GitHub an hour or two
+after it is published.
+
+The database file format and the server's history format are as they were. So you can go
+back to 0.12.0, with clients and servers together again.
+
+### What 0.13.0 still does not promise
+
+- Verified by CI on macOS (Apple clang, arm64), Linux x86-64 (gcc-13 and clang-18),
+  Linux ARM64 (gcc-13) and Windows (MSVC, x64) on every pull request. Android runs the
+  tests nightly in an emulator, iOS in a simulator, and the web in Chrome. Nothing runs
+  on a real phone.
+- The programs in the Windows download are not signed, so Windows can warn about them.
+- **A client whose data differs from the server's without being stuck is not
+  repaired,** because nothing tells it that it differs. If you know of one, delete
+  its local file and let it download again. **Changes that it had not uploaded are
+  lost then,** so save them first if you need them.
+- If your application ends between a reset and the call of the error handler, the
+  list of changes that could not be kept is lost. The log says that there were some,
+  but not always which.
+- After a reset for another reason, such as a client that was away for longer than
+  the server keeps its history, a change can in rare cases be made twice.
+- Random tests of conflicting changes find no more differences. That does not show
+  that there are none left.
+- A server file still grows by a few dozen bytes for every change that is
+  uploaded. A client that never returns keeps the history from its last visit on,
+  unless you set a retention period.
+- The C++ API and the C interface are not frozen; breaking changes are allowed in 0.x
+  minors.
+- Protocol version 2 is the only version, and there is still no promise about how long
+  it will be accepted.
+
+### Breaking changes
+
+This release removes what the API and the sync protocol had only for MongoDB's App
+Services, which Tessera never had.
 
 * The protocol lost the fields that were always empty, and has one message for errors
   instead of two. A message with something left over at its end is refused. See
@@ -116,7 +160,7 @@ client's file, and are uploaded after the upgrade.
   another thread.
 * `Results::clear()` and `TableView::clear()` work for a query on a list that has an object
   more than once. They threw `KeyNotFound`.
-* Opening a synchronized Realm before the server URL is set throws an error. It ended the process.
+* Opening a synchronized database before the server URL is set throws an error. It ended the process.
 * A client no longer takes an unknown error of the connection for a violation of the
   protocol. It does what the server says about trying again.
 * `DB::create_in_memory()` works with more than 32 versions in use at once. It ended the
@@ -152,8 +196,7 @@ client's file, and are uploaded after the upgrade.
   simulator. Both platforms were only compiled
   ([details](docs/findings/10-what-the-phones-had-to-say.md)).
 
-* The three test suites run on Windows on every pull request, not only at night, and a
-  failure there or on Linux ARM64 stops a change from being merged.
+* The three test suites run on Windows on every pull request, not only at night.
 
 ## 0.12.0 (2026-12-30)
 
