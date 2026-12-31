@@ -45,6 +45,9 @@ picks the newest version both sides support and names it in its handshake
 response as `io.tessera.sync#<version>`. If there is none, or the client named
 no version, the server refuses the handshake with `400 Bad Request`.
 
+From Tessera 1.0 on, every 1.x client and server speaks version 2, so a later one is
+only ever added to it. See [stability.md](stability.md).
+
 Version 2 is currently the only version, so both peers send and accept
 `io.tessera.sync#2`. Tokens with any other prefix are ignored. A realm-sync peer,
 whose prefix is `com.mongodb.realm-sync#`, cannot speak this protocol, and is

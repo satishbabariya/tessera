@@ -58,7 +58,18 @@ Instruction::Payload SyncReplication::as_payload(Mixed value)
             return Instruction::Payload{range, is_binary};
         }
         case type_Timestamp: {
-            return Instruction::Payload{value.get<Timestamp>()};
+            auto timestamp = value.get<Timestamp>();
+            // Release builds let you construct this, but no peer accepts it. Without this
+            // check, the client could never synchronize again.
+            auto seconds = timestamp.get_seconds();
+            auto nanoseconds = timestamp.get_nanoseconds();
+            constexpr int32_t limit = Timestamp::nanoseconds_per_second;
+            if (nanoseconds <= -limit || nanoseconds >= limit || (seconds > 0 && nanoseconds < 0) ||
+                (seconds < 0 && nanoseconds > 0)) {
+                throw InvalidArgument("The nanoseconds of a timestamp must be less than a second, and must have the "
+                                      "same sign as the seconds");
+            }
+            return Instruction::Payload{timestamp};
         }
         case type_Decimal: {
             return Instruction::Payload{value.get<Decimal128>()};

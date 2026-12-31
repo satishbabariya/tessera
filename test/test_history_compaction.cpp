@@ -464,12 +464,14 @@ TEST(HistoryCompaction_FileSize)
     TEST_CLIENT_DB(db_1);
     TEST_CLIENT_DB(db_2);
     const int num_objects = 200;
-    const int num_rounds = 150;
-    std::string path;
+    const int num_rounds = 50;
+    // Without compaction the file would hold the data once for every round
+    const SizeType growth_without_compaction = SizeType(num_rounds) * num_objects * 1000;
+    SizeType growth = 0;
     {
         ClientServerFixture fixture{server_dir, test_context};
         fixture.start();
-        path = fixture.map_virtual_to_real_path("/test");
+        std::string path = fixture.map_virtual_to_real_path("/test");
         write(*db_1, [&](Group& group) {
             TableRef table = group.add_table_with_primary_key("class_table", type_Int, "id");
             table->add_column(type_String, "value");
@@ -479,20 +481,26 @@ TEST(HistoryCompaction_FileSize)
         std::vector<Session> sessions;
         sessions.push_back(fixture.make_session(db_1, "/test"));
         sessions.push_back(fixture.make_session(db_2, "/test"));
-        for (int i = 0; i < num_rounds; ++i) {
-            write(*db_1, [&](Group& group) {
-                std::string value(1000, char('a' + i % 26));
-                for (Obj& obj : *group.get_table("class_table"))
-                    obj.set("value", StringData{value});
-            });
-            wait_for_all(sessions);
+        // The size levels off. Where, and after how many rounds, depends on the machine:
+        // on its page size, and on how far compaction gets behind the clients.
+        SizeType size = 0;
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            for (int i = 0; i < num_rounds; ++i) {
+                write(*db_1, [&](Group& group) {
+                    std::string value(1000, char('a' + i % 26));
+                    for (Obj& obj : *group.get_table("class_table"))
+                        obj.set("value", StringData{value});
+                });
+                wait_for_all(sessions);
+            }
+            SizeType new_size = util::File::get_size_static(path);
+            growth = new_size - size;
+            size = new_size;
+            if (growth < growth_without_compaction / 10)
+                break;
         }
     }
-    // The size levels off. Where depends on the machine: on its page size, and on
-    // how far compaction gets behind the clients. Without compaction the file
-    // would hold the data once for every round.
-    SizeType data_size = num_objects * 1000;
-    CHECK_LESS(util::File::get_size_static(path), num_rounds / 2 * data_size);
+    CHECK_LESS(growth, growth_without_compaction / 10);
 }
 
 

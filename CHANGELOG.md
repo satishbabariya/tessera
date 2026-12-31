@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Breaking changes
+
+* `Object::obj()`, which was deprecated, is gone. Use `Object::get_obj()`.
+
+### Enhancements
+
+* **[docs/stability.md](docs/stability.md) says what will stay compatible from 1.0 on:** files,
+  synchronization, C++ code and programs that use the C interface. It also says what can
+  still change.
+
+### Fixed
+
+* Optimized builds let C++ code write a `Timestamp` whose nanoseconds have another sign than
+  its seconds, or are a second or more. A synchronized client could then never upload again.
+  Writing one to a synchronized database throws `InvalidArgument` now. Debug builds stop in
+  the constructor, as before.
+
+### Internal
+
+* Tests open files that 0.13.0 made, and synchronize them. Every night, this version and
+  0.13.0 work with each other's clients, servers and files, and with C and C++ programs that
+  were written for 0.13.0.
+
 ## 0.13.0 (2026-12-31)
 
 ### What 0.13.0 changes for you

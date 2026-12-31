@@ -96,10 +96,6 @@ public:
     {
         return *m_object_schema;
     }
-    [[deprecated]] Obj obj() const
-    {
-        return m_obj;
-    }
     const Obj& get_obj() const
     {
         return m_obj;

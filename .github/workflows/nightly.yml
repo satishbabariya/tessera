@@ -263,6 +263,31 @@ jobs:
       - name: A stranger can clone this and build it
         run: tools/verify/clean-clone-test.sh
 
+  # docs/stability.md promises that this works with every version since the one below. It
+  # is built from its tag. The unit tests open files that it made, but only here do its
+  # clients, its server and the programs that were built with it run.
+  older-version:
+    name: works with ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        version: [v0.13.0]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 } # for the older version
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev zlib1g-dev libcurl4-openssl-dev
+      - name: Build this version
+        run: |
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DTESSERA_NO_TESTS=ON
+          cmake --build build
+      - name: Let the two versions work with each other
+        run: tools/verify/works-with-older-version.sh build ${{ matrix.version }}
+
   # What the sync server and client read from the network, under ASan and UBSan:
   # uploaded changesets through the server's own integration code, and the HTTP,
   # WebSocket and sync protocol parsers. The seeds are written by the targets

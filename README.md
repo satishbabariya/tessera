@@ -398,7 +398,9 @@ and no vendor. Link `Tessera::SyncServer` instead if you would rather embed it.
 Tier 1 (`api.hpp`) is the high-level API most applications want: declare a schema,
 work with typed objects, subscribe to changes. Tier 2 (`engine.hpp`) is direct
 access to the storage engine for binding authors and anyone with unusual needs.
-Both are supported and stable from v1.0, and both can be used in the same program.
+Both are supported, and both can be used in the same program. From 1.0 on, code that uses
+them keeps working in every 1.x version: [docs/stability.md](docs/stability.md) says what
+exactly stays compatible, also of files, synchronization and the C interface.
 
 Those two cover the database. The package also exports `Sync`, `SyncServer`,
 `Merge` and `QueryParser`, and each has its own entry points -- the sync server
@@ -432,6 +434,7 @@ interface came last: 194 install now.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the engine works: storage layout, MVCC, sync |
 | [FORK.md](FORK.md) | Lineage, licensing, and what changed from Realm |
 | [how-to-build.md](how-to-build.md) | Platform-specific build instructions |
+| [docs/stability.md](docs/stability.md) | What stays compatible from 1.0 on, and what can change |
 | [docs/c-interface.md](docs/c-interface.md) | Using Tessera from C, Python and other languages |
 | [docs/protocol.md](docs/protocol.md) | The sync wire protocol, message by message |
 | [docs/algebra_of_changesets.md](docs/algebra_of_changesets.md) | Why concurrent edits converge |

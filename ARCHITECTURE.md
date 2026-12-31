@@ -139,7 +139,7 @@ refuses to do.
 
 ## The public API
 
-Two supported surfaces, both stable from v1.0:
+Two supported surfaces, both stable from 1.0 on ([docs/stability.md](docs/stability.md)):
 
 ```cpp
 #include <tessera/api.hpp>      // tier 1: schemas, objects, results, notifications
@@ -153,7 +153,8 @@ layer on top of everything else, in `src/tessera/c/`, and a shared library of it
 Tier 1 is what most applications want. Tier 2 is direct engine access for binding
 authors and unusual requirements. They compose; use both in one program.
 
-Anything not reachable from these headers carries no stability promise.
+Anything not reachable from these headers carries no stability promise, and neither do the
+engine's internals that are only reachable because C++ needs them there.
 `tools/check-header-tiers.sh` enforces the boundary. Six `impl/` headers are
 reachable today because core engine headers require them -- documented in
 `docs/findings/0b-header-tiers.md`, capped so the exposure cannot grow.

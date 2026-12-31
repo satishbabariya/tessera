@@ -309,6 +309,28 @@ TEST(InstructionReplication_CreateEmbedded)
     }
 }
 
+#ifndef TESSERA_DEBUG // where the constructor of Timestamp refuses it
+// No peer accepts it, so if it got into the history, the client could never upload again
+TEST(InstructionReplication_InvalidTimestamp)
+{
+    Fixture fixture{test_context};
+    WriteTransaction wt{fixture.sg_1};
+    TableRef table = wt.get_group().add_table_with_primary_key("class_foo", type_Int, "id");
+    ColKey col = table->add_column(type_Timestamp, "date");
+    ColKey col_any = table->add_column(type_Mixed, "any");
+    ColKey col_list = table->add_column_list(type_Timestamp, "dates");
+    Obj obj = table->create_object_with_primary_key(1);
+    for (Timestamp invalid : {Timestamp(1, -1), Timestamp(-1, 1), Timestamp(0, 1'000'000'000)}) {
+        CHECK_THROW(obj.set(col, invalid), InvalidArgument);
+        CHECK_THROW(obj.set(col_any, Mixed(invalid)), InvalidArgument);
+        CHECK_THROW(obj.get_list<Timestamp>(col_list).add(invalid), InvalidArgument);
+    }
+    for (Timestamp valid : {Timestamp(1, 1), Timestamp(-1, -1), Timestamp(0, -1), Timestamp(5, 0)})
+        obj.set(col, valid);
+}
+#endif
+
+
 TEST(InstructionReplication_EraseObject)
 {
     Fixture fixture{test_context};

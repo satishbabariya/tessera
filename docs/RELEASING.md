@@ -41,6 +41,7 @@ tools/verify/authorization-end-to-end.sh build.release
 tools/verify/survives-a-hard-kill.sh build.release
 tools/verify/consumer-smoke-test.sh build.release
 tools/verify/clean-clone-test.sh
+tools/verify/works-with-older-version.sh build.release v0.13.0
 ```
 
 The loop is deliberate. This list named five checks when there were five, and
