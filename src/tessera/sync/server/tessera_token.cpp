@@ -24,12 +24,17 @@
 #include <tessera/util/config.h>
 #include <tessera/util/file.hpp>
 #include <tessera/util/scope_exit.hpp>
+#include <tessera/util/to_string.hpp>
 
 #if TESSERA_HAVE_OPENSSL
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
+#else
+#include <tessera/util/cf_ptr.hpp>
+
+#include <Security/Security.h>
 #endif
 
 #ifdef _WIN32
@@ -55,9 +60,7 @@ void usage(const char* argv0)
 {
     std::fprintf(stderr,
                  "usage: %s --key PRIVATE.pem --identity NAME [options]\n"
-#if TESSERA_HAVE_OPENSSL
                  "       %s --generate-keys PRIVATE.pem PUBLIC.pem\n"
-#endif
                  "\n"
                  "Mints an access token for a Tessera sync server. The server verifies it\n"
                  "against the matching public key, the one given to --public-key.\n"
@@ -73,18 +76,11 @@ void usage(const char* argv0)
                  "  --verify PUB.pem   after signing, verify against this public key and\n"
                  "                     print what the server would see\n"
                  "\n"
-#if TESSERA_HAVE_OPENSSL
                  "  --generate-keys PRIVATE.pem PUBLIC.pem\n"
                  "                     make a new key pair instead of a token. Neither file may\n"
                  "                     exist. Keep the private one to yourself: whoever has it\n"
                  "                     can make tokens. The server needs only the public one\n",
                  argv0, argv0);
-#else
-                 "Generate a key pair with openssl:\n"
-                 "  openssl genrsa -out private.pem 2048\n"
-                 "  openssl rsa -in private.pem -pubout -out public.pem\n",
-                 argv0);
-#endif
 }
 
 // The names the server's own parser accepts, so that a token this tool emits
@@ -119,7 +115,97 @@ std::string to_base64(const char* data, std::size_t size)
     return out;
 }
 
+struct KeyPair {
+    std::string private_pem, public_pem;
+};
+
 #if TESSERA_HAVE_OPENSSL
+
+KeyPair make_key_pair()
+{
+    std::unique_ptr<EVP_PKEY, void (*)(EVP_PKEY*)> key(EVP_RSA_gen(2048), EVP_PKEY_free);
+    std::unique_ptr<BIO, void (*)(BIO*)> private_pem(BIO_new(BIO_s_mem()), BIO_free_all);
+    std::unique_ptr<BIO, void (*)(BIO*)> public_pem(BIO_new(BIO_s_mem()), BIO_free_all);
+    if (!key || !private_pem || !public_pem ||
+        PEM_write_bio_PrivateKey(private_pem.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1 ||
+        PEM_write_bio_PUBKEY(public_pem.get(), key.get()) != 1)
+        throw sync::CryptoError("Could not generate a key pair");
+
+    auto contents = [](BIO* pem) {
+        char* data = nullptr;
+        long size = BIO_get_mem_data(pem, &data);
+        return std::string(data, std::size_t(size));
+    };
+    return {contents(private_pem.get()), contents(public_pem.get())};
+}
+
+#else
+
+// One element of DER, the format inside a PEM file
+std::string der(unsigned char tag, const std::string& contents)
+{
+    std::string out(1, char(tag));
+    std::size_t size = contents.size();
+    if (size < 0x80) {
+        out += char(size);
+    }
+    else {
+        TESSERA_ASSERT(size <= 0xffff);
+        out += {char(0x82), char(size >> 8), char(size & 0xff)};
+    }
+    return out + contents;
+}
+
+std::string to_pem(const char* label, const std::string& data)
+{
+    std::string base64 = to_base64(data.data(), data.size());
+    std::string out = util::format("-----BEGIN %1-----\n", label);
+    for (std::size_t i = 0; i < base64.size(); i += 64)
+        out += base64.substr(i, 64) + "\n";
+    return out + util::format("-----END %1-----\n", label);
+}
+
+// Apple gives out both keys as PKCS #1. OpenSSL reads a private key like that, but wants a
+// public one inside a structure that says which kind of key it is.
+KeyPair make_key_pair()
+{
+    using util::adoptCF;
+    auto check = [](bool ok, CFErrorRef error) {
+        auto owner = adoptCF(error);
+        if (!ok)
+            throw sync::CryptoError(util::format("Could not generate a key pair (error %1)",
+                                                 error ? long(CFErrorGetCode(error)) : 0));
+    };
+    auto to_string = [](CFDataRef data) {
+        return std::string(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), std::size_t(CFDataGetLength(data)));
+    };
+
+    int bits = 2048;
+    auto size = adoptCF(CFNumberCreate(nullptr, kCFNumberIntType, &bits));
+    const void* names[] = {kSecAttrKeyType, kSecAttrKeySizeInBits};
+    const void* values[] = {kSecAttrKeyTypeRSA, size.get()};
+    auto attributes = adoptCF(CFDictionaryCreate(nullptr, names, values, 2, &kCFTypeDictionaryKeyCallBacks,
+                                                 &kCFTypeDictionaryValueCallBacks));
+    CFErrorRef error = nullptr;
+    auto private_key = adoptCF(SecKeyCreateRandomKey(attributes.get(), &error));
+    check(bool(private_key), error);
+    auto public_key = adoptCF(SecKeyCopyPublicKey(private_key.get()));
+    check(bool(public_key), nullptr);
+    auto private_data = adoptCF(SecKeyCopyExternalRepresentation(private_key.get(), &error));
+    check(bool(private_data), error);
+    auto public_data = adoptCF(SecKeyCopyExternalRepresentation(public_key.get(), &error));
+    check(bool(public_data), error);
+
+    constexpr unsigned char bit_string = 0x03, null = 0x05, object_id = 0x06, sequence = 0x30;
+    const std::string rsa_encryption = "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01"; // 1.2.840.113549.1.1.1
+    std::string algorithm = der(sequence, der(object_id, rsa_encryption) + der(null, ""));
+    // The zero is the number of unused bits at the end
+    std::string key = der(bit_string, std::string(1, '\0') + to_string(public_data.get()));
+    return {to_pem("RSA PRIVATE KEY", to_string(private_data.get())), to_pem("PUBLIC KEY", der(sequence, algorithm + key))};
+}
+
+#endif
+
 // Creates a file that nobody but its owner and, on Windows, administrators can read. It
 // is that from the start, not after somebody had the time to open it.
 void create_private_file(util::File& file, const std::string& path)
@@ -150,8 +236,8 @@ void create_private_file(util::File& file, const std::string& path)
 #endif
 }
 
-// Windows has no openssl program, so without this somebody who downloads the server
-// could not make the key that it asks for.
+// Not everybody who downloads the server has an openssl program, and Windows has none. They
+// could not make the key that the server asks for.
 void generate_keys(const std::string& private_path, const std::string& public_path)
 {
     // Checked before anything is written, so that a mistake does not leave half a pair
@@ -162,28 +248,19 @@ void generate_keys(const std::string& private_path, const std::string& public_pa
             throw std::runtime_error(path + " exists already, and is not overwritten");
     }
 
-    std::unique_ptr<EVP_PKEY, void (*)(EVP_PKEY*)> key(EVP_RSA_gen(2048), EVP_PKEY_free);
-    std::unique_ptr<BIO, void (*)(BIO*)> private_pem(BIO_new(BIO_s_mem()), BIO_free_all);
-    std::unique_ptr<BIO, void (*)(BIO*)> public_pem(BIO_new(BIO_s_mem()), BIO_free_all);
-    if (!key || !private_pem || !public_pem ||
-        PEM_write_bio_PrivateKey(private_pem.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1 ||
-        PEM_write_bio_PUBKEY(public_pem.get(), key.get()) != 1)
-        throw sync::CryptoError("Could not generate a key pair");
-
-    auto save = [](util::File& file, BIO* pem) {
-        char* data = nullptr;
-        long size = BIO_get_mem_data(pem, &data);
-        file.write(0, data, std::size_t(size));
+    KeyPair keys = make_key_pair();
+    auto save = [](util::File& file, const std::string& pem) {
+        file.write(0, pem.data(), pem.size());
     };
     {
         util::File file;
         create_private_file(file, private_path);
-        save(file, private_pem.get());
+        save(file, keys.private_pem);
     }
     try {
         util::File file;
         file.open(public_path, util::File::access_ReadWrite, util::File::create_Must, 0);
-        save(file, public_pem.get());
+        save(file, keys.public_pem);
     }
     catch (...) {
         // Nobody has used this key, and it would be in the way of the next attempt
@@ -191,7 +268,6 @@ void generate_keys(const std::string& private_path, const std::string& public_pa
         throw;
     }
 }
-#endif
 
 } // unnamed namespace
 
@@ -218,12 +294,10 @@ int main(int argc, char** argv)
         else if (arg == "--path")       path = value("--path");
         else if (arg == "--expires-in") expires_in = std::stoll(value("--expires-in"));
         else if (arg == "--verify")     verify_path = value("--verify");
-#if TESSERA_HAVE_OPENSSL
         else if (arg == "--generate-keys") {
             generate_private_path = value("--generate-keys");
             generate_public_path = value("--generate-keys");
         }
-#endif
         else if (arg == "-h" || arg == "--help") { usage(argv[0]); return 0; }
         else {
             std::fprintf(stderr, "%s: unrecognised argument '%s'\n", argv[0], arg.c_str());
@@ -231,7 +305,6 @@ int main(int argc, char** argv)
             return 2;
         }
     }
-#if TESSERA_HAVE_OPENSSL
     if (!generate_private_path.empty()) {
         try {
             generate_keys(generate_private_path, generate_public_path);
@@ -242,7 +315,6 @@ int main(int argc, char** argv)
             return 1;
         }
     }
-#endif
     if (key_path.empty() || identity.empty()) {
         std::fprintf(stderr, "%s: --key and --identity are required\n", argv[0]);
         usage(argv[0]);

@@ -348,13 +348,21 @@ cut a release to discover: making a rule stricter without checking what depended
 on the old behaviour is how a documented procedure comes to describe something
 that cannot be done.
 
-## The Windows server
+## The server downloads
 
 Publishing the release on GitHub starts the `windows server` workflow, which builds the
 server from the tag, tries it, and attaches `tessera-server-<version>-windows-x64.zip`
 and its checksum. That takes an hour or two, as it runs all tests first, so the
 release is without them until then. If it fails for a reason that has nothing to do with
 the code, re-run the failed jobs. It refuses a tag that is not the version in `dependencies.yml`.
+
+It also starts `linux and macos server`, which does the same for
+`tessera-server-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` and `-macos-arm64.tar.gz`,
+and attaches them together at the end. So a complete release has eight files: four
+downloads, each with a checksum.
+
+The Linux programs contain OpenSSL and zlib. Look for security fixes in them before a
+release: their versions are in `tools/build-linux-server.sh`.
 
 ```sh
 gh release view v0.1.0 --json assets --jq '.assets[].name'

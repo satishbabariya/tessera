@@ -1,0 +1,166 @@
+name: linux and macos server
+
+# The server as a download for Linux and macOS, as windows-server.yml makes it for Windows.
+# It is built and tried on every pull request, as a package that is only made for a release
+# is only found broken at a release. Publishing a release attaches it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package ${{ matrix.platform }} server
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64,   runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: macos-arm64, runner: macos-latest }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 10
+        with: { submodules: recursive } # for the tests
+
+      - name: The release has the version that is in the source
+        if: github.event_name == 'release'
+        env: { TAG: "${{ github.event.release.tag_name }}" }
+        run: |
+          version=$(sed -n 's/^VERSION: *//p' dependencies.yml)
+          [ "$TAG" = "v$version" ] || { echo "The tag is $TAG and the version is $version"; exit 1; }
+
+      # In a container, for its old glibc: tools/build-linux-server.sh says why. Everything
+      # after this runs outside it, on another distribution, as it will for most people.
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 60
+        env:
+          # AlmaLinux 8, for x86-64 and ARM
+          IMAGE: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+        run: |
+          docker run --rm -v "$PWD:/tessera" -w /tessera "$IMAGE" bash -euc '
+            dnf -y -q install dnf-plugins-core
+            dnf config-manager --set-enabled powertools
+            dnf -y -q install gcc-toolset-13-gcc-c++ gcc-toolset-13-libstdc++-devel \
+                gcc-toolset-13-annobin-plugin-gcc cmake ninja-build perl git make
+            git config --global --add safe.directory "*"
+            source /opt/rh/gcc-toolset-13/enable
+            tools/build-linux-server.sh build dependencies'
+          sudo chown -R "$(id -u):$(id -g)" build dependencies
+
+      - name: Build for macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 45
+        run: |
+          brew install ninja
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+          cmake --build build --parallel
+
+      - name: Package
+        timeout-minutes: 5
+        run: |
+          tools/package-unix-server.sh build out dependencies/licenses
+          # What is tried below comes out of the archive
+          mkdir unpacked
+          tar xzf out/*.tar.gz -C unpacked
+          echo "TESSERA_SERVER_DIR=$(echo "$PWD"/unpacked/*)" >> "$GITHUB_ENV"
+      - name: The archive is the one for this platform
+        run: ls out/tessera-server-*-${{ matrix.platform }}.tar.gz
+
+      # Both scripts skip themselves if a program is missing, which is no success here
+      - name: Clients can use it
+        timeout-minutes: 10
+        run: |
+          tools/verify/authorization-end-to-end.sh build | tee clients.log
+          grep -q '^PASS' clients.log
+      - name: It survives a hard kill
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 10
+        run: |
+          tools/verify/survives-a-hard-kill.sh build | tee kill.log
+          grep -q '^PASS' kill.log
+      - name: It works as its guide says
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 10
+        run: python3 tools/verify/unix-server-test.py "$TESSERA_SERVER_DIR"
+      - name: It runs on the oldest Linux that the guide names
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' && runner.os == 'Linux' }}
+        timeout-minutes: 10
+        run: |
+          for image in debian:10-slim ubuntu:20.04; do
+            docker run --rm -v "$TESSERA_SERVER_DIR:/server:ro" "$image" sh -euc '
+              cd /tmp
+              /server/tessera-token --generate-keys private.pem public.pem
+              /server/tessera-token --key private.pem --identity alice --verify public.pem > /dev/null
+              mkdir data
+              timeout -s INT 5 /server/tessera-sync-server --root data --public-key public.pem 2> log || true
+              cat log
+              grep -q "Listening on localhost" log && grep -q "Stopped" log'
+          done
+
+      # build.yml runs these too, but not with this compiler and these libraries, and not
+      # with optimization on ARM Linux. The build that people get is the one to test:
+      # docs/findings/11-a-compiler-that-skipped-a-change.md
+      - name: CoreTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 20
+        run: |
+          export TMPDIR="$(mktemp -d)/"
+          "$(tools/verify/test-binary.sh build tessera-tests)"
+        env:
+          UNITTEST_THREADS: 2
+      - name: ObjectStoreTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 20
+        run: |
+          export TMPDIR="$(mktemp -d)/"
+          "$(tools/verify/test-binary.sh build tessera-object-store-tests)"
+      - name: SyncTests
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 25
+        run: |
+          export TMPDIR="$(mktemp -d)/"
+          "$(tools/verify/test-binary.sh build tessera-sync-tests)"
+        env:
+          UNITTEST_THREADS: 1
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 10
+        with:
+          name: tessera-server-${{ matrix.platform }}
+          path: |
+            out/*.tar.gz
+            out/*.sha256
+          if-no-files-found: error
+
+  # A job of its own, as it is the only one that may write to the repository, and it runs
+  # nothing from it. If one platform fails, the others are attached all the same. Running the
+  # failed jobs again then attaches the missing one.
+  attach:
+    name: attach to the release
+    if: ${{ !cancelled() && github.event_name == 'release' }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { pattern: tessera-server-*, merge-multiple: true }
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.tar.gz ./*.sha256
