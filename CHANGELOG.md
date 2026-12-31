@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Internal
+
+* Every night, the next version is checked against 1.0.0 too: its files, clients, servers,
+  C programs and C++ code. Before, that was only checked against 0.13.0.
+
 ## 1.0.0 (2026-12-31)
 
 ### What 1.0.0 means for you
