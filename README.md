@@ -270,11 +270,12 @@ for why the keyless case is a branch of its own.
 A server keeps the changes made to a database, because a client that has been
 away needs the ones it missed. When every client has confirmed that it has a
 change, and a later change has replaced it, the server removes it and uses the
-space again. So the size of a file mostly follows how much data there is, and not
-how often it was changed. A record of a few dozen bytes stays for every change
-that was uploaded, and for every deleted object, every dictionary key and every
-member of a set that was ever used. It costs no client anything, and
-`--no-history-compaction` turns it off.
+space again. So the size of a file follows how much data there is, and not how
+often it was changed. A few dozen bytes stay for every client that ever
+connected, and a few rare kinds of change still add up, such as changes to the
+schema. They are listed in
+[docs/findings/12-files-that-stop-growing.md](docs/findings/12-files-that-stop-growing.md#what-still-grows).
+It costs no client anything, and `--no-history-compaction` turns it off.
 
 A client that never comes back, such as a lost phone, never confirms anything.
 Nothing after its last visit can be removed, and the file grows from then on. To
@@ -301,7 +302,8 @@ program has the file open at that moment; otherwise the server logs a warning an
 tries again the next time.
 
 Removed changes cannot be brought back, and **a server older than 0.9.0 cannot
-open a file that 0.9.0 has opened**. Make a backup of the directory before you
+open a file that 0.9.0 has opened, nor one older than 1.1.0 a file that 1.1.0
+has opened**. Make a backup of the directory before you
 upgrade if you may want to go back.
 
 A program that embeds the server sets `history_retention` and

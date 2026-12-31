@@ -78,7 +78,8 @@ Abstract history schema
     int client_version
     int rh_base_version (0 if recip_hist is null) (doubles as last server version integrated by client in
 `client_version`)
-    // recip_hist_index = produced_server_version - recip_hist_base_version - 1
+    // recip_hist_index = history_entry_index - (number of history entries up to
+    //                    recip_hist_base_version)
     table recip_hist: (nullable)
       string changeset (nullable)
     link proxy_file (references client_files)
@@ -89,12 +90,17 @@ Abstract history schema
     // downloaded the history when it was last seen. Otherwise zero.
     int read_version
 
-  // Server version on which the first entry in `sync_history` is based. This
-  // will be zero unless the history has been trimmed (note, history trimming is
-  // not yet implemented, so for now, it is always zero).
-  //
-  // `curr_server_version = history_base_version + sync_history.size()`
+  // Always zero. It was meant for removing the oldest part of the history, which
+  // was never done.
   int history_base_version
+
+  // Up to this version, there are entries in `sync_history` only for some of the
+  // versions. The others changed nothing, or nothing that is still needed. This
+  // can never decrease, and is never more than `compacted_until_version`.
+  //
+  // `curr_server_version = sparse_until_version + sync_history.size() -
+  //                        sync_history.server_version.size()`
+  int sparse_until_version
 
   // Server version until which the history has been compacted. This can never
   // decrease.
@@ -104,11 +110,11 @@ Abstract history schema
   // `compacted_until_version` did not finish.
   int last_compaction_timestamp
 
-  // Salt attached to `history_base_version`. This is required to be zero if
-  // `history_base_version` is zero.
+  // Salt attached to `history_base_version`, so always zero.
   int base_version_salt
 
-  // History of server versions (one entry per server version).
+  // History of server versions (one entry per server version, except up to
+  // `sparse_until_version`).
   //
   // For entries whose changesets are of local origin, `origin_file` is
   // zero. For other entries, `origin_file` points to the entry in
@@ -121,13 +127,17 @@ Abstract history schema
   // `client_version` is the version produced on that remote peer by the
   // received changeset.
   //
-  // `history_entry_index = produced_server_version - history_base_version - 1`
+  // `server_version` exists only for the entries up to `sparse_until_version`,
+  // and always for that version itself. After these,
+  // `history_entry_index = produced_server_version - sparse_until_version - 1 +
+  //                        sync_history.server_version.size()`
   table sync_history:
     int version_salt (random) (formerly known as server_session_ident)
     link origin_file (references client_files)
     int client_version
     int timestamp
     string changeset
+    int server_version
 
   // Continuous transactions history (one entry per database version (snapshot number), trimmed)
   //
@@ -202,6 +212,10 @@ History representation
         history_entry_index -> sync_history.timestamp
       4 -> binary_bptree_ref sh_changesets:
         history_entry_index -> sync_history.changeset
+      5 -> int_bptree_ref sh_cumul_byte_sizes:
+        history_entry_index -> size of all changesets up to this one
+      6 -> int_bptree_ref sh_server_versions:
+        history_entry_index -> sync_history.server_version
     4 -> binary_bptree_ref ct_history
       Core history_entry_index -> (changeset in Core's format)
     5 -> tagged_int history_byte_size
@@ -223,6 +237,7 @@ History representation
       4 -> int progress_reference_version_salt
     9 -> tagged_int compacted_until_version
    10 -> tagged_int last_compaction_at
+   11 -> tagged_int sparse_until_version
 */
 
 
@@ -762,8 +777,6 @@ auto ServerHistory::do_bootstrap_client_session(SaltedFileIdent client_file_iden
         return BootstrapError::client_file_expired;
     }
 
-    TESSERA_ASSERT_RELEASE(recip_hist_base_version >= m_history_base_version);
-
     // Validate `download_progress`
     version_type current_server_version = get_server_version();
     if (download_progress.server_version > current_server_version)
@@ -780,8 +793,10 @@ auto ServerHistory::do_bootstrap_client_session(SaltedFileIdent client_file_iden
             return BootstrapError::bad_server_version;
     }
     {
+        // There is no salt for a version whose entry has been removed. No client
+        // is at such a version, unless the file was replaced by another one.
         salt_type correct_salt = get_server_version_salt(server_version.version);
-        bool good = (server_version.salt == correct_salt);
+        bool good = (server_version.salt == correct_salt && (correct_salt != 0 || server_version.version == 0));
         if (!good)
             return BootstrapError::bad_server_version_salt;
     }
@@ -832,8 +847,6 @@ bool ServerHistory::fetch_download_info(file_ident_type client_file_ident, Downl
     const_cast<ServerHistory*>(this)->set_group(tr.get());
     ensure_updated(database_version); // Throws
 
-    TESSERA_ASSERT(download_progress.server_version >= m_history_base_version);
-
     std::size_t client_file_index = std::size_t(client_file_ident);
     {
         auto client_type = ClientType(m_acc->cf_client_types.get(client_file_index));
@@ -879,9 +892,8 @@ bool ServerHistory::fetch_download_info(file_ident_type client_file_ident, Downl
     // Set cumulative byte sizes.
     std::int_fast64_t cumulative_byte_size_current_2 = 0;
     std::int_fast64_t cumulative_byte_size_total_2 = 0;
-    if (download_progress_2.server_version > m_history_base_version) {
-        std::size_t begin_ndx = to_size_t(download_progress_2.server_version - m_history_base_version) - 1;
-        cumulative_byte_size_current_2 = m_acc->sh_cumul_byte_sizes.get(begin_ndx);
+    if (std::size_t num_entries = count_entries_until(download_progress_2.server_version)) {
+        cumulative_byte_size_current_2 = m_acc->sh_cumul_byte_sizes.get(num_entries - 1);
         TESSERA_ASSERT(cumulative_byte_size_current_2 >= 0);
     }
     if (m_history_size > 0) {
@@ -938,16 +950,17 @@ std::vector<sync::Changeset> ServerHistory::get_parsed_changesets(version_type b
     const_cast<ServerHistory*>(this)->set_group(rt.get());
     ensure_updated(database_version);
 
-    TESSERA_ASSERT(begin > m_history_base_version);
+    TESSERA_ASSERT(begin > 0);
     if (end == version_type(-1)) {
-        end = m_history_base_version + m_history_size + 1;
+        end = get_server_version() + 1;
     }
     TESSERA_ASSERT(begin <= end);
 
     std::vector<sync::Changeset> changesets;
-    changesets.reserve(std::size_t(end - begin)); // Throws
-    for (version_type version = begin; version < end; ++version) {
-        std::size_t ndx = std::size_t(version - m_history_base_version - 1);
+    std::size_t begin_ndx = count_entries_until(begin - 1);
+    std::size_t end_ndx = count_entries_until(end - 1);
+    changesets.reserve(end_ndx - begin_ndx); // Throws
+    for (std::size_t ndx = begin_ndx; ndx < end_ndx; ++ndx) {
         Changeset changeset;
 
         auto binary = ChunkedBinaryData{m_acc->sh_changesets, ndx};
@@ -958,21 +971,25 @@ std::vector<sync::Changeset> ServerHistory::get_parsed_changesets(version_type b
         changeset.last_integrated_remote_version = m_acc->sh_client_versions.get(ndx);
         changeset.origin_file_ident = m_acc->sh_origin_files.get(ndx);
         changeset.origin_timestamp = m_acc->sh_timestamps.get(ndx);
-        changeset.version = version;
+        changeset.version = get_entry_version(ndx);
         changesets.emplace_back(std::move(changeset));
     }
     return changesets;
 }
 
 
+// It has one entry for each entry of the main history after the base version, as
+// far as there have been any transformations.
 class ServerHistory::ReciprocalHistory : private ArrayParent {
 public:
-    ReciprocalHistory(BPlusTree<ref_type>& cf_recip_hist_refs, std::size_t remote_file_index,
-                      version_type base_version)
-        : m_cf_recip_hist_refs{cf_recip_hist_refs}
+    ReciprocalHistory(const ServerHistory& history, std::size_t remote_file_index)
+        : m_history{history}
+        , m_cf_recip_hist_refs{history.m_acc->cf_recip_hist_refs}
         , m_remote_file_index{remote_file_index}
-        , m_base_version{base_version}
+        , m_base_version{version_type(history.m_acc->cf_rh_base_versions.get(remote_file_index))}
+        , m_base_ndx{history.count_entries_until(m_base_version)}
     {
+        auto& cf_recip_hist_refs = m_cf_recip_hist_refs;
         if (ref_type ref = to_ref(cf_recip_hist_refs.get(remote_file_index))) {
             init(ref);                     // Throws
             m_size = m_changesets->size(); // Relatively expensive
@@ -1020,10 +1037,13 @@ public:
     // ensure_instantiated()).
     bool get(version_type server_version, ChunkedBinaryData& transform) const noexcept
     {
-        TESSERA_ASSERT(m_changesets);
         TESSERA_ASSERT(server_version > m_base_version);
+        return get_by_ndx(m_history.get_entry_ndx(server_version) - m_base_ndx, transform);
+    }
 
-        std::size_t i = std::size_t(server_version - m_base_version - 1);
+    bool get_by_ndx(std::size_t i, ChunkedBinaryData& transform) const noexcept
+    {
+        TESSERA_ASSERT(m_changesets);
         if (i < m_size) {
             ChunkedBinaryData transform_2{*m_changesets, i};
             if (!transform_2.is_null()) {
@@ -1040,7 +1060,7 @@ public:
     {
         TESSERA_ASSERT(m_changesets);
         TESSERA_ASSERT(server_version > m_base_version);
-        std::size_t i = std::size_t(server_version - m_base_version - 1);
+        std::size_t i = m_history.get_entry_ndx(server_version) - m_base_ndx;
         while (m_size <= i) {
             m_changesets->add({}); // Throws
             m_size++;
@@ -1058,21 +1078,32 @@ public:
     void trim(version_type new_base_version)
     {
         TESSERA_ASSERT(new_base_version > m_base_version);
-        std::size_t n = std::size_t(new_base_version - m_base_version);
+        std::size_t new_base_ndx = m_history.count_entries_until(new_base_version);
+        std::size_t n = new_base_ndx - m_base_ndx;
+        m_base_version = new_base_version;
+        m_base_ndx = new_base_ndx;
         if (n >= m_size) {
             if (m_changesets)
                 m_changesets->clear(); // Throws
-            m_base_version = new_base_version;
             m_size = 0;
             return;
         }
         TESSERA_ASSERT(m_changesets);
-        while (n) {
-            m_changesets->erase(0);
-            --n;
-        }
-        m_base_version = new_base_version;
+        for (std::size_t i = 0; i < n; ++i)
+            m_changesets->erase(0); // Throws
         m_size -= n;
+    }
+
+    // Must be called when an entry is removed from the main history
+    void on_history_entry_erased(std::size_t history_entry_ndx)
+    {
+        if (history_entry_ndx < m_base_ndx) {
+            --m_base_ndx;
+        }
+        else if (history_entry_ndx - m_base_ndx < m_size) {
+            m_changesets->erase(history_entry_ndx - m_base_ndx); // Throws
+            --m_size;
+        }
     }
 
     void update_child_ref(std::size_t child_ndx, ref_type new_ref) override final
@@ -1086,9 +1117,12 @@ public:
     }
 
 private:
+    const ServerHistory& m_history;
     BPlusTree<ref_type>& m_cf_recip_hist_refs;
     const std::size_t m_remote_file_index;
     version_type m_base_version;
+    // Number of entries in the main history up to the base version
+    std::size_t m_base_ndx;
     std::size_t m_size = 0;
     util::Optional<BinaryColumn> m_changesets;
 
@@ -1157,8 +1191,7 @@ bool ServerHistory::integrate_remote_changesets(file_ident_type remote_file_iden
     }
     version_type orig_client_version = version_type(m_acc->cf_client_versions.get(remote_file_index));
     version_type recip_hist_base_version = version_type(m_acc->cf_rh_base_versions.get(remote_file_index));
-    ReciprocalHistory recip_hist(m_acc->cf_recip_hist_refs, remote_file_index,
-                                 recip_hist_base_version); // Throws
+    ReciprocalHistory recip_hist(*this, remote_file_index); // Throws
 
     {
         UploadCursor prev_upload_cursor = {orig_client_version, recip_hist_base_version};
@@ -1327,6 +1360,10 @@ void ServerHistory::upgrade_history_schema(int stored_schema_version)
         migrate_to_schema_version_21(); // Throws
         schema_version = 21;
     }
+    if (schema_version < 22) {
+        migrate_to_schema_version_22(); // Throws
+        schema_version = 22;
+    }
     // NOTE: Future migration steps go here.
 
     TESSERA_ASSERT(schema_version == get_server_history_schema_version());
@@ -1371,6 +1408,29 @@ void ServerHistory::migrate_to_schema_version_21()
             last_seen_timestamps.set(i, now); // Throws
         read_versions.add(0);                 // Throws
     }
+}
+
+
+void ServerHistory::migrate_to_schema_version_22()
+{
+    using gf = _impl::GroupFriend;
+    Allocator& alloc = gf::get_alloc(*m_group);
+    ref_type ref = gf::get_history_ref(*m_group);
+    TESSERA_ASSERT(ref != 0);
+    Array root{alloc};
+    gf::set_history_parent(*m_group, root);
+    root.init_from_ref(ref);
+    TESSERA_ASSERT_RELEASE(root.size() == 11);
+    root.add(0); // Throws
+
+    Array sync_history{alloc};
+    sync_history.set_parent(&root, s_sync_history_iip);
+    sync_history.init_from_parent();
+    TESSERA_ASSERT_RELEASE(sync_history.size() == 6);
+    sync_history.add(0); // Throws
+    BPlusTree<int64_t> server_versions{alloc};
+    server_versions.set_parent(&sync_history, s_sh_server_versions_iip);
+    server_versions.create(); // Throws
 }
 
 
@@ -1469,7 +1529,8 @@ void ServerHistory::verify() const
         TESSERA_ASSERT(m_num_client_files == 0);
         TESSERA_ASSERT(m_history_size == 0);
         TESSERA_ASSERT(m_server_version_salt == 0);
-        TESSERA_ASSERT(m_history_base_version == 0);
+        TESSERA_ASSERT(m_sparse_until_version == 0);
+        TESSERA_ASSERT(m_num_sparse_entries == 0);
         TESSERA_ASSERT(m_ct_history_size == 0);
         return;
     }
@@ -1496,11 +1557,11 @@ void ServerHistory::verify() const
     m_acc->sh_timestamps.verify();
     m_acc->sh_changesets.verify();
     m_acc->sh_cumul_byte_sizes.verify();
+    m_acc->sh_server_versions.verify();
     m_acc->ct_history.verify();
 
-    TESSERA_ASSERT(m_history_base_version == m_acc->root.get_as_ref_or_tagged(s_history_base_version_iip).get_as_int());
-    salt_type base_version_salt = m_acc->root.get_as_ref_or_tagged(s_base_version_salt_iip).get_as_int();
-    TESSERA_ASSERT((m_history_base_version == 0) == (base_version_salt == 0));
+    TESSERA_ASSERT(m_acc->root.get_as_ref_or_tagged(s_history_base_version_iip).get_as_int() == 0);
+    TESSERA_ASSERT(m_acc->root.get_as_ref_or_tagged(s_base_version_salt_iip).get_as_int() == 0);
 
     TESSERA_ASSERT(m_acc->cf_ident_salts.size() == m_num_client_files);
     TESSERA_ASSERT(m_acc->cf_client_versions.size() == m_num_client_files);
@@ -1520,7 +1581,7 @@ void ServerHistory::verify() const
     TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.size() == m_history_size);
 
     salt_type server_version_salt =
-        (m_history_size == 0 ? base_version_salt : salt_type(m_acc->sh_version_salts.get(m_history_size - 1)));
+        (m_history_size == 0 ? 0 : salt_type(m_acc->sh_version_salts.get(m_history_size - 1)));
     TESSERA_ASSERT(m_server_version_salt == server_version_salt);
 
     TESSERA_ASSERT(m_local_file_ident > 0 && std::uint_fast64_t(m_local_file_ident) < m_num_client_files);
@@ -1533,6 +1594,15 @@ void ServerHistory::verify() const
         (get_compacted_until_version() != 0 &&
          m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0);
     TESSERA_ASSERT(get_compacted_until_version() <= get_server_version());
+    TESSERA_ASSERT(m_sparse_until_version ==
+                   version_type(m_acc->root.get_as_ref_or_tagged(s_sparse_until_version_iip).get_as_int()));
+    TESSERA_ASSERT(m_sparse_until_version <= get_compacted_until_version());
+    TESSERA_ASSERT(m_num_sparse_entries == m_acc->sh_server_versions.size());
+    TESSERA_ASSERT(m_num_sparse_entries <= m_history_size);
+    for (std::size_t i = 0; i < m_num_sparse_entries; ++i) {
+        TESSERA_ASSERT(get_entry_version(i) > (i == 0 ? 0 : get_entry_version(i - 1)));
+        TESSERA_ASSERT(get_entry_version(i) <= m_sparse_until_version);
+    }
     struct ClientFile {
         version_type last_integrated_client_version;
     };
@@ -1595,7 +1665,7 @@ void ServerHistory::verify() const
     }
 
     // Check client file entries
-    version_type current_server_version = m_history_base_version + m_history_size;
+    version_type current_server_version = get_server_version();
     TESSERA_ASSERT(m_num_client_files >= 2);
     bool found_self = false;
     for (std::size_t i = 0; i < m_num_client_files; ++i) {
@@ -1734,7 +1804,8 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type datab
         // No history schema yet
         m_local_file_ident = g_root_node_file_ident;
         m_num_client_files = 0;
-        m_history_base_version = 0;
+        m_sparse_until_version = 0;
+        m_num_sparse_entries = 0;
         m_history_size = 0;
         m_server_version_salt = 0;
         m_ct_base_version = database_version;
@@ -1779,7 +1850,15 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type datab
     TESSERA_ASSERT(m_acc->cf_locked_server_versions.size() == m_num_client_files);
     TESSERA_ASSERT(!m_acc->cf_read_versions.is_attached() || m_acc->cf_read_versions.size() == m_num_client_files);
 
-    m_history_base_version = version_type(m_acc->root.get_as_ref_or_tagged(s_history_base_version_iip).get_as_int());
+    if (m_acc->sh_server_versions.is_attached()) {
+        m_sparse_until_version =
+            version_type(m_acc->root.get_as_ref_or_tagged(s_sparse_until_version_iip).get_as_int());
+        m_num_sparse_entries = m_acc->sh_server_versions.size();
+    }
+    else {
+        m_sparse_until_version = 0;
+        m_num_sparse_entries = 0;
+    }
     m_history_size = m_acc->sh_changesets.size();
     TESSERA_ASSERT(m_acc->sh_version_salts.size() == m_history_size);
     TESSERA_ASSERT(m_acc->sh_origin_files.size() == m_history_size);
@@ -1787,9 +1866,7 @@ void ServerHistory::update_from_ref_and_version(ref_type ref, version_type datab
     TESSERA_ASSERT(m_acc->sh_timestamps.size() == m_history_size);
     TESSERA_ASSERT(m_acc->sh_cumul_byte_sizes.size() == m_history_size);
 
-    m_server_version_salt =
-        (m_history_size > 0 ? salt_type(m_acc->sh_version_salts.get(m_history_size - 1))
-                            : salt_type(m_acc->root.get_as_ref_or_tagged(s_base_version_salt_iip).get_as_int()));
+    m_server_version_salt = (m_history_size > 0 ? salt_type(m_acc->sh_version_salts.get(m_history_size - 1)) : 0);
 
     m_ct_history_size = m_acc->ct_history.size();
     m_ct_base_version = database_version - m_ct_history_size;
@@ -1829,6 +1906,9 @@ void ServerHistory::Accessors::init_from_ref(ref_type ref)
     sh_timestamps.init_from_parent();             // Throws
     sh_changesets.init_from_parent();             // Throws
     sh_cumul_byte_sizes.init_from_parent();       // Throws
+    // The column is missing until the file has been migrated to schema version 22
+    if (sync_history.size() > s_sh_server_versions_iip)
+        sh_server_versions.init_from_parent();    // Throws
     ct_history.init_from_parent();                // Throws
 
     // Note: If anything throws above, then accessors will be left in an
@@ -1844,7 +1924,7 @@ void ServerHistory::create_empty_history()
 
     TESSERA_ASSERT(m_local_file_ident == g_root_node_file_ident);
     TESSERA_ASSERT(m_num_client_files == 0);
-    TESSERA_ASSERT(m_history_base_version == 0);
+    TESSERA_ASSERT(m_sparse_until_version == 0);
     TESSERA_ASSERT(m_history_size == 0);
     TESSERA_ASSERT(m_server_version_salt == 0);
     TESSERA_ASSERT(m_ct_history_size == 0);
@@ -1920,6 +2000,7 @@ void ServerHistory::Accessors::create()
     sh_timestamps.create();       // Throws
     sh_changesets.create();       // Throws
     sh_cumul_byte_sizes.create(); // Throws
+    sh_server_versions.create();  // Throws
 
     ct_history.create(); // Throws
 
@@ -1930,12 +2011,36 @@ void ServerHistory::Accessors::create()
 
 auto ServerHistory::get_server_version_salt(version_type server_version) const noexcept -> salt_type
 {
-    TESSERA_ASSERT(server_version >= m_history_base_version);
-    if (server_version == m_history_base_version)
-        return salt_type(m_acc->root.get(s_base_version_salt_iip));
-    std::size_t history_entry_index = to_size_t(server_version - m_history_base_version) - 1;
-    TESSERA_ASSERT(history_entry_index < m_history_size);
-    return salt_type(m_acc->sh_version_salts.get(history_entry_index));
+    TESSERA_ASSERT(server_version <= get_server_version());
+    std::size_t num_entries = count_entries_until(server_version);
+    if (num_entries == 0 || get_entry_version(num_entries - 1) != server_version)
+        return 0;
+    return salt_type(m_acc->sh_version_salts.get(num_entries - 1));
+}
+
+
+std::size_t ServerHistory::count_entries_until(version_type server_version) const noexcept
+{
+    TESSERA_ASSERT(server_version <= get_server_version());
+    if (server_version >= m_sparse_until_version)
+        return m_num_sparse_entries + to_size_t(server_version - m_sparse_until_version);
+    std::size_t begin = 0, end = m_num_sparse_entries;
+    while (begin < end) {
+        std::size_t mid = begin + (end - begin) / 2;
+        if (version_type(m_acc->sh_server_versions.get(mid)) <= server_version)
+            begin = mid + 1;
+        else
+            end = mid;
+    }
+    return begin;
+}
+
+
+std::size_t ServerHistory::get_entry_ndx(version_type server_version) const noexcept
+{
+    std::size_t num_entries = count_entries_until(server_version);
+    TESSERA_ASSERT_RELEASE(num_entries != 0 && get_entry_version(num_entries - 1) == server_version);
+    return num_entries - 1;
 }
 
 
@@ -2175,7 +2280,6 @@ void ServerHistory::expire_clients_behind(version_type limit, const CompactionPa
 
 bool ServerHistory::begin_compaction(CompactionState& state, const CompactionParams& params, util::Logger& logger)
 {
-    TESSERA_ASSERT(m_history_base_version == 0);
     version_type compacted_until_version = get_compacted_until_version();
     version_type current_version = get_server_version();
 
@@ -2183,13 +2287,17 @@ bool ServerHistory::begin_compaction(CompactionState& state, const CompactionPar
     const std::uint_fast64_t entry_overhead = 40;
     auto get_size = [&](version_type begin, version_type end) -> std::uint_fast64_t {
         auto cumul_byte_size = [&](version_type version) {
-            return version == 0 ? 0 : m_acc->sh_cumul_byte_sizes.get(std::size_t(version - 1));
+            std::size_t num_entries = count_entries_until(version);
+            return num_entries == 0 ? 0 : m_acc->sh_cumul_byte_sizes.get(num_entries - 1);
         };
-        return std::uint_fast64_t(cumul_byte_size(end) - cumul_byte_size(begin)) + entry_overhead * (end - begin);
+        return std::uint_fast64_t(cumul_byte_size(end) - cumul_byte_size(begin)) +
+               entry_overhead * (count_entries_until(end) - count_entries_until(begin));
     };
 
+    // Versions before 1.1.0 left the empty entries
     bool unfinished = (compacted_until_version != 0 &&
-                       m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0);
+                       (m_acc->root.get_as_ref_or_tagged(s_last_compaction_timestamp_iip).get_as_int() == 0 ||
+                        m_sparse_until_version < compacted_until_version));
 
     // Each compaction reads the whole history, so the time it takes is in
     // proportion to the writes only if there is less and less often one as the
@@ -2218,9 +2326,10 @@ bool ServerHistory::begin_compaction(CompactionState& state, const CompactionPar
     m_acc->root.set(s_last_compaction_timestamp_iip, RefOrTagged::make_tagged(0));   // Throws
 
     state.m_limit = limit;
-    state.m_position = limit;
-    state.m_size_before = get_size(0, limit) - entry_overhead * limit;
-    state.m_compactor = ChangesetCompactor{};
+    state.m_position = count_entries_until(limit);
+    state.m_num_entries_before = state.m_position;
+    state.m_size_before = get_size(0, limit) - entry_overhead * state.m_num_entries_before;
+    state.m_compactor = ChangesetCompactor{params.max_tracked};                        // Throws
     logger.debug("Compacting history up to version %1 of %2", limit, current_version); // Throws
     return true;
 }
@@ -2230,7 +2339,9 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
 {
     TESSERA_ASSERT_RELEASE(state.m_limit == get_compacted_until_version());
 
-    if (state.m_position == 0)
+    bool changes_history = (state.m_position != 0 || m_sparse_until_version < state.m_limit ||
+                            state.m_num_entries_done < m_num_sparse_entries);
+    if (!changes_history)
         return finish_compaction(state, params, logger); // Throws
 
     // A client that was registered after the last step has to have the same
@@ -2239,6 +2350,9 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
     if (find_compaction_limit(params, now) < state.m_limit)
         return false;
     expire_clients_behind(state.m_limit, params, now, logger); // Throws
+
+    if (state.m_position == 0)
+        return finish_compaction(state, params, logger); // Throws
 
     if (state.m_num_pending != 0) {
         modify_changeset(state.m_oldest_version, [&](Changeset& changeset) {
@@ -2255,11 +2369,12 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
     };
 
     std::size_t size = 0;
-    version_type begin_position = state.m_position;
+    std::size_t begin_position = state.m_position;
     while (state.m_position > 0 && size < params.max_step_size &&
            begin_position - state.m_position < params.max_step_entries) {
-        version_type version = state.m_position--;
-        ChunkedBinaryData data = get_changeset(version);
+        std::size_t history_entry_ndx = --state.m_position;
+        version_type version = get_entry_version(history_entry_ndx);
+        ChunkedBinaryData data{m_acc->sh_changesets, history_entry_ndx};
         if (data.size() == 0)
             continue;
         size += data.size();
@@ -2279,6 +2394,8 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
         }
         if (state.m_compactor.compact(changeset, version)) // Throws
             set_changeset(version, changeset);             // Throws
+        if (ChangesetCompactor::has_leftovers(changeset))
+            state.m_leftover_versions.push_back(version); // Throws
         state.m_oldest_version = version;
     }
 
@@ -2289,33 +2406,98 @@ bool ServerHistory::continue_compaction(CompactionState& state, const Compaction
     }
     add_pending(); // Throws
 
-    if (state.m_position > 0)
-        return true;
-    return finish_compaction(state, params, logger); // Throws
+    // The rest is for the next transaction
+    if (state.m_position == 0 && state.m_compactor.next_pass()) {
+        state.m_position = count_entries_until(state.m_limit);
+        state.m_leftover_versions.clear();
+        state.m_num_pending = 0;
+    }
+    return true;
 }
 
 
-// Until this is done, the sums are too large, but never smaller than an earlier
-// one, so they can be used for estimating the progress of a download.
+// Goes from the oldest entry to the newest. Until this is done, the sums are too
+// large, but never smaller than an earlier one, so they can be used for estimating
+// the progress of a download.
 bool ServerHistory::finish_compaction(CompactionState& state, const CompactionParams& params, util::Logger& logger)
 {
-    std::size_t end = std::min(m_history_size, state.m_num_sizes_done + params.max_step_entries);
-    for (std::size_t& i = state.m_num_sizes_done; i < end; ++i) {
+    // A client that is not allowed to upload can have transformations that belong
+    // to entries that will be removed, from when it was.
+    std::vector<std::unique_ptr<ReciprocalHistory>> recip_hists;
+    if (m_sparse_until_version < state.m_limit || state.m_num_entries_done < m_num_sparse_entries) {
+        for (std::size_t i = 0; i < m_num_client_files; ++i) {
+            if (m_acc->cf_recip_hist_refs.get(i) != 0 &&
+                version_type(m_acc->cf_rh_base_versions.get(i)) < state.m_limit)
+                recip_hists.push_back(std::make_unique<ReciprocalHistory>(*this, i)); // Throws
+        }
+    }
+
+    std::size_t& i = state.m_num_entries_done;
+    for (std::size_t n = 0; n < params.max_step_entries && i < m_history_size; ++n) {
+        version_type version = get_entry_version(i);
+        if (version <= state.m_limit) {
+            if (!state.m_leftover_versions.empty() && state.m_leftover_versions.back() == version) {
+                state.m_leftover_versions.pop_back();
+                modify_changeset(version, [&](Changeset& changeset) {
+                    state.m_compactor.remove_leftovers(changeset, version); // Throws
+                });                                                         // Throws
+            }
+            bool is_dense = (i >= m_num_sparse_entries);
+            bool is_empty = (ChunkedBinaryData(m_acc->sh_changesets, i).size() == 0);
+            // The last one stays for its salt. A client can be at this version.
+            if (is_empty && version != state.m_limit) {
+                erase_sync_history_entry(i); // Throws
+                for (const auto& recip_hist : recip_hists)
+                    recip_hist->on_history_entry_erased(i); // Throws
+                continue;
+            }
+            if (is_dense) {
+                m_acc->sh_server_versions.add(std::int_fast64_t(version)); // Throws
+                ++m_num_sparse_entries;
+                m_sparse_until_version = version;
+            }
+        }
         state.m_cumul_byte_size += ChunkedBinaryData(m_acc->sh_changesets, i).size();
         if (m_acc->sh_cumul_byte_sizes.get(i) != state.m_cumul_byte_size)
             m_acc->sh_cumul_byte_sizes.set(i, state.m_cumul_byte_size); // Throws
-        if (i + 1 == state.m_limit)
+        ++i;
+        if (version == state.m_limit) {
             state.m_size_after = std::uint_fast64_t(state.m_cumul_byte_size);
+            state.m_num_entries_after = i;
+        }
     }
-    if (end < m_history_size)
+    m_acc->root.set(s_sparse_until_version_iip, RefOrTagged::make_tagged(m_sparse_until_version)); // Throws
+    if (i < m_history_size)
         return true;
 
     m_acc->root.set(s_last_compaction_timestamp_iip,
                     RefOrTagged::make_tagged(m_context.server_history_get_time())); // Throws
-    logger.info("Compacted history up to version %1 from %2 to %3 bytes", state.m_limit, state.m_size_before,
+    logger.info("Compacted history up to version %1 from %2 entries with %3 bytes to %4 entries with %5 bytes",
+                state.m_limit, state.m_num_entries_before, state.m_size_before, state.m_num_entries_after,
                 state.m_size_after); // Throws
     state = {};
     return true;
+}
+
+
+void ServerHistory::erase_sync_history_entry(std::size_t history_entry_ndx)
+{
+    TESSERA_ASSERT(history_entry_ndx <= m_num_sparse_entries && history_entry_ndx + 1 < m_history_size);
+    version_type version = get_entry_version(history_entry_ndx);
+    m_acc->sh_version_salts.erase(history_entry_ndx);    // Throws
+    m_acc->sh_origin_files.erase(history_entry_ndx);     // Throws
+    m_acc->sh_client_versions.erase(history_entry_ndx);  // Throws
+    m_acc->sh_timestamps.erase(history_entry_ndx);       // Throws
+    m_acc->sh_changesets.erase(history_entry_ndx);       // Throws
+    m_acc->sh_cumul_byte_sizes.erase(history_entry_ndx); // Throws
+    --m_history_size;
+    if (history_entry_ndx < m_num_sparse_entries) {
+        m_acc->sh_server_versions.erase(history_entry_ndx); // Throws
+        --m_num_sparse_entries;
+    }
+    else {
+        m_sparse_until_version = version;
+    }
 }
 
 
@@ -2341,15 +2523,13 @@ void ServerHistory::set_changeset(version_type server_version, const Changeset& 
     BinaryData data{"", 0};
     if (encoder.buffer().size() != 0)
         data = BinaryData{encoder.buffer().data(), encoder.buffer().size()};
-    m_acc->sh_changesets.set(std::size_t(server_version - m_history_base_version - 1), data); // Throws
+    m_acc->sh_changesets.set(get_entry_ndx(server_version), data); // Throws
 }
 
 
 ChunkedBinaryData ServerHistory::get_changeset(version_type server_version) const noexcept
 {
-    TESSERA_ASSERT(server_version > m_history_base_version && server_version <= get_server_version());
-    std::size_t history_entry_ndx = to_size_t(server_version - m_history_base_version) - 1;
-    return ChunkedBinaryData(m_acc->sh_changesets, history_entry_ndx);
+    return ChunkedBinaryData(m_acc->sh_changesets, get_entry_ndx(server_version));
 }
 
 
@@ -2366,14 +2546,12 @@ auto ServerHistory::find_history_entry(file_ident_type remote_file_ident, versio
                                        version_type& last_integrated_remote_version) const noexcept -> version_type
 {
     TESSERA_ASSERT(remote_file_ident != g_root_node_file_ident);
-    TESSERA_ASSERT(begin_version >= m_history_base_version);
     TESSERA_ASSERT(begin_version <= end_version);
-    auto server_version = begin_version;
-    while (server_version < end_version) {
-        ++server_version;
+    std::size_t end_ndx = count_entries_until(end_version);
+    for (std::size_t i = count_entries_until(begin_version); i < end_ndx; ++i) {
         // FIXME: Find a way to avoid dynamically allocating a buffer for, and
         // copying the changeset for all the skipped history entries.
-        HistoryEntry entry_2 = get_history_entry(server_version);
+        HistoryEntry entry_2 = get_history_entry_by_ndx(i);
         bool received_from_client = received_from(entry_2, remote_file_ident);
         if (received_from_client) {
             last_integrated_remote_version = entry_2.remote_version;
@@ -2384,7 +2562,7 @@ auto ServerHistory::find_history_entry(file_ident_type remote_file_ident, versio
         // These changes were not received from the specified client, and the
         // changeset was not empty.
         entry = entry_2;
-        return server_version;
+        return get_entry_version(i);
     }
     return 0;
 }
@@ -2392,8 +2570,12 @@ auto ServerHistory::find_history_entry(file_ident_type remote_file_ident, versio
 
 auto ServerHistory::get_history_entry(version_type server_version) const noexcept -> HistoryEntry
 {
-    TESSERA_ASSERT(server_version > m_history_base_version && server_version <= get_server_version());
-    std::size_t history_entry_ndx = to_size_t(server_version - m_history_base_version) - 1;
+    return get_history_entry_by_ndx(get_entry_ndx(server_version));
+}
+
+
+auto ServerHistory::get_history_entry_by_ndx(std::size_t history_entry_ndx) const noexcept -> HistoryEntry
+{
     auto origin_file = m_acc->sh_origin_files.get(history_entry_ndx);
     auto client_version = m_acc->sh_client_versions.get(history_entry_ndx);
     auto timestamp = m_acc->sh_timestamps.get(history_entry_ndx);
@@ -2453,13 +2635,11 @@ auto ServerHistory::get_history_contents() const -> HistoryContents
         cf.client_type = m_acc->cf_client_types.get(i);
         cf.locked_server_version = m_acc->cf_locked_server_versions.get(i);
         cf.reciprocal_history = {};
-        version_type recip_hist_base_version = version_type(cf.rh_base_version);
-        ReciprocalHistory recip_hist(m_acc->cf_recip_hist_refs, i, recip_hist_base_version); // Throws
+        ReciprocalHistory recip_hist(*this, i); // Throws
         std::size_t recip_hist_size = recip_hist.size();
         for (std::size_t j = 0; j < recip_hist_size; ++j) {
-            version_type version = recip_hist_base_version + i + 1;
             ChunkedBinaryData transform;
-            if (recip_hist.get(version, transform)) {
+            if (recip_hist.get_by_ndx(j, transform)) {
                 transform.copy_to(buffer);
                 cf.reciprocal_history.push_back(std::string{buffer.data(), buffer.size()});
             }

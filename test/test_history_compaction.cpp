@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -228,6 +229,281 @@ using CompactionState = ServerHistory::CompactionState;
 using CompactionParams = ServerHistory::CompactionParams;
 using BootstrapError = ServerHistory::BootstrapError;
 
+// A client without a network connection, for making many changes in little time.
+struct DirectClient {
+    ServerFile& file;
+    ClientReplication* replication;
+    DBRef db;
+    SaltedFileIdent ident;
+    UploadCursor progress = {0, 0};
+
+    DirectClient(ServerFile& file, const std::string& path)
+        : file{file}
+        , db{DB::create(make_client_replication(), path)}
+        , ident{file.register_client()}
+    {
+        replication = static_cast<ClientReplication*>(db->get_replication());
+    }
+
+    // Upload everything that was written, and confirm all that the server has, or
+    // as much as `confirmed_version`
+    bool upload(version_type confirmed_version = 0)
+    {
+        std::vector<ClientHistory::UploadChangeset> changesets;
+        version_type locked_server_version;
+        UploadCursor cursor = progress;
+        version_type end = db->get_version_of_latest_snapshot();
+        while (cursor.client_version < end)
+            replication->get_history().find_uploadable_changesets(cursor, end, changesets, locked_server_version);
+        for (const auto& changeset : changesets) {
+            std::string data;
+            changeset.changeset.copy_to(m_buffer);
+            data.assign(m_buffer.data(), m_buffer.size());
+            version_type server_version = confirmed_version ? confirmed_version : file.get_version().version;
+            progress = {changeset.progress.client_version, server_version};
+            if (!file.upload(ident, progress, &data))
+                return false;
+        }
+        return true;
+    }
+
+private:
+    util::AppendBuffer<char> m_buffer;
+};
+
+
+// However often something is changed, the file has the same size if there is the
+// same data in it.
+TEST(HistoryCompaction_NothingGrows)
+{
+    struct Kind {
+        const char* name;
+        std::function<void(Group&, int)> change;
+    };
+    auto object = [](Group& group) {
+        return group.get_table("class_table")->get_object_with_primary_key(0);
+    };
+    const Kind kinds[] = {
+        {"property",
+         [&](Group& group, int i) {
+             object(group).set("value", i);
+         }},
+        {"increment",
+         [&](Group& group, int) {
+             object(group).add_int("value", 1);
+         }},
+        {"object",
+         [&](Group& group, int i) {
+             TableRef table = group.get_table("class_table");
+             table->create_object_with_primary_key(i + 1);
+             if (i >= 10)
+                 table->get_object_with_primary_key(i - 9).remove();
+         }},
+        {"dictionary",
+         [&](Group& group, int i) {
+             Dictionary dictionary = object(group).get_dictionary("dictionary");
+             dictionary.insert(StringData{util::format("%1", i)}, i);
+             if (i >= 10)
+                 dictionary.erase(StringData{util::format("%1", i - 10)});
+         }},
+        {"set",
+         [&](Group& group, int i) {
+             auto set = object(group).get_set<Mixed>("set");
+             set.insert(Mixed{util::format("%1", i)});
+             if (i >= 10)
+                 set.erase(Mixed{util::format("%1", i - 10)});
+         }},
+        {"set of numbers",
+         [&](Group& group, int i) {
+             auto set = object(group).get_set<Mixed>("set");
+             set.insert(Mixed{i});
+             if (i >= 10)
+                 set.erase(Mixed{i - 10});
+         }},
+        {"list",
+         [&](Group& group, int i) {
+             auto list = object(group).get_list<Int>("list");
+             list.add(i);
+             if (list.size() > 10)
+                 list.remove(0);
+         }},
+        {"increment in embedded object",
+         [&](Group& group, int) {
+             object(group).get_linked_object("child").add_int("value", 1);
+         }},
+        // More than what is remembered at a time, see below
+        {"many objects",
+         [&](Group& group, int i) {
+             group.get_table("class_table")->create_object_with_primary_key(i % 100).set("value", i);
+         }},
+    };
+    for (const Kind& kind : kinds) {
+        SHARED_GROUP_TEST_PATH(server_path);
+        SHARED_GROUP_TEST_PATH(client_path);
+        ServerFile file{server_path};
+        DirectClient client{file, client_path};
+        write(*client.db, [](Transaction& tr) {
+            TableRef child = tr.add_table("class_child", Table::Type::Embedded);
+            child->add_column(type_Int, "value");
+            TableRef table = tr.add_table_with_primary_key("class_table", type_Int, "id");
+            table->add_column(type_Int, "value");
+            table->add_column_dictionary(type_Int, "dictionary");
+            table->add_column_set(type_Mixed, "set");
+            table->add_column_list(type_Int, "list");
+            table->add_column(*child, "child");
+            table->create_object_with_primary_key(0).create_and_set_linked_object(table->get_column_key("child"));
+        });
+        CompactionState state;
+        CompactionParams params;
+        if (kind.name == std::string("many objects"))
+            params.max_tracked = 60;
+        int num_changes = 0;
+        auto make_changes = [&](int end) {
+            while (num_changes < end) {
+                write(*client.db, [&](Transaction& tr) {
+                    kind.change(tr, num_changes);
+                });
+                ++num_changes;
+                if (num_changes % 50 == 0) {
+                    CHECK(client.upload());
+                    while (file.compact(state, params) == CompactionResult::in_progress) {
+                    }
+                }
+            }
+            return file.db->start_read()->get_used_space();
+        };
+        std::size_t size_1 = make_changes(500);
+        std::size_t size_2 = make_changes(2500);
+        test_context.logger->info("%1: %2 bytes, then %3", kind.name, size_1, size_2);
+        if (!CHECK_LESS(size_2, size_1 + 1500))
+            test_context.logger->error("Grows: %1", kind.name);
+        file.check(test_context);
+    }
+}
+
+
+// The server remembers how a client's changes have transformed the history that
+// the client has not confirmed. That must still belong to the same versions when
+// earlier ones are gone, which happens if the client is not allowed to upload for
+// some time.
+TEST(HistoryCompaction_TransformedHistoryOfReadOnlyClient)
+{
+    auto create = [](Group& group) {
+        create_table(group);
+        group.get_table("class_table")->add_column_list(type_Int, "list");
+    };
+    auto get_list = [](const Group& group) {
+        return group.get_table("class_table")->get_object_with_primary_key(0).get_list<Int>("list");
+    };
+    auto insert = [&](DirectClient& client, Int value) {
+        write(*client.db, [&](Group& group) {
+            get_list(group).insert(0, value);
+        });
+    };
+    auto run = [&](ServerFile& file, const std::string& path_1, const std::string& path_2, bool compact) {
+        DirectClient client_1{file, path_1};
+        DirectClient client_2{file, path_2};
+        write(*client_1.db, create);
+        CHECK(client_1.upload());
+        write(*client_2.db, create);
+        CHECK(client_2.upload());
+        for (int i = 0; i < 20; ++i)
+            set_value(*client_1.db, i);
+        CHECK(client_1.upload());
+        version_type read_version = file.get_version().version;
+        for (int i = 0; i < 4; ++i)
+            insert(client_1, i);
+        CHECK(client_1.upload());
+        version_type version_1 = file.get_version().version;
+
+        // This transforms the insertions of the first client
+        for (int i = 10; i < 15; ++i)
+            insert(client_2, i);
+        CHECK(client_2.upload(2));
+        file.record_access(client_2.ident, read_version);
+        insert(client_1, 4);
+        CHECK(client_1.upload(version_1));
+        if (compact) {
+            CompactionState state;
+            CompactionResult result;
+            while ((result = file.compact(state)) == CompactionResult::in_progress) {
+            }
+            CHECK(result == CompactionResult::complete);
+            CHECK_LESS(file.history.get_parsed_changesets(1, read_version + 1).size(), 5);
+        }
+        write(*client_2.db, [&](Group& group) {
+            auto list = get_list(group);
+            list.remove(1);
+            list.set(2, 100);
+        });
+        CHECK(client_2.upload(read_version));
+        file.db->start_read()->verify();
+    };
+    SHARED_GROUP_TEST_PATH(server_path_1);
+    SHARED_GROUP_TEST_PATH(server_path_2);
+    SHARED_GROUP_TEST_PATH(client_path_1);
+    SHARED_GROUP_TEST_PATH(client_path_2);
+    SHARED_GROUP_TEST_PATH(client_path_3);
+    SHARED_GROUP_TEST_PATH(client_path_4);
+    ServerFile file_1{server_path_1};
+    ServerFile file_2{server_path_2};
+    run(file_1, client_path_1, client_path_2, false);
+    run(file_2, client_path_3, client_path_4, true);
+    file_2.check(test_context);
+    ReadTransaction rt_1{file_1.db};
+    ReadTransaction rt_2{file_2.db};
+    CHECK_EQUAL(get_list(rt_1.get_group()).size(), 9);
+    CHECK(compare_groups(rt_1, rt_2, *test_context.logger));
+}
+
+
+// A version stays valid when its entry is removed, and a file from before that was
+// done is caught up with.
+TEST(HistoryCompaction_RemovedEntries)
+{
+    SHARED_GROUP_TEST_PATH(server_path);
+    SHARED_GROUP_TEST_PATH(client_path);
+    ServerFile file{server_path};
+    DirectClient client{file, client_path};
+    CompactionState state;
+    auto compact = [&] {
+        while (file.compact(state) == CompactionResult::in_progress) {
+        }
+    };
+    auto num_entries = [&] {
+        return file.history.get_history_contents().sync_history.size();
+    };
+    write(*client.db, create_table);
+    for (int i = 0; i < 50; ++i)
+        set_value(*client.db, i);
+    CHECK(client.upload());
+    SaltedVersion version = file.get_version();
+    CHECK_EQUAL(version.version, 51);
+    CHECK_EQUAL(num_entries(), 51);
+    compact();
+    // The creation, what was set last before the confirmed version, that version
+    // itself, and the last one
+    CHECK_LESS_EQUAL(num_entries(), 4);
+    CHECK_EQUAL(file.get_version().version, version.version);
+    CHECK_EQUAL(file.get_version().salt, version.salt);
+    CHECK(file.bootstrap(client.ident, version.version) == BootstrapError::no_error);
+    {
+        // It does not matter if there is no entry with that version
+        UploadCursor upload_progress;
+        version_type locked_server_version;
+        util::NullLogger logger;
+        auto error = file.history.bootstrap_client_session(file.register_client(), {0, 0}, {20, 0},
+                                                           ServerHistory::ClientType::regular, upload_progress,
+                                                           locked_server_version, logger);
+        CHECK(error == BootstrapError::bad_server_version_salt);
+    }
+    file.check(test_context);
+    set_value(*client.db, 100);
+    CHECK(client.upload());
+    CHECK_EQUAL(file.get_version().version, version.version + 1);
+    file.check(test_context);
+}
+
 
 // Clients that make conflicting changes, sometimes while offline, and new ones
 // that start with an empty file, while the server compacts all the time.
@@ -367,6 +643,7 @@ TEST(HistoryCompaction_Interrupted)
         CompactionParams params;
         params.max_step_size = 1000;
         params.max_step_entries = 30;
+        params.max_tracked = random.draw_bool() ? 100 : 100'000;
         int num_steps = 0, num_restarts = 0;
         bool new_client = false;
         for (;;) {
@@ -420,13 +697,17 @@ TEST(HistoryCompaction_Interrupted)
 }
 
 
-// One server with more than one file to compact, and few that can be open.
+// One server with more than one file to compact at the same time, and few that can
+// be open. Only one is compacted at a time, and nothing more happens to the others
+// while they wait for their turn.
 TEST(HistoryCompaction_ManyFiles)
 {
     TEST_DIR(server_dir);
     const int num_files = 6;
     ClientServerFixture::Config config;
     config.server_max_open_files = 2;
+    // Reached by none of the files before the last change
+    config.history_compaction_threshold = 20'000;
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
     fixture.start();
     std::vector<std::unique_ptr<DBTestPathGuard>> paths;
@@ -436,7 +717,10 @@ TEST(HistoryCompaction_ManyFiles)
         std::string suffix = util::format(".client_%1.tess", i);
         paths.push_back(std::make_unique<DBTestPathGuard>(get_test_path(test_context.get_test_name(), suffix)));
         dbs.push_back(DB::create(make_client_replication(), std::string(*paths.back())));
-        write(*dbs.back(), create_table);
+        write(*dbs.back(), [](Group& group) {
+            create_table(group);
+            group.get_table("class_table")->add_column(type_String, "text");
+        });
         sessions.push_back(fixture.make_session(dbs.back(), util::format("/test_%1", i)));
     }
     for (int i = 1; i <= 50; ++i) {
@@ -445,14 +729,41 @@ TEST(HistoryCompaction_ManyFiles)
         if (i % 5 == 0)
             wait_for_all(sessions);
     }
-    wait_for_all(sessions);
+    auto count_large_files = [&] {
+        int n = 0;
+        for (int i = 0; i < num_files; ++i) {
+            ServerFile file{fixture.map_virtual_to_real_path(util::format("/test_%1", i))};
+            n += (file.get_history_size() >= 45);
+        }
+        return n;
+    };
+    CHECK_EQUAL(count_large_files(), num_files);
+
+    // The server does not look at a file again right after it has, so one change
+    // may not be enough. If files did not wait for their turn, there would have to
+    // be about as many changes as files.
+    int num_large_files = num_files;
+    for (int i = 0; i < 3 && num_large_files != 0; ++i) {
+        for (DBRef& db : dbs) {
+            write(*db, [&](Group& group) {
+                Obj obj = *group.get_table("class_table")->begin();
+                obj.set("text", StringData{std::string(30'000, char('a' + i))});
+            });
+        }
+        wait_for_all(sessions);
+        for (int j = 0; j < 100 && num_large_files != 0; ++j) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            num_large_files = count_large_files();
+        }
+    }
+    CHECK_EQUAL(num_large_files, 0);
+
     sessions.clear();
     fixture.stop();
     for (int i = 0; i < num_files; ++i) {
         ServerFile file{fixture.map_virtual_to_real_path(util::format("/test_%1", i))};
         file.check(test_context);
         CHECK_EQUAL(get_value(*file.db), 50);
-        CHECK_LESS(file.get_history_size(), 45);
     }
 }
 
@@ -989,6 +1300,36 @@ TEST(HistoryCompaction_MigrateFromSchemaVersion20)
     CHECK_LESS(file.get_history_size(), size_before);
     file.check(test_context);
     CHECK_EQUAL(file.get_version().version, end);
+}
+
+
+// The file was made by version 1.0.0, which had compacted all of it, but left the
+// empty entries and the deletions. 51 values were set, and nine objects created and
+// deleted.
+TEST(HistoryCompaction_MigrateFromSchemaVersion21)
+{
+    SHARED_GROUP_TEST_PATH(path);
+    util::File::copy(get_test_resource_path() + "server_history_schema_21.bin", path);
+    ServerFile file{path};
+    SaltedVersion version = file.get_version();
+    CHECK_EQUAL(version.version, 54);
+    CHECK_EQUAL(file.history.get_history_contents().sync_history.size(), 54);
+    file.check(test_context);
+
+    // It does not wait for more history
+    CompactionState state;
+    CompactionParams params;
+    params.min_size = 1'000'000;
+    CompactionResult result;
+    while ((result = file.compact(state, params)) == CompactionResult::in_progress)
+        file.check(test_context);
+    CHECK(result == CompactionResult::complete);
+    CHECK_LESS_EQUAL(file.history.get_history_contents().sync_history.size(), 5);
+    CHECK_EQUAL(file.get_version().version, version.version);
+    CHECK_EQUAL(file.get_version().salt, version.salt);
+    file.check(test_context);
+    CHECK_EQUAL(get_value(*file.db), 50);
+    CHECK(file.compact(state, params) == CompactionResult::nothing_to_do);
 }
 
 } // unnamed namespace

@@ -75,11 +75,25 @@ struct History {
         oldest = encode(changeset);
     }
 
-    void compact()
+    void compact(ChangesetCompactor compactor = ChangesetCompactor{})
     {
-        ChangesetCompactor compactor;
-        compact(compactor, entries.size(), entries.size());
-        TESSERA_ASSERT(num_pending == 0);
+        do {
+            compact(compactor, entries.size(), entries.size());
+            TESSERA_ASSERT(num_pending == 0);
+        } while (compactor.next_pass());
+        remove_leftovers(compactor, entries.size());
+    }
+
+    // `end` is the number of entries that were passed to the compactor
+    void remove_leftovers(const ChangesetCompactor& compactor, std::size_t end)
+    {
+        for (std::size_t i = 0; i < end; ++i) {
+            Changeset changeset = parse(entries[i]);
+            if (!ChangesetCompactor::has_leftovers(changeset))
+                continue;
+            compactor.remove_leftovers(changeset, i + 1);
+            entries[i] = encode(changeset);
+        }
     }
 
     std::size_t num_instructions() const
@@ -235,6 +249,24 @@ TEST(ChangesetCompactor_DeletedObjects)
     History history = fixture.get_history();
     history.compact();
     CHECK_EQUAL(get_all<Instruction::CreateObject>(history).size(), 1);
+    // Nothing is left that the deletion could delete
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 0);
+    fixture.check(history);
+
+    // The deletion must stay if the older part of the history is not rewritten
+    history = fixture.get_history();
+    ChangesetCompactor compactor;
+    history.compact(compactor, history.entries.size(), 5);
+    fixture.check(history);
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 3);
+
+    // Or if it was forgotten that it was seen
+    history = fixture.get_history();
+    history.compact(compactor = ChangesetCompactor{}, history.entries.size(), 5);
+    compactor.forget();
+    history.num_pending = 0;
+    history.compact(compactor, history.entries.size() - 5, history.entries.size() - 5);
+    history.remove_leftovers(compactor, history.entries.size());
     CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 1);
     fixture.check(history);
 
@@ -245,7 +277,7 @@ TEST(ChangesetCompactor_DeletedObjects)
     history = fixture.get_history();
     history.compact();
     CHECK_EQUAL(get_all<Instruction::CreateObject>(history).size(), 2);
-    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 1);
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 0);
     fixture.check(history);
 }
 
@@ -292,6 +324,160 @@ TEST(ChangesetCompactor_Increments)
     longer.compact();
     CHECK_EQUAL(get_all<Instruction::AddInteger>(longer).size(), 2);
     fixture.check(longer);
+}
+
+TEST(ChangesetCompactor_IncrementsInEmbeddedObjects)
+{
+    Fixture fixture{test_context};
+    ColKey col_number, col_child, col_children, col_dictionary;
+    fixture.write([&](Group& group) {
+        TableRef child = group.add_table("class_child", Table::Type::Embedded);
+        col_number = child->add_column(type_Int, "number");
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col_child = table->add_column(*child, "child");
+        col_children = table->add_column_list(*child, "children");
+        col_dictionary = table->add_column_dictionary(*child, "dictionary");
+        Obj obj = table->create_object_with_primary_key(1);
+        obj.create_and_set_linked_object(col_child);
+        auto list = obj.get_linklist(col_children);
+        list.create_and_insert_linked_object(0);
+        list.create_and_insert_linked_object(1);
+        obj.get_dictionary(col_dictionary).create_and_insert_linked_object("key");
+    });
+    auto increment = [&](int i) {
+        fixture.write([&](Group& group) {
+            Obj obj = *group.get_table("class_a")->begin();
+            obj.get_linked_object(col_child).add_int(col_number, i);
+            auto list = obj.get_linklist(col_children);
+            list.get_object(0).add_int(col_number, 10 * i);
+            list.get_object(1).add_int(col_number, 100 * i);
+            list.move(0, 1);
+            obj.get_dictionary(col_dictionary).get_object("key").add_int(col_number, 1000 * i);
+        });
+    };
+    for (int i = 1; i <= 10; ++i)
+        increment(i);
+    History history = fixture.get_history();
+    CHECK_EQUAL(get_all<Instruction::AddInteger>(history).size(), 40);
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    CHECK_EQUAL(get_all<Instruction::AddInteger>(history).size(), 4);
+
+    // An object that replaces another one starts anew
+    fixture.write([&](Group& group) {
+        Obj obj = *group.get_table("class_a")->begin();
+        obj.create_and_set_linked_object(col_child);
+        obj.get_dictionary(col_dictionary).create_and_insert_linked_object("key");
+    });
+    increment(1);
+    increment(2);
+    history = fixture.get_history();
+    history.compact();
+    fixture.check(history);
+
+    // The same where the old object is not removed first. A single client does not
+    // send that, but it can be left of what several did.
+    history = fixture.get_history();
+    Changeset changeset = parse(history.entries[11]);
+    std::size_t num_removed = 0;
+    for (auto i = changeset.begin(); i != changeset.end();) {
+        auto update = (*i)->get_if<Instruction::Update>();
+        if (update && update->value.type != Instruction::Payload::Type::ObjectValue) {
+            i = changeset.erase_stable(i);
+            ++num_removed;
+        }
+        else {
+            ++i;
+        }
+    }
+    CHECK_NOT_EQUAL(num_removed, 0);
+    history.entries[11] = encode(changeset);
+    SHARED_GROUP_TEST_PATH(path_1);
+    SHARED_GROUP_TEST_PATH(path_2);
+    DBRef db_1 = DB::create(make_in_database_history(), path_1);
+    DBRef db_2 = DB::create(make_in_database_history(), path_2);
+    history.apply(*db_1);
+    history.compact();
+    history.apply(*db_2);
+    ReadTransaction rt_1{db_1};
+    ReadTransaction rt_2{db_2};
+    CHECK(compare_groups(rt_1, rt_2, *test_context.logger));
+}
+
+// When there is too much to remember, the objects are done in several passes.
+TEST(ChangesetCompactor_ManyObjects)
+{
+    Fixture fixture{test_context};
+    const int num_objects = 50;
+    ColKey col, col_list;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column(type_Int, "number");
+        col_list = table->add_column_list(type_Int, "list");
+        for (int i = 0; i < num_objects; ++i)
+            table->create_object_with_primary_key(i);
+    });
+    for (int i = 0; i < 10 * num_objects; i += 5) {
+        fixture.write([&](Group& group) {
+            TableRef table = group.get_table("class_a");
+            for (int j = i; j < i + 5; ++j) {
+                Obj obj = table->get_object_with_primary_key(j % num_objects);
+                obj.set(col, j);
+                auto list = obj.get_list<Int>(col_list);
+                list.add(j);
+                if (list.size() > 2)
+                    list.remove(0);
+                table->create_object_with_primary_key(num_objects + j);
+                if (j >= 5)
+                    table->get_object_with_primary_key(num_objects + j - 5).remove();
+            }
+        });
+    }
+    const History original = fixture.get_history();
+    History history_1 = original;
+    history_1.compact();
+    fixture.check(history_1);
+    // The schema, the objects, and the last values
+    CHECK_EQUAL(history_1.num_instructions(), 3 + num_objects + 3 * num_objects + 5);
+    History history_2 = original;
+    history_2.compact(ChangesetCompactor{100});
+    fixture.check(history_2);
+    CHECK_EQUAL(history_2.num_instructions(), history_1.num_instructions());
+
+    // An object that is too much on its own
+    fixture.write([&](Group& group) {
+        auto list = group.get_table("class_a")->get_object_with_primary_key(7).get_list<Int>(col_list);
+        for (int i = 0; i < 50; ++i)
+            list.add(i);
+    });
+    for (int i = 0; i < 50; ++i) {
+        fixture.write([&](Group& group) {
+            auto list = group.get_table("class_a")->get_object_with_primary_key(7).get_list<Int>(col_list);
+            list.set(i, 2 * i);
+        });
+    }
+    History history_3 = fixture.get_history();
+    history_3.compact(ChangesetCompactor{40});
+    fixture.check(history_3);
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history_3).size(), 0);
+}
+
+// A changeset without objects leaves nothing to forget
+TEST(ChangesetCompactor_NothingTracked)
+{
+    Fixture fixture{test_context};
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        table->add_column(type_Int, "number");
+    });
+    History history = fixture.get_history();
+    std::size_t num_instructions = history.num_instructions();
+    history.compact(ChangesetCompactor{0});
+    fixture.check(history);
+    CHECK_EQUAL(history.num_instructions(), num_instructions);
 }
 
 TEST(ChangesetCompactor_IncrementsOfRemovedColumn)
@@ -505,7 +691,7 @@ TEST(ChangesetCompactor_Sets)
     }
     History history = fixture.get_history();
     history.compact();
-    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 3);
+    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 2);
     fixture.check(history);
 
     // The set keeps the first of two numbers that are equal, so none of these can
@@ -558,8 +744,96 @@ TEST(ChangesetCompactor_Sets)
     history = fixture.get_history();
     CHECK_EQUAL(num_strings(), 20);
     history.compact();
-    CHECK_EQUAL(num_strings(), 1);
+    CHECK_EQUAL(num_strings(), 0);
     fixture.check(history);
+}
+
+// Equal numbers of different types are the same value to a set.
+TEST(ChangesetCompactor_SetsOfNumbers)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_set(type_Mixed, "set");
+        table->create_object_with_primary_key(1);
+    });
+    auto num_instructions = [](const History& history) {
+        return get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size();
+    };
+    const Mixed one[] = {Mixed{1}, Mixed{1.0}, Mixed{1.0f}};
+    auto change = [&](int i) {
+        fixture.write([&](Group& group) {
+            auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col);
+            set.erase(one[(i + 1) % 3]);
+            set.insert(one[i % 3]);
+            set.insert(Mixed{i + 0.5});
+            set.erase(Mixed{i - 0.5});
+        });
+    };
+    for (int i = 0; i < 20; ++i)
+        change(i);
+    History history = fixture.get_history();
+    CHECK_EQUAL(num_instructions(history), 78);
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    history.remove_leftovers(compactor, history.entries.size());
+    CHECK_EQUAL(num_instructions(history), 2);
+    fixture.check(history);
+
+    // With decimal numbers among them, less is removed
+    for (int i = 20; i < 30; ++i) {
+        change(i);
+        fixture.write([&](Group& group) {
+            auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col);
+            set.erase(Mixed{1});
+            set.insert(Mixed{Decimal128{1}});
+            set.insert(Mixed{Decimal128{i}});
+            set.erase(Mixed{i});
+        });
+    }
+    history = fixture.get_history();
+    history.compact();
+    fixture.check(history);
+}
+
+// Of two equal numbers, the set keeps the first one, so a deletion between them
+// decides which one it has.
+TEST(ChangesetCompactor_ReplacedNumberInSet)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_set(type_Mixed, "set");
+        table->create_object_with_primary_key(1);
+    });
+    auto change = [&](auto&& func) {
+        fixture.write([&](Group& group) {
+            func(group.get_table("class_a")->begin()->get_set<Mixed>(col));
+        });
+    };
+    change([](auto set) {
+        set.insert(1.0);
+    });
+    change([](auto set) {
+        set.erase(1);
+    });
+    change([](auto set) {
+        set.insert(1);
+    });
+    History history = fixture.get_history();
+    history.compact();
+    SHARED_GROUP_TEST_PATH(path);
+    DBRef db = DB::create(make_in_database_history(), path);
+    history.apply(*db);
+    ReadTransaction rt{db};
+    auto set = rt.get_group().get_table("class_a")->begin()->get_set<Mixed>("set");
+    if (CHECK_EQUAL(set.size(), 1))
+        CHECK_EQUAL(set.get(0).get_type(), type_Int);
 }
 
 // A list that is much longer than what is remembered of it
@@ -633,6 +907,13 @@ TEST(ChangesetCompactor_RandomHistories)
                 std::size_t n = random.draw_int(std::size_t(1), position);
                 history.compact(compactor, position, n);
                 position -= n;
+                if (position == 0) {
+                    history.num_pending = 0;
+                    if (compactor.next_pass())
+                        position = end;
+                    else
+                        history.remove_leftovers(compactor, end);
+                }
                 good = fixture.check(history);
                 if (random.draw_int_mod(10) == 0)
                     break;

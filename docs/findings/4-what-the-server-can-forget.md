@@ -42,7 +42,8 @@ comes later can make a change redundant. It removes replaced values, everything
 about deleted objects but the last deletion, contents of collections that were
 cleared, and all but the last of a row of increments. Entries can become empty,
 but they stay, so that no version number changes. So a file still grows by a few
-dozen bytes for every change that is uploaded.
+dozen bytes for every change that is uploaded. (Not since 1.1.0, see
+[12-files-that-stop-growing.md](12-files-that-stop-growing.md).)
 
 It does not remove schema changes. In 0.9.0 it did not try to understand lists
 either, so a list that was changed for ever without being cleared or replaced

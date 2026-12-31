@@ -109,10 +109,15 @@ namespace _impl {
 //     direct client.
 //
 //     Added new column `read_versions` to the `client_files` table.
+//
+// 22  Entries that have become empty can be missing from the compacted part of
+//     the history. Added `sparse_until_version`, and the column
+//     `server_versions` in the `sync_history` table, which says what versions
+//     the entries up to there belong to.
 
 constexpr int get_server_history_schema_version() noexcept
 {
-    return 21;
+    return 22;
 }
 
 
@@ -246,6 +251,8 @@ public:
         std::size_t max_step_size = 0x400000; // 4 MiB
         /// The same as a number of history entries, however small they are.
         std::size_t max_step_entries = 10'000;
+        /// How much to remember at a time, see ChangesetCompactor.
+        std::size_t max_tracked = 500'000;
     };
 
     enum class CompactionResult {
@@ -431,8 +438,8 @@ public:
     bool record_client_accesses(const std::vector<ClientAccess>&, std::int_fast64_t granularity_seconds,
                                 sync::VersionInfo& version_info);
 
-    /// Remove redundant instructions from the part of the history that no
-    /// active client needs. This does one transaction, or none. As long as it
+    /// Remove redundant instructions, and then the entries that have become empty,
+    /// from the part of the history that no active client needs. This does one transaction, or none. As long as it
     /// returns CompactionResult::in_progress, there is more to do.
     ///
     /// The part ends at the oldest version that an active client has confirmed.
@@ -470,6 +477,9 @@ public:
     template <class H>
     bool transact(H handler, sync::VersionInfo&);
 
+    /// Get the changesets that produced the versions from \a begin up to, but not
+    /// including \a end, except those that have been removed because nothing was
+    /// left of them (see compact_history()).
     std::vector<sync::Changeset> get_parsed_changesets(version_type begin, version_type end) const;
 
     // History inspection for debugging purposes and for testing the
@@ -555,9 +565,9 @@ private:
     // clang-format off
 
     // Sizes of fixed-size arrays
-    static constexpr int s_root_size = 11;
+    static constexpr int s_root_size = 12;
     static constexpr int s_client_files_size = 9;
-    static constexpr int s_sync_history_size = 6;
+    static constexpr int s_sync_history_size = 7;
     static constexpr int s_upstream_status_size = 8;
     static constexpr int s_partial_sync_size = 5;
     static constexpr int s_schema_versions_size = 4;
@@ -574,6 +584,7 @@ private:
     static constexpr int s_compacted_until_version_iip = 8;   // version
     static constexpr int s_last_compaction_timestamp_iip = 9; // UNIX timestamp (in seconds)
     static constexpr int s_schema_versions_iip = 10;          // ref
+    static constexpr int s_sparse_until_version_iip = 11;     // version
 
     // Slots in root array of `client_files` table
     static constexpr int s_cf_ident_salts_iip = 0;            // column ref
@@ -593,6 +604,7 @@ private:
     static constexpr int s_sh_timestamps_iip = 3;       // column ref
     static constexpr int s_sh_changesets_iip = 4;       // column ref
     static constexpr int s_sh_cumul_byte_sizes_iip = 5; // column_ref
+    static constexpr int s_sh_server_versions_iip = 6;  // column_ref
 
     // Slots in `upstream_status` array
     static constexpr int s_us_client_file_ident_iip = 0;                   // file ident
@@ -645,6 +657,7 @@ private:
         BPlusTree<int64_t> sh_timestamps;
         BinaryColumn sh_changesets;
         BPlusTree<int64_t> sh_cumul_byte_sizes;
+        BPlusTree<int64_t> sh_server_versions;
 
         // Continuous transactions history
         BinaryColumn ct_history;
@@ -693,10 +706,13 @@ private:
     // `m_cf_ident_salts.size()`.
     mutable std::size_t m_num_client_files;
 
-    // Server version produced by the changeset associated with the last entry
-    // in the discarded prefix of the history (Array::sync_history), or zero if
-    // no entries were ever discarded.
-    mutable version_type m_history_base_version;
+    // Up to this version, entries of versions that change nothing can be missing
+    // from the history (Array::sync_history). Each later version has an entry.
+    mutable version_type m_sparse_until_version;
+
+    // Number of history entries up to `m_sparse_until_version`. A cache of
+    // `m_sh_server_versions.size()`.
+    mutable std::size_t m_num_sparse_entries;
 
     // Current number of entries in the history (Array::sync_history). A cache
     // of `m_sh_changesets->size()`.
@@ -731,7 +747,14 @@ private:
     void prepare_for_write();
     void create_empty_history();
     version_type get_server_version() const noexcept;
+    /// Zero if the version is zero or its entry is missing.
     salt_type get_server_version_salt(version_type server_version) const noexcept;
+    version_type get_entry_version(std::size_t history_entry_ndx) const noexcept;
+    /// The number of history entries up to the specified version, which is also
+    /// the index of the first one after it.
+    std::size_t count_entries_until(version_type) const noexcept;
+    /// The entry must exist
+    std::size_t get_entry_ndx(version_type) const noexcept;
     bool is_valid_proxy_file_ident(file_ident_type) const noexcept;
     void add_core_history_entry(BinaryData);
     void add_sync_history_entry(const HistoryEntry&);
@@ -746,6 +769,7 @@ private:
     bool begin_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     bool continue_compaction(CompactionState&, const CompactionParams&, util::Logger&);
     bool finish_compaction(CompactionState&, const CompactionParams&, util::Logger&);
+    void erase_sync_history_entry(std::size_t history_entry_ndx);
     void modify_changeset(version_type, util::FunctionRef<void(sync::Changeset&)>);
     void set_changeset(version_type, const sync::Changeset&);
     ChunkedBinaryData get_changeset(version_type server_version) const noexcept;
@@ -755,6 +779,7 @@ private:
                                     version_type end_version, HistoryEntry&,
                                     version_type& last_integrated_remote_version) const noexcept;
     HistoryEntry get_history_entry(version_type server_version) const noexcept;
+    HistoryEntry get_history_entry_by_ndx(std::size_t history_entry_ndx) const noexcept;
     bool received_from(const HistoryEntry&, file_ident_type remote_file_ident) const noexcept;
 
     SaltedFileIdent allocate_file_ident(file_ident_type proxy_file_ident, ClientType);
@@ -808,6 +833,7 @@ private:
     void fixup_state_and_changesets_for_assigned_file_ident(Transaction&, file_ident_type);
 
     void migrate_to_schema_version_21();
+    void migrate_to_schema_version_22();
     void record_current_schema_version();
     static void record_current_schema_version(Array& schema_versions, version_type snapshot_version);
 };
@@ -839,20 +865,27 @@ private:
     // The history is being compacted up to this version. Zero if it is not
     // being compacted.
     version_type m_limit = 0;
-    // The changesets producing versions after this one, up to `m_limit`, are
-    // done.
-    version_type m_position = 0;
+    // How many of the entries up to `m_limit` have not been passed to the
+    // compactor. These are the oldest ones.
+    std::size_t m_position = 0;
     std::uint_fast64_t m_size_before = 0;
+    std::size_t m_num_entries_before = 0;
     ChangesetCompactor m_compactor;
     // The oldest changeset that was passed to the compactor, or zero, and how
     // many instructions at its beginning are there only until the next step.
     version_type m_oldest_version = 0;
     std::size_t m_num_pending = 0;
-    // When all changesets are done, the byte sizes of this many history entries
-    // have been added up again, and this is their sum.
-    std::size_t m_num_sizes_done = 0;
+    // The versions whose changesets have instructions that will be redundant as
+    // soon as everything older has been passed to the compactor. From the newest
+    // to the oldest.
+    std::vector<version_type> m_leftover_versions;
+    // When all changesets are done, the empty history entries are removed, and
+    // the byte sizes are added up again. This is the number of entries that
+    // remain of those looked at so far, and the sum of their sizes.
+    std::size_t m_num_entries_done = 0;
     std::int_fast64_t m_cumul_byte_size = 0;
     std::uint_fast64_t m_size_after = 0;
+    std::size_t m_num_entries_after = 0;
 
     friend class ServerHistory;
 };
@@ -932,6 +965,7 @@ inline ServerHistory::Accessors::Accessors(Allocator& alloc) noexcept
     , sh_timestamps{alloc}
     , sh_changesets{alloc}
     , sh_cumul_byte_sizes{alloc}
+    , sh_server_versions{alloc}
     , ct_history{alloc}
 {
     client_files.set_parent(&root, s_client_files_iip);
@@ -956,6 +990,7 @@ inline ServerHistory::Accessors::Accessors(Allocator& alloc) noexcept
     sh_timestamps.set_parent(&sync_history, s_sh_timestamps_iip);
     sh_changesets.set_parent(&sync_history, s_sh_changesets_iip);
     sh_cumul_byte_sizes.set_parent(&sync_history, s_sh_cumul_byte_sizes_iip);
+    sh_server_versions.set_parent(&sync_history, s_sh_server_versions_iip);
 
     ct_history.set_parent(&root, s_ct_history_iip);
 }
@@ -977,7 +1012,15 @@ inline void ServerHistory::prepare_for_write()
 // Note: This function can be safely called during or after a transaction.
 inline auto ServerHistory::get_server_version() const noexcept -> version_type
 {
-    return m_history_base_version + m_history_size;
+    return m_sparse_until_version + (m_history_size - m_num_sparse_entries);
+}
+
+inline auto ServerHistory::get_entry_version(std::size_t history_entry_ndx) const noexcept -> version_type
+{
+    TESSERA_ASSERT(history_entry_ndx < m_history_size);
+    if (history_entry_ndx < m_num_sparse_entries)
+        return version_type(m_acc->sh_server_versions.get(history_entry_ndx));
+    return m_sparse_until_version + (history_entry_ndx - m_num_sparse_entries) + 1;
 }
 
 // Note: This function can be safely called during or after a transaction.
