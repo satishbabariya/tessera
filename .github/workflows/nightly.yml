@@ -263,9 +263,9 @@ jobs:
       - name: A stranger can clone this and build it
         run: tools/verify/clean-clone-test.sh
 
-  # docs/stability.md promises that this works with every version since the one below. It
-  # is built from its tag. The unit tests open files that it made, but only here do its
-  # clients, its server and the programs that were built with it run.
+  # docs/stability.md promises that this works with every version since the first one below.
+  # Each is built from its tag. The unit tests open files that 0.13.0 made, but only here do
+  # the clients, the servers and the programs of older versions run. Add each new release.
   older-version:
     name: works with ${{ matrix.version }}
     runs-on: ${{ matrix.os }}
@@ -274,7 +274,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        version: [v0.13.0]
+        version: [v0.13.0, v1.0.0]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { fetch-depth: 0 } # for the older version

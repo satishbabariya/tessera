@@ -41,7 +41,9 @@ tools/verify/authorization-end-to-end.sh build.release
 tools/verify/survives-a-hard-kill.sh build.release
 tools/verify/consumer-smoke-test.sh build.release
 tools/verify/clean-clone-test.sh
-tools/verify/works-with-older-version.sh build.release v0.13.0
+for v in v0.13.0 v1.0.0; do # the versions in .github/workflows/nightly.yml, job older-version
+  tools/verify/works-with-older-version.sh build.release "$v"
+done
 ```
 
 The loop is deliberate. This list named five checks when there were five, and
@@ -354,6 +356,13 @@ the code, re-run the failed jobs. It refuses a tag that is not the version in `d
 ```sh
 gh release view v0.1.0 --json assets --jq '.assets[].name'
 ```
+
+## Add the release to the compatibility test
+
+Once the tag exists, add it to `version` in the `older-version` job of
+`.github/workflows/nightly.yml`, and to the list under "Before tagging". From then on,
+every night checks that the next version still works with it, as
+[docs/stability.md](stability.md) promises.
 
 ## What 0.1.0 does not promise
 
