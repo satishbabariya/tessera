@@ -103,6 +103,8 @@ ProcessInitialization g_process_initialization;
 std::error_code make_winsock_error_code(int error_code)
 {
     switch (error_code) {
+        case WSAEADDRINUSE:
+            return make_basic_system_error_code(EADDRINUSE);
         case WSAEAFNOSUPPORT:
             return make_basic_system_error_code(EAFNOSUPPORT);
         case WSAEINVAL:

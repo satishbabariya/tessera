@@ -13,6 +13,7 @@
 // the server itself, reintroduced at the command line. So it must be asked for
 // by name.
 
+#include <tessera/sync/server/command_line.hpp>
 #include <tessera/sync/server/server.hpp>
 #include <tessera/sync/server/crypto_server.hpp>
 #include <tessera/util/logger.hpp>
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -81,6 +83,48 @@ bool parse_log_level(const std::string& s, util::Logger::Level& out)
     return false;
 }
 
+#ifdef _WIN32
+
+std::mutex g_mutex;
+sync::Server* g_server = nullptr; // Protected by g_mutex
+
+// Windows calls this on a thread of its own, so it may take locks.
+BOOL WINAPI stop_on_console_event(DWORD event)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_server)
+            return FALSE; // Not running yet, or not any more: end the process
+        g_server->stop();
+    }
+    // Windows ends the process when this returns from one of these, or after a few seconds
+    // if it does not. main() returns before that, which ends the process too.
+    if (event == CTRL_CLOSE_EVENT || event == CTRL_LOGOFF_EVENT || event == CTRL_SHUTDOWN_EVENT)
+        Sleep(INFINITE);
+    return TRUE;
+}
+
+// Stops the server on Ctrl+C, on Ctrl+Break, and when its window is closed.
+class StopOnConsoleEvent {
+public:
+    StopOnConsoleEvent(sync::Server& server)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_server = &server;
+        }
+        if (!SetConsoleCtrlHandler(stop_on_console_event, TRUE))
+            throw std::runtime_error("Could not handle Ctrl+C");
+    }
+    ~StopOnConsoleEvent()
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_server = nullptr;
+    }
+};
+
+#else
+
 sync::Server* g_server = nullptr;
 
 // Signals are handled on a thread of their own rather than in a handler.
@@ -97,10 +141,13 @@ void wait_for_signal_then_stop()
         g_server->stop();
 }
 
+#endif
+
 } // unnamed namespace
 
 int main(int argc, char** argv)
 {
+    _impl::Utf8Arguments utf8_arguments(argc, argv);
     std::string root, listen_address = "localhost", listen_port = "7800";
     std::string tls_cert_path, tls_key_path;
     std::vector<std::string> public_key_paths;
@@ -214,6 +261,7 @@ int main(int argc, char** argv)
         return 2;
     }
 
+#ifndef _WIN32
     // Block the signals before any thread exists, so every thread inherits the
     // mask and only the waiter below receives them.
     sigset_t set;
@@ -224,6 +272,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "%s: could not block signals\n", argv[0]);
         return 1;
     }
+#endif
 
     try {
         auto logger = std::make_shared<util::StderrLogger>();
@@ -248,11 +297,17 @@ int main(int argc, char** argv)
         sync::Server server(root, util::none, std::move(config));
         for (const std::string& path : public_key_paths)
             server.add_public_key(sync::PKey::load_public(path));
-        g_server = &server;
         server.start();
         logger->info("Listening on %1:%2 (%3)", listen_address, server.listen_endpoint().port(),
                      tls ? "TLS" : "no TLS");
 
+#ifdef _WIN32
+        {
+            StopOnConsoleEvent stop_on_console_event(server);
+            server.run();
+        }
+#else
+        g_server = &server;
         std::thread signals(wait_for_signal_then_stop);
         try {
             server.run();
@@ -264,6 +319,7 @@ int main(int argc, char** argv)
             throw;
         }
         signals.join();
+#endif
         logger->info("Stopped");
         return 0;
     }

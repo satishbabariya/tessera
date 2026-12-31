@@ -16,15 +16,33 @@
 
 #include <tessera/sync/server/access_control.hpp>
 #include <tessera/sync/server/access_token.hpp>
+#include <tessera/sync/server/command_line.hpp>
 #include <tessera/sync/server/crypto_server.hpp>
 #include <tessera/sync/server/permissions.hpp>
 #include <tessera/util/base64.hpp>
 #include <tessera/util/buffer.hpp>
+#include <tessera/util/config.h>
+#include <tessera/util/file.hpp>
+#include <tessera/util/scope_exit.hpp>
+
+#if TESSERA_HAVE_OPENSSL
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
+#endif
+
+#ifdef _WIN32
+#include <sddl.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -37,6 +55,9 @@ void usage(const char* argv0)
 {
     std::fprintf(stderr,
                  "usage: %s --key PRIVATE.pem --identity NAME [options]\n"
+#if TESSERA_HAVE_OPENSSL
+                 "       %s --generate-keys PRIVATE.pem PUBLIC.pem\n"
+#endif
                  "\n"
                  "Mints an access token for a Tessera sync server. The server verifies it\n"
                  "against the matching public key, the one given to --public-key.\n"
@@ -52,10 +73,18 @@ void usage(const char* argv0)
                  "  --verify PUB.pem   after signing, verify against this public key and\n"
                  "                     print what the server would see\n"
                  "\n"
+#if TESSERA_HAVE_OPENSSL
+                 "  --generate-keys PRIVATE.pem PUBLIC.pem\n"
+                 "                     make a new key pair instead of a token. Neither file may\n"
+                 "                     exist. Keep the private one to yourself: whoever has it\n"
+                 "                     can make tokens. The server needs only the public one\n",
+                 argv0, argv0);
+#else
                  "Generate a key pair with openssl:\n"
                  "  openssl genrsa -out private.pem 2048\n"
                  "  openssl rsa -in private.pem -pubout -out public.pem\n",
                  argv0);
+#endif
 }
 
 // The names the server's own parser accepts, so that a token this tool emits
@@ -90,11 +119,87 @@ std::string to_base64(const char* data, std::size_t size)
     return out;
 }
 
+#if TESSERA_HAVE_OPENSSL
+// Creates a file that nobody but its owner and, on Windows, administrators can read. It
+// is that from the start, not after somebody had the time to open it.
+void create_private_file(util::File& file, const std::string& path)
+{
+#ifdef _WIN32
+    int size = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    std::wstring wide_path(std::size_t(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wide_path.data(), size);
+
+    // Inherit nothing from the directory; all access for the owner and administrators
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)(A;;FA;;;BA)", SDDL_REVISION_1,
+                                                              &attributes.lpSecurityDescriptor, nullptr))
+        throw std::runtime_error("Could not restrict access to " + path);
+    HANDLE handle =
+        CreateFileW(wide_path.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LocalFree(attributes.lpSecurityDescriptor);
+    if (handle == INVALID_HANDLE_VALUE)
+        throw std::runtime_error("Could not create " + path);
+    CloseHandle(handle);
+    file.open(path, util::File::access_ReadWrite, util::File::create_Never, 0);
+#else
+    mode_t mask = ::umask(S_IRWXG | S_IRWXO);
+    auto restore = util::make_scope_exit([&]() noexcept {
+        ::umask(mask);
+    });
+    file.open(path, util::File::access_ReadWrite, util::File::create_Must, 0);
+#endif
+}
+
+// Windows has no openssl program, so without this somebody who downloads the server
+// could not make the key that it asks for.
+void generate_keys(const std::string& private_path, const std::string& public_path)
+{
+    // Checked before anything is written, so that a mistake does not leave half a pair
+    if (private_path == public_path)
+        throw std::runtime_error("The two keys need a file each");
+    for (const std::string& path : {private_path, public_path}) {
+        if (util::File::exists(path))
+            throw std::runtime_error(path + " exists already, and is not overwritten");
+    }
+
+    std::unique_ptr<EVP_PKEY, void (*)(EVP_PKEY*)> key(EVP_RSA_gen(2048), EVP_PKEY_free);
+    std::unique_ptr<BIO, void (*)(BIO*)> private_pem(BIO_new(BIO_s_mem()), BIO_free_all);
+    std::unique_ptr<BIO, void (*)(BIO*)> public_pem(BIO_new(BIO_s_mem()), BIO_free_all);
+    if (!key || !private_pem || !public_pem ||
+        PEM_write_bio_PrivateKey(private_pem.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1 ||
+        PEM_write_bio_PUBKEY(public_pem.get(), key.get()) != 1)
+        throw sync::CryptoError("Could not generate a key pair");
+
+    auto save = [](util::File& file, BIO* pem) {
+        char* data = nullptr;
+        long size = BIO_get_mem_data(pem, &data);
+        file.write(0, data, std::size_t(size));
+    };
+    {
+        util::File file;
+        create_private_file(file, private_path);
+        save(file, private_pem.get());
+    }
+    try {
+        util::File file;
+        file.open(public_path, util::File::access_ReadWrite, util::File::create_Must, 0);
+        save(file, public_pem.get());
+    }
+    catch (...) {
+        // Nobody has used this key, and it would be in the way of the next attempt
+        util::File::try_remove(private_path);
+        throw;
+    }
+}
+#endif
+
 } // unnamed namespace
 
 int main(int argc, char** argv)
 {
+    _impl::Utf8Arguments utf8_arguments(argc, argv);
     std::string key_path, identity, path, verify_path;
+    std::string generate_private_path, generate_public_path;
     std::string access = "download,upload";
     std::int64_t expires_in = -1;
 
@@ -113,6 +218,12 @@ int main(int argc, char** argv)
         else if (arg == "--path")       path = value("--path");
         else if (arg == "--expires-in") expires_in = std::stoll(value("--expires-in"));
         else if (arg == "--verify")     verify_path = value("--verify");
+#if TESSERA_HAVE_OPENSSL
+        else if (arg == "--generate-keys") {
+            generate_private_path = value("--generate-keys");
+            generate_public_path = value("--generate-keys");
+        }
+#endif
         else if (arg == "-h" || arg == "--help") { usage(argv[0]); return 0; }
         else {
             std::fprintf(stderr, "%s: unrecognised argument '%s'\n", argv[0], arg.c_str());
@@ -120,6 +231,18 @@ int main(int argc, char** argv)
             return 2;
         }
     }
+#if TESSERA_HAVE_OPENSSL
+    if (!generate_private_path.empty()) {
+        try {
+            generate_keys(generate_private_path, generate_public_path);
+            return 0;
+        }
+        catch (const std::exception& e) {
+            std::fprintf(stderr, "%s: %s\n", argv[0], e.what());
+            return 1;
+        }
+    }
+#endif
     if (key_path.empty() || identity.empty()) {
         std::fprintf(stderr, "%s: --key and --identity are required\n", argv[0]);
         usage(argv[0]);

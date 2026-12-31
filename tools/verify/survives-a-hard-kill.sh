@@ -14,17 +14,10 @@ set -euo pipefail
 BUILD="${1:-build.ossl}"
 cd "$(dirname "$0")/../.."
 
-pick() { [ -x "$1" ] && echo "$1" || echo "$2"; }
-SRV=$(pick "$BUILD/src/tessera/sync/server/tessera-sync-server" \
-           "$BUILD/src/tessera/sync/server/tessera-sync-server-dbg")
-TK=$(pick "$BUILD/src/tessera/sync/server/tessera-token" \
-          "$BUILD/src/tessera/sync/server/tessera-token-dbg")
-LT=$(pick "$BUILD/test/benchmark-sync/tessera-load-test" \
-          "$BUILD/test/benchmark-sync/tessera-load-test-dbg")
-
-for b in "$SRV" "$TK" "$LT"; do
-    [ -x "$b" ] || { echo "SKIP: $b not built"; exit 0; }
-done
+SRV=$(tools/verify/server-binary.sh "$BUILD" tessera-sync-server) &&
+    TK=$(tools/verify/server-binary.sh "$BUILD" tessera-token) &&
+    LT=$(tools/verify/server-binary.sh "$BUILD" tessera-load-test) ||
+    { echo "SKIP: not built"; exit 0; }
 command -v openssl > /dev/null || { echo "SKIP: openssl not on PATH"; exit 0; }
 
 # The load test must accept the flags this script passes it. When it does not,
@@ -54,13 +47,30 @@ require_flags() {
 }
 require_flags --converge --key-base
 
-WORK=$(mktemp -d)
-trap 'pkill -f "$(basename "$SRV")" 2> /dev/null || true; rm -rf "$WORK"' EXIT
+# Git's bash on Windows rewrites arguments that look like paths, such as /allowed and
+# some tokens, to paths below its own directory. Without that, the programs need paths
+# that Windows knows. They also end lines with a carriage return.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+make_temp_dir() {
+    if command -v cygpath > /dev/null; then cygpath -m "$(mktemp -d)"; else mktemp -d; fi
+}
+mint() { "$TK" --key "$@" | tr -d '\r'; }
+
+WORK=$(make_temp_dir)
+SERVER_PID=""
+cleanup() {
+    if [ -n "$SERVER_PID" ]; then
+        kill -9 "$SERVER_PID" 2> /dev/null || true
+        wait "$SERVER_PID" 2> /dev/null || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
 
 mkdir -p "$WORK/srv"
 openssl genrsa -out "$WORK/private.pem" 2048 2> /dev/null
 openssl rsa -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2> /dev/null
-TOKEN=$("$TK" --key "$WORK/private.pem" --identity crash --expires-in 7200)
+TOKEN=$(mint "$WORK/private.pem" --identity crash --expires-in 7200)
 
 # Client invocations are bounded. A sync client that cannot get what it needs
 # does not fail -- it retries, by design, because the server it wants may be
@@ -94,7 +104,7 @@ start_server() {
 
 WROTE=200
 start_server "$WORK/first.log"
-dir=$(mktemp -d)
+dir=$(make_temp_dir)
 run_bounded 90 "$dir/out" \
     "$LT" --root "$dir" --port "$PORT" --clients 4 --transactions 50 --token "$TOKEN" || {
     echo "FAIL: could not write the first $WROTE rows"; tail -5 "$dir/out"; exit 1
@@ -115,7 +125,7 @@ fi
 
 # A key base well clear of the first run, so this inserts rather than rewriting
 # what is being checked for.
-dir=$(mktemp -d)
+dir=$(make_temp_dir)
 run_bounded 90 "$dir/out" \
     "$LT" --root "$dir" --port "$PORT" --clients 1 --transactions 1 --token "$TOKEN" \
     --key-base 999000000 --converge || {

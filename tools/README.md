@@ -34,6 +34,9 @@ structural violation should not wait on a build.
 | `check-install-surface.sh` | the installed headers are exactly `install-surface.txt`; it names what appeared or disappeared |
 | `check-surface-is-reachable.sh` | every installed header is reachable from a declared entry point in `api-entry-points.txt`, and every entry point compiles on its own |
 | `verify/survives-a-hard-kill.sh` | SIGKILL the server mid-life; the rows it acknowledged are still there and it reopens its directory |
+| `package-windows-server.sh` | makes the Windows server download; fails if a program needs a library that Windows does not have |
+| `verify/windows-server-test.py` | the Windows server download works as `docs/windows-server.md` says, including when Windows starts it |
+| `verify/server-binary.sh` | resolves the path of the server, the token tool and the load test across platforms |
 | `verify/consumer-smoke-test.sh` | the installed package is consumable and exports the documented targets |
 | `verify/test-binary.sh` | resolves a test binary's path across platforms; used by the workflows |
 

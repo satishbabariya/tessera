@@ -29,6 +29,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <set>
 #include <string>
 #include <condition_variable>
 #include <mutex>
@@ -113,7 +115,8 @@ private:
 
 int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
                    const std::shared_ptr<util::Logger>& logger, Latch& everyone_uploaded,
-                   std::vector<std::size_t>& seen, std::vector<std::int64_t>& checksum)
+                   std::vector<std::size_t>& seen, std::vector<std::int64_t>& checksum,
+                   std::vector<std::map<std::int64_t, std::int64_t>>& values)
 {
     try {
         std::string path = opt.root + "/client" + std::to_string(index) + ".tess";
@@ -208,8 +211,10 @@ int run_one_client(const Options& opt, int index, std::atomic<int>& failures,
             if (table) {
                 ColKey payload = table->get_column_key("payload");
                 if (payload) {
-                    for (auto& obj : *table)
+                    for (auto& obj : *table) {
                         sum += obj.get<std::int64_t>(payload);
+                        values[std::size_t(index)][obj.get_primary_key().get_int()] = obj.get<std::int64_t>(payload);
+                    }
                 }
             }
             checksum[std::size_t(index)] = sum;
@@ -303,9 +308,11 @@ int main(int argc, char** argv)
     Latch everyone_uploaded{opt.clients};
     std::vector<std::size_t> seen(std::size_t(opt.clients), 0);
     std::vector<std::int64_t> checksum(std::size_t(opt.clients), 0);
+    std::vector<std::map<std::int64_t, std::int64_t>> values(std::size_t(opt.clients), std::map<std::int64_t, std::int64_t>{});
     for (int i = 0; i < opt.clients; ++i)
         threads.emplace_back([&, i] {
-            committed += run_one_client(opt, i, failures, logger, everyone_uploaded, seen, checksum);
+            committed += run_one_client(opt, i, failures, logger, everyone_uploaded, seen, checksum,
+                                        values);
         });
     for (auto& t : threads)
         t.join();
@@ -328,6 +335,24 @@ int main(int argc, char** argv)
                 std::fprintf(stderr,
                              "clients disagree on values: client 0 sums %lld, client %zu sums %lld\n",
                              (long long)first_sum, i, (long long)checksum[i]);
+                // Which ones, as the sums do not say whether a client misses
+                // changes or has decided a conflict in another way.
+                std::set<std::int64_t> keys;
+                for (auto& client_values : values) {
+                    for (auto& [key, value] : client_values)
+                        keys.insert(key);
+                }
+                for (auto key : keys) {
+                    std::fprintf(stderr, "  key %lld:", (long long)key);
+                    for (auto& client_values : values) {
+                        auto it = client_values.find(key);
+                        if (it == client_values.end())
+                            std::fprintf(stderr, " -");
+                        else
+                            std::fprintf(stderr, " %lld", (long long)it->second);
+                    }
+                    std::fprintf(stderr, "\n");
+                }
                 ++failures;
                 break;
             }

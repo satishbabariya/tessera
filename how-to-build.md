@@ -218,7 +218,7 @@ the static libraries (`libtessera`, `libtessera-sync`, `libtessera-server`,
 library for C and other languages (`libtessera-c`, see
 [docs/c-interface.md](docs/c-interface.md)), the command-line tools, and a CMake
 package. `tessera-sync-server` and
-`tessera-token` are among the tools except on Windows and in a
+`tessera-token` are among the tools except in a
 `TESSERA_BUILD_LIB_ONLY` build; `tessera-token` also needs OpenSSL or Apple's
 crypto. A consumer writes
 

@@ -24,16 +24,10 @@ set -euo pipefail
 BUILD="${1:-build.ossl}"
 cd "$(dirname "$0")/../.."
 
-SRV="$BUILD/src/tessera/sync/server/tessera-sync-server"
-[ -x "$SRV" ] || SRV="$BUILD/src/tessera/sync/server/tessera-sync-server-dbg"
-TK="$BUILD/src/tessera/sync/server/tessera-token"
-[ -x "$TK" ] || TK="$BUILD/src/tessera/sync/server/tessera-token-dbg"
-LT="$BUILD/test/benchmark-sync/tessera-load-test"
-[ -x "$LT" ] || LT="$BUILD/test/benchmark-sync/tessera-load-test-dbg"
-
-for b in "$SRV" "$TK" "$LT"; do
-    [ -x "$b" ] || { echo "SKIP: $b not built"; exit 0; }
-done
+SRV=$(tools/verify/server-binary.sh "$BUILD" tessera-sync-server) &&
+    TK=$(tools/verify/server-binary.sh "$BUILD" tessera-token) &&
+    LT=$(tools/verify/server-binary.sh "$BUILD" tessera-load-test) ||
+    { echo "SKIP: not built"; exit 0; }
 command -v openssl > /dev/null || { echo "SKIP: openssl not on PATH"; exit 0; }
 
 # The load test must accept the flags this script passes it. When it does not,
@@ -63,10 +57,22 @@ require_flags() {
 }
 require_flags --contend --converge --tls --tls-trust
 
-WORK=$(mktemp -d)
+# Git's bash on Windows rewrites arguments that look like paths, such as /allowed and
+# some tokens, to paths below its own directory. Without that, the programs need paths
+# that Windows knows. They also end lines with a carriage return.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+make_temp_dir() {
+    if command -v cygpath > /dev/null; then cygpath -m "$(mktemp -d)"; else mktemp -d; fi
+}
+mint() { "$TK" --key "$@" | tr -d '\r'; }
+
+WORK=$(make_temp_dir)
 SERVER_PID=""
 cleanup() {
-    [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null || true
+    if [ -n "$SERVER_PID" ]; then
+        kill "$SERVER_PID" 2> /dev/null || true
+        wait "$SERVER_PID" 2> /dev/null || true
+    fi
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -80,10 +86,10 @@ for name in next stranger; do
     openssl rsa -in "$WORK/$name.pem" -pubout -out "$WORK/$name-public.pem" 2> /dev/null
 done
 
-SCOPED=$("$TK" --key "$WORK/private.pem" --identity scoped --path /allowed --expires-in 3600)
-NEXT=$("$TK" --key "$WORK/next.pem" --identity next --expires-in 3600)
-STRANGER=$("$TK" --key "$WORK/stranger.pem" --identity stranger --expires-in 3600)
-READONLY=$("$TK" --key "$WORK/private.pem" --identity readonly --access download --expires-in 3600)
+SCOPED=$(mint "$WORK/private.pem" --identity scoped --path /allowed --expires-in 3600)
+NEXT=$(mint "$WORK/next.pem" --identity next --expires-in 3600)
+STRANGER=$(mint "$WORK/stranger.pem" --identity stranger --expires-in 3600)
+READONLY=$(mint "$WORK/private.pem" --identity readonly --access download --expires-in 3600)
 
 # Port 0 lets the OS choose, so this cannot collide with anything else on the
 # machine. The server prints what it got.
@@ -104,7 +110,7 @@ done
 # permitted client finishes quickly and exits 0. Nothing is timed.
 permitted() {
     local path="$1" token="$2" dir status=0
-    dir=$(mktemp -d)
+    dir=$(make_temp_dir)
     "$LT" --root "$dir" --port "$PORT" --path "$path" --clients 1 --transactions 2 \
           --token "$token" > "$dir/out" 2>&1 || status=$?
     rm -rf "$dir"
@@ -121,7 +127,7 @@ permitted() {
 # DNS-dependent test.
 refused_with() {
     local path="$1" token="$2" pattern="$3" dir pid found=1
-    dir=$(mktemp -d)
+    dir=$(make_temp_dir)
     "$LT" --root "$dir" --port "$PORT" --path "$path" --clients 1 --transactions 2 \
           --token "$token" > /dev/null 2>&1 &
     pid=$!
@@ -176,7 +182,7 @@ fi
 # Expiry. Minted with a one-second life and used after it, so this is the token
 # being past its expiry rather than malformed -- the server distinguishes them
 # and says which, and the assertion is on that wording.
-EXPIRED=$("$TK" --key "$WORK/private.pem" --identity shortlived --expires-in 1)
+EXPIRED=$(mint "$WORK/private.pem" --identity shortlived --expires-in 1)
 sleep 2
 if refused_with /expiry "$EXPIRED" "The access token has expired"; then
     say "a token past its expiry" "refused"
@@ -188,7 +194,7 @@ fi
 # so the merge engine has to reconcile them and the clients have to end up
 # holding the same thing. A convergence test where each client owns a disjoint
 # range never reaches that case, which is the one the engine exists for.
-contend_dir=$(mktemp -d)
+contend_dir=$(make_temp_dir)
 if "$LT" --root "$contend_dir" --port "$PORT" --clients 4 --transactions 20 \
          --token "$SCOPED" --path /allowed --contend --converge > "$contend_dir/out" 2>&1; then
     say "four clients contending on one key range" \
@@ -276,13 +282,13 @@ if [ -r "$TLS_CERT" ] && [ -r "$TLS_KEY" ] && [ -r "$TLS_TRUST" ]; then
 
     grep -q '(TLS)' "$WORK/tls.log" || { echo "FAIL: the server did not report TLS"; exit 1; }
 
-    ANY=$("$TK" --key "$WORK/private.pem" --identity tls --expires-in 3600)
+    ANY=$(mint "$WORK/private.pem" --identity tls --expires-in 3600)
     # Bounded, because a client that cannot verify the chain does not fail --
     # it retries the handshake forever. Handing it the signing CA instead of the
     # root CA did exactly that, and an unbounded run would spend the job's whole
     # step timeout on it and then report a timeout rather than a bad trust
     # anchor. `timeout` is not on macOS by default, so this is done by hand.
-    tlsdir=$(mktemp -d)
+    tlsdir=$(make_temp_dir)
     "$LT" --root "$tlsdir" --port "$TLS_PORT" --clients 2 --transactions 5 \
           --token "$ANY" --tls --tls-trust "$TLS_TRUST" --converge > "$tlsdir/out" 2>&1 &
     tlspid=$!

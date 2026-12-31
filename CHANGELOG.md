@@ -79,6 +79,13 @@ client's file, and are uploaded after the upgrade.
 
 ### Enhancements
 
+* **A server for Windows that you can download and run.** Each release has
+  `tessera-server-<version>-windows-x64.zip` attached, with `tessera-sync-server.exe`,
+  `tessera-token.exe` and a guide. Nothing else has to be installed. See
+  [docs/windows-server.md](docs/windows-server.md).
+* `tessera-token --generate-keys PRIVATE.pem PUBLIC.pem` makes the key pair that the
+  server and `tessera-token` need, so that you do not need the `openssl` program. Builds
+  that use Apple's crypto do not have it.
 * **Tessera has a C interface, so other languages can use it.** The shared library
   `tessera-c` (`Tessera::C` in CMake, `tessera-c` in pkg-config) has the database, live
   queries, change notifications and sync, in 166 functions with one header,
@@ -90,6 +97,18 @@ client's file, and are uploaded after the upgrade.
 
 ### Fixed
 
+* **Optimized builds with a recent Visual Studio merged wrongly.** After conflicting
+  changes, clients ended with different data. The cause is a bug in Microsoft's compiler,
+  seen with MSVC 14.52. With MSVC 14.51 or later, Tessera now builds with the switch
+  `/d2SSAOptimizer-`, which avoids it. If you built an earlier version like this, build
+  this one, and reset clients that already differ. The bug can hit your own code too
+  ([details](docs/findings/11-a-compiler-that-skipped-a-change.md)).
+* On Windows, a second server cannot listen on a port that another one is using. Both
+  seemed to work, and clients reached either of them. `Server::Config::reuse_address` has
+  no effect there any more.
+* A server that cannot listen on the first of several addresses, such as the IPv6 one of
+  "localhost", tries the next one. If the port is in use, it says so and stops. In both
+  cases, it tried the first address again for ever.
 * A client whose server answers with 301 or 308 (moved permanently) reports a fatal
   `SyncConnectFailed` that says so. It told nobody. As after other refusals, it still
   tries again, with a growing delay.
