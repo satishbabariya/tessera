@@ -33,7 +33,7 @@ namespace _impl {
 ///  - A write to a property, a list element or a dictionary key that a later
 ///    write replaces, and everything done inside the value it held.
 ///  - Everything done to an object that is later deleted, except the last
-///    deletion.
+///    deletion. That one is a leftover, see remove_leftovers().
 ///  - Changes to the contents of a collection that is later cleared.
 ///  - Everything done to a list element that is later erased, with the erasure.
 ///  - Movements of list elements. The elements are inserted in their final place.
@@ -84,6 +84,19 @@ public:
     bool has_pending() const;
     static void remove_pending(sync::Changeset& changeset, std::size_t num_instructions);
 
+    /// The last deletion of an object, a dictionary key or a value in a set has to
+    /// stay as long as something older can still create what it deletes. When the
+    /// oldest changeset of the history has been passed to compact(), nothing does
+    /// any more. Then this function removes the deletions from \a changeset, which
+    /// must be one that was passed to compact() for \a version.
+    ///
+    /// Those that have to stay for another reason are kept, such as when forget()
+    /// was called.
+    void remove_leftovers(sync::Changeset& changeset, version_type version) const;
+
+    /// Whether there is anything that remove_leftovers() may remove.
+    static bool has_leftovers(const sync::Changeset& changeset);
+
     /// Forget every changeset seen so far, such as when one of them could not be
     /// read. It is as if the history ended before the next one. What
     /// add_pending() adds has to stay in this case.
@@ -102,6 +115,14 @@ private:
 
     // Version of the latest seen changeset that removes a table or a column
     version_type m_barrier_version = 0;
+
+    // The version last passed to compact()
+    version_type m_oldest_version = 0;
+    // What is older than this has not been passed to compact() before everything
+    // was forgotten for the last time. Zero if nothing was ever forgotten.
+    version_type m_forgotten_version = 0;
+    // Some set has been seen to hold both decimal and other numbers.
+    bool m_has_sets_with_mixed_numbers = false;
 
     enum class Action { keep, modified, remove };
 

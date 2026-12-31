@@ -88,14 +88,40 @@ bool replaces_value(const Instruction::Update& instr) noexcept
     }
 }
 
+// The deletion of something that need not exist
+bool is_leftover(const Instruction& instr) noexcept
+{
+    if (instr.get_if<Instruction::EraseObject>() || instr.get_if<Instruction::SetErase>())
+        return true;
+    auto update = instr.get_if<Instruction::Update>();
+    return update && update->value.type == Instruction::Payload::Type::Erased;
+}
+
 bool is_numeric(Instruction::Payload::Type type) noexcept
 {
     using Type = Instruction::Payload::Type;
     return type == Type::Int || type == Type::Float || type == Type::Double || type == Type::Decimal;
 }
 
-// Two values with the same key are the same to a set. Only numbers of different
-// types can be the same without having the same key.
+Mixed get_number(const Instruction::Payload& value) noexcept
+{
+    using Type = Instruction::Payload::Type;
+    switch (value.type) {
+        case Type::Int:
+            return value.data.integer;
+        case Type::Float:
+            return value.data.fnum;
+        case Type::Double:
+            return value.data.dnum;
+        case Type::Decimal:
+            return value.data.decimal;
+        default:
+            TESSERA_UNREACHABLE();
+    }
+}
+
+// Two values with the same key are the same to a set. Only numbers can be the same
+// without having the same key.
 std::string make_set_value_key(const Changeset& changeset, const Instruction::Payload& value)
 {
     using Type = Instruction::Payload::Type;
@@ -196,10 +222,13 @@ struct ChangesetCompactor::Value {
     // Values that are later inserted into the set or erased from it, other than
     // numbers
     std::unordered_set<std::string> later_set_values;
-    // The same for numbers, all of the same type
-    std::unordered_set<std::string> later_set_numbers;
-    // Type of these numbers, or null.
-    Instruction::Payload::Type set_number_type = Instruction::Payload::Type::Null;
+    // The same for numbers. A set regards 1 and 1.0 as the same value, but keeps
+    // the one that came first. So for a number that is not later erased, this has
+    // the key of the oldest later insertion. Otherwise it has an empty string.
+    std::map<Mixed, std::string> later_set_numbers;
+    // Decimal numbers are compared with the others less exactly than those are with
+    // each other, so there is only one of the two kinds in the map at a time.
+    bool has_set_decimals = false;
 
     void forget_contents() noexcept
     {
@@ -226,20 +255,35 @@ struct ChangesetCompactor::Value {
     }
 
     // Returns false if a later instruction makes this one redundant
-    bool add_set_value(const Changeset& changeset, const Instruction::Payload& value)
+    bool add_set_value(const Changeset& changeset, const Instruction::Payload& value, bool erase, bool& mixed_numbers)
     {
-        bool numeric = is_numeric(value.type);
-        if (numeric && value.type != set_number_type) {
-            // A set regards 1 and 1.0 as the same value, but keeps the one that
-            // came first.
+        std::string key = make_set_value_key(changeset, value); // Throws
+        if (!is_numeric(value.type)) {
+            bool inserted = later_set_values.insert(std::move(key)).second; // Throws
+            num_tracked += inserted;
+            return inserted;
+        }
+        bool is_decimal = (value.type == Instruction::Payload::Type::Decimal);
+        if (is_decimal != has_set_decimals) {
+            if (!later_set_numbers.empty())
+                mixed_numbers = true;
             num_tracked -= later_set_numbers.size();
             later_set_numbers.clear();
-            set_number_type = value.type;
+            has_set_decimals = is_decimal;
         }
-        auto& later_values = numeric ? later_set_numbers : later_set_values;
-        bool inserted = later_values.insert(make_set_value_key(changeset, value)).second; // Throws
-        num_tracked += inserted;
-        return inserted;
+        if (erase)
+            key.clear();
+        auto [i, inserted] = later_set_numbers.try_emplace(get_number(value), key); // Throws
+        if (inserted) {
+            ++num_tracked;
+            return true;
+        }
+        if (i->second.empty() || i->second == key)
+            return false;
+        // An insertion of the same number with another type, or an erasure that
+        // makes room for the later insertion
+        i->second = std::move(key);
+        return true;
     }
 };
 
@@ -364,6 +408,9 @@ ChangesetCompactor& ChangesetCompactor::operator=(ChangesetCompactor&& other) no
     m_max_tracked = other.m_max_tracked;
     m_adjustments = std::move(other.m_adjustments);
     m_barrier_version = other.m_barrier_version;
+    m_oldest_version = other.m_oldest_version;
+    m_forgotten_version = other.m_forgotten_version;
+    m_has_sets_with_mixed_numbers = other.m_has_sets_with_mixed_numbers;
     return *this;
 }
 
@@ -372,6 +419,7 @@ void ChangesetCompactor::forget() noexcept
 {
     m_objects.clear();
     *m_num_tracked = 0;
+    m_forgotten_version = m_oldest_version;
 }
 
 
@@ -434,8 +482,7 @@ auto ChangesetCompactor::process(const Changeset& changeset, Instruction& instr,
         return Action::remove;
 
     if (instr.get_if<Instruction::EraseObject>()) {
-        // The deletion itself stays. A client that made the same object while
-        // offline has to learn about it.
+        // The deletion itself stays until remove_leftovers()
         object.properties.clear();
         object.erased = true;
         return Action::keep;
@@ -529,13 +576,13 @@ auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instructio
         return action;
     }
 
-    const Instruction::Payload* set_value = nullptr;
-    if (auto set_insert = instr.get_if<Instruction::SetInsert>())
-        set_value = &set_insert->value;
-    else if (auto set_erase = instr.get_if<Instruction::SetErase>())
-        set_value = &set_erase->value;
-    if (set_value) {
-        if (value->contents_replaced || !value->add_set_value(changeset, *set_value)) // Throws
+    auto set_insert = instr.get_if<Instruction::SetInsert>();
+    auto set_erase = instr.get_if<Instruction::SetErase>();
+    if (set_insert || set_erase) {
+        const Instruction::Payload& set_value = (set_insert ? set_insert->value : set_erase->value);
+        if (value->contents_replaced ||
+            !value->add_set_value(changeset, set_value, set_erase != nullptr,
+                                  m_has_sets_with_mixed_numbers)) // Throws
             return Action::remove;
         return action;
     }
@@ -572,8 +619,39 @@ auto ChangesetCompactor::process_in_value(const Changeset& changeset, Instructio
 }
 
 
+bool ChangesetCompactor::has_leftovers(const Changeset& changeset)
+{
+    for (const Instruction* instr : changeset) {
+        if (instr && is_leftover(*instr))
+            return true;
+    }
+    return false;
+}
+
+
+void ChangesetCompactor::remove_leftovers(Changeset& changeset, version_type version) const
+{
+    if (m_forgotten_version != 0 && version >= m_forgotten_version)
+        return;
+    for (auto i = changeset.begin(); i != changeset.end();) {
+        const Instruction* instr = *i;
+        bool remove = (instr && is_leftover(*instr));
+        if (remove && m_has_sets_with_mixed_numbers) {
+            auto set_erase = instr->get_if<Instruction::SetErase>();
+            remove = !(set_erase && is_numeric(set_erase->value.type));
+        }
+        if (remove)
+            i = changeset.erase_stable(i); // Throws
+        else
+            ++i;
+    }
+}
+
+
 bool ChangesetCompactor::compact(Changeset& changeset, version_type version)
 {
+    m_oldest_version = version;
+
     std::vector<Instruction> instructions;
     for (Instruction* instr : changeset) {
         if (instr)

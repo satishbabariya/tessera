@@ -80,6 +80,19 @@ struct History {
         ChangesetCompactor compactor;
         compact(compactor, entries.size(), entries.size());
         TESSERA_ASSERT(num_pending == 0);
+        remove_leftovers(compactor, entries.size());
+    }
+
+    // `end` is the number of entries that were passed to the compactor
+    void remove_leftovers(const ChangesetCompactor& compactor, std::size_t end)
+    {
+        for (std::size_t i = 0; i < end; ++i) {
+            Changeset changeset = parse(entries[i]);
+            if (!ChangesetCompactor::has_leftovers(changeset))
+                continue;
+            compactor.remove_leftovers(changeset, i + 1);
+            entries[i] = encode(changeset);
+        }
     }
 
     std::size_t num_instructions() const
@@ -235,6 +248,24 @@ TEST(ChangesetCompactor_DeletedObjects)
     History history = fixture.get_history();
     history.compact();
     CHECK_EQUAL(get_all<Instruction::CreateObject>(history).size(), 1);
+    // Nothing is left that the deletion could delete
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 0);
+    fixture.check(history);
+
+    // The deletion must stay if the older part of the history is not rewritten
+    history = fixture.get_history();
+    ChangesetCompactor compactor;
+    history.compact(compactor, history.entries.size(), 5);
+    fixture.check(history);
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 3);
+
+    // Or if it was forgotten that it was seen
+    history = fixture.get_history();
+    history.compact(compactor = ChangesetCompactor{}, history.entries.size(), 5);
+    compactor.forget();
+    history.num_pending = 0;
+    history.compact(compactor, history.entries.size() - 5, history.entries.size() - 5);
+    history.remove_leftovers(compactor, history.entries.size());
     CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 1);
     fixture.check(history);
 
@@ -245,7 +276,7 @@ TEST(ChangesetCompactor_DeletedObjects)
     history = fixture.get_history();
     history.compact();
     CHECK_EQUAL(get_all<Instruction::CreateObject>(history).size(), 2);
-    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 1);
+    CHECK_EQUAL(get_all<Instruction::EraseObject>(history).size(), 0);
     fixture.check(history);
 }
 
@@ -505,7 +536,7 @@ TEST(ChangesetCompactor_Sets)
     }
     History history = fixture.get_history();
     history.compact();
-    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 3);
+    CHECK_EQUAL(get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size(), 2);
     fixture.check(history);
 
     // The set keeps the first of two numbers that are equal, so none of these can
@@ -558,7 +589,59 @@ TEST(ChangesetCompactor_Sets)
     history = fixture.get_history();
     CHECK_EQUAL(num_strings(), 20);
     history.compact();
-    CHECK_EQUAL(num_strings(), 1);
+    CHECK_EQUAL(num_strings(), 0);
+    fixture.check(history);
+}
+
+// Equal numbers of different types are the same value to a set.
+TEST(ChangesetCompactor_SetsOfNumbers)
+{
+    Fixture fixture{test_context};
+    ColKey col;
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        col = table->add_column_set(type_Mixed, "set");
+        table->create_object_with_primary_key(1);
+    });
+    auto num_instructions = [](const History& history) {
+        return get_all<Instruction::SetInsert>(history).size() + get_all<Instruction::SetErase>(history).size();
+    };
+    const Mixed one[] = {Mixed{1}, Mixed{1.0}, Mixed{1.0f}};
+    auto change = [&](int i) {
+        fixture.write([&](Group& group) {
+            auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col);
+            set.erase(one[(i + 1) % 3]);
+            set.insert(one[i % 3]);
+            set.insert(Mixed{i + 0.5});
+            set.erase(Mixed{i - 0.5});
+        });
+    };
+    for (int i = 0; i < 20; ++i)
+        change(i);
+    History history = fixture.get_history();
+    CHECK_EQUAL(num_instructions(history), 78);
+    ChangesetCompactor compactor;
+    for (std::size_t i = history.entries.size(); i > 0; --i) {
+        history.compact(compactor, i, 1);
+        fixture.check(history);
+    }
+    history.remove_leftovers(compactor, history.entries.size());
+    CHECK_EQUAL(num_instructions(history), 2);
+    fixture.check(history);
+
+    // With decimal numbers among them, less is removed
+    for (int i = 20; i < 30; ++i) {
+        change(i);
+        fixture.write([&](Group& group) {
+            auto set = group.get_table("class_a")->begin()->get_set<Mixed>(col);
+            set.erase(Mixed{1});
+            set.insert(Mixed{Decimal128{1}});
+            set.insert(Mixed{Decimal128{i}});
+            set.erase(Mixed{i});
+        });
+    }
+    history = fixture.get_history();
+    history.compact();
     fixture.check(history);
 }
 
@@ -633,6 +716,8 @@ TEST(ChangesetCompactor_RandomHistories)
                 std::size_t n = random.draw_int(std::size_t(1), position);
                 history.compact(compactor, position, n);
                 position -= n;
+                if (position == 0)
+                    history.remove_leftovers(compactor, end);
                 good = fixture.check(history);
                 if (random.draw_int_mod(10) == 0)
                     break;
