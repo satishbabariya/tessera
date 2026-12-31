@@ -397,7 +397,7 @@ private:
 
 
 ChangesetCompactor::ChangesetCompactor(std::size_t max_tracked)
-    : m_max_tracked{max_tracked}
+    : m_max_tracked{std::max(max_tracked, std::size_t(1))}
     , m_num_tracked{std::make_unique<std::size_t>(0)} // Throws
 {
 }

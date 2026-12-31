@@ -465,6 +465,21 @@ TEST(ChangesetCompactor_ManyObjects)
     CHECK_EQUAL(get_all<Instruction::EraseObject>(history_3).size(), 0);
 }
 
+// A changeset without objects leaves nothing to forget
+TEST(ChangesetCompactor_NothingTracked)
+{
+    Fixture fixture{test_context};
+    fixture.write([&](Group& group) {
+        TableRef table = group.add_table_with_primary_key("class_a", type_Int, "pk");
+        table->add_column(type_Int, "number");
+    });
+    History history = fixture.get_history();
+    std::size_t num_instructions = history.num_instructions();
+    history.compact(ChangesetCompactor{0});
+    fixture.check(history);
+    CHECK_EQUAL(history.num_instructions(), num_instructions);
+}
+
 TEST(ChangesetCompactor_IncrementsOfRemovedColumn)
 {
     Fixture fixture{test_context};

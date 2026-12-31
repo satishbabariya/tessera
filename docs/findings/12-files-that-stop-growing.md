@@ -81,7 +81,7 @@ compacted less often.
   resets counts as a new one.
 - Schema changes.
 - A single object with more than 500,000 properties, keys or elements that change.
-- A set in which equal decimal and other numbers take turns.
+- A set in which decimal and other numbers take turns, also when they are not equal.
 
 And everything after the last visit of a client that does not come back, unless there
 is a retention period.
