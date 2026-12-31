@@ -697,13 +697,17 @@ TEST(HistoryCompaction_Interrupted)
 }
 
 
-// One server with more than one file to compact, and few that can be open.
+// One server with more than one file to compact at the same time, and few that can
+// be open. Only one is compacted at a time, and nothing more happens to the others
+// while they wait for their turn.
 TEST(HistoryCompaction_ManyFiles)
 {
     TEST_DIR(server_dir);
     const int num_files = 6;
     ClientServerFixture::Config config;
     config.server_max_open_files = 2;
+    // Reached by none of the files before the last change
+    config.history_compaction_threshold = 20'000;
     ClientServerFixture fixture{server_dir, test_context, std::move(config)};
     fixture.start();
     std::vector<std::unique_ptr<DBTestPathGuard>> paths;
@@ -713,7 +717,10 @@ TEST(HistoryCompaction_ManyFiles)
         std::string suffix = util::format(".client_%1.tess", i);
         paths.push_back(std::make_unique<DBTestPathGuard>(get_test_path(test_context.get_test_name(), suffix)));
         dbs.push_back(DB::create(make_client_replication(), std::string(*paths.back())));
-        write(*dbs.back(), create_table);
+        write(*dbs.back(), [](Group& group) {
+            create_table(group);
+            group.get_table("class_table")->add_column(type_String, "text");
+        });
         sessions.push_back(fixture.make_session(dbs.back(), util::format("/test_%1", i)));
     }
     for (int i = 1; i <= 50; ++i) {
@@ -722,14 +729,41 @@ TEST(HistoryCompaction_ManyFiles)
         if (i % 5 == 0)
             wait_for_all(sessions);
     }
-    wait_for_all(sessions);
+    auto count_large_files = [&] {
+        int n = 0;
+        for (int i = 0; i < num_files; ++i) {
+            ServerFile file{fixture.map_virtual_to_real_path(util::format("/test_%1", i))};
+            n += (file.get_history_size() >= 45);
+        }
+        return n;
+    };
+    CHECK_EQUAL(count_large_files(), num_files);
+
+    // The server does not look at a file again right after it has, so one change
+    // may not be enough. If files did not wait for their turn, there would have to
+    // be about as many changes as files.
+    int num_large_files = num_files;
+    for (int i = 0; i < 3 && num_large_files != 0; ++i) {
+        for (DBRef& db : dbs) {
+            write(*db, [&](Group& group) {
+                Obj obj = *group.get_table("class_table")->begin();
+                obj.set("text", StringData{std::string(30'000, char('a' + i))});
+            });
+        }
+        wait_for_all(sessions);
+        for (int j = 0; j < 100 && num_large_files != 0; ++j) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            num_large_files = count_large_files();
+        }
+    }
+    CHECK_EQUAL(num_large_files, 0);
+
     sessions.clear();
     fixture.stop();
     for (int i = 0; i < num_files; ++i) {
         ServerFile file{fixture.map_virtual_to_real_path(util::format("/test_%1", i))};
         file.check(test_context);
         CHECK_EQUAL(get_value(*file.db), 50);
-        CHECK_LESS(file.get_history_size(), 45);
     }
 }
 

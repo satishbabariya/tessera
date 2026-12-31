@@ -21,6 +21,9 @@ do not need an upgrade.
 
 * If more than about 250,000 objects of a synchronized database changed again and again, the
   server's file grew with every change, as if history compaction was off. (Since 0.9.0)
+* The server compacts one file at a time. A file that had to wait for another one was only
+  looked at again after its next change, so on a server with many files some could stay
+  large for a long time. Now each one gets its turn. (Since 0.9.0)
 * When a new client uploaded changes before it had downloaded anything, the server's file
   needed room for one more entry for every change ever made to the database, until that
   client had caught up.

@@ -46,6 +46,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <string_view>
 #include <functional>
 #include <locale>
@@ -266,6 +267,7 @@ public:
 
     // Result of the history compaction
     bool history_compaction_in_progress = false;
+    bool history_compaction_postponed = false; // Another file is being compacted
     SteadyClock::duration history_compaction_time = {};
 
     VersionInfo version_info;
@@ -290,6 +292,7 @@ public:
         client_accesses.clear();
         compact_history = false;
         history_compaction_in_progress = false;
+        history_compaction_postponed = false;
         history_compaction_time = {};
 
         version_info = {};
@@ -653,6 +656,9 @@ private:
     // Do not look for history to compact before this time.
     SteadyTimePoint m_next_history_compaction_check = {};
 
+    // True if this file is in ServerImpl::get_files_waiting_for_compaction().
+    bool m_is_waiting_for_compaction = false;
+
 
     // True iff this file, or any of its associated partial files (when
     // applicable), has a nonzero amount of outstanding work that is currently
@@ -711,6 +717,7 @@ private:
     bool worker_integrate_changes_from_downstream(WorkerState&);
     void worker_record_client_accesses();
     void worker_compact_history(WorkerState&);
+    void on_history_compaction_done();
     ServerHistory& get_client_file_history(WorkerState& state, std::unique_ptr<ServerHistory>& hist_ptr,
                                            DBRef& sg_ptr);
     ServerHistory& get_reference_file_history(WorkerState& state);
@@ -893,6 +900,13 @@ public:
     void run();
     void stop() noexcept;
 
+    // Files that could not be compacted because another one was. Each gets its
+    // turn, because nothing else may happen to it for a long time.
+    std::deque<ServerFile*>& get_files_waiting_for_compaction() noexcept
+    {
+        return m_files_waiting_for_compaction;
+    }
+
     void remove_http_connection(std::int_fast64_t conn_id) noexcept;
 
     void add_sync_connection(int_fast64_t connection_id, std::unique_ptr<SyncConnection>&& sync_conn);
@@ -1028,6 +1042,9 @@ private:
     ServerFileAccessCache m_file_access_cache;
     Worker m_worker;
     std::map<std::string, util::bind_ptr<ServerFile>> m_files; // Key is virtual path
+
+    std::deque<ServerFile*> m_files_waiting_for_compaction;
+
     network::Acceptor m_acceptor;
     std::int_fast64_t m_next_conn_id = 0;
     std::unique_ptr<HTTPConnection> m_next_http_conn;
@@ -3696,8 +3713,10 @@ static constexpr std::int_fast64_t s_last_seen_inaccuracy = 3 * 3600;
 void ServerFile::worker_compact_history(WorkerState& state)
 {
     bool is_other_file_compacting = (state.compacting_file && state.compacting_file != this);
-    if (is_other_file_compacting && !state.compaction_paused)
+    if (is_other_file_compacting && !state.compaction_paused) {
+        m_work.history_compaction_postponed = true;
         return;
+    }
 
     const Server::Config& config = m_server.get_config();
     ServerHistory::CompactionParams params;
@@ -3836,6 +3855,28 @@ void ServerFile::finalize_work_stage_1()
 }
 
 
+// Called when this file is not, or no longer, the one that is being compacted
+void ServerFile::on_history_compaction_done()
+{
+    std::deque<ServerFile*>& waiting = m_server.get_files_waiting_for_compaction();
+    if (m_work.history_compaction_postponed) {
+        if (!m_is_waiting_for_compaction) {
+            waiting.push_back(this); // Throws
+            m_is_waiting_for_compaction = true;
+        }
+        return;
+    }
+    if (waiting.empty())
+        return;
+    // It calls this function too, so all of them get their turn
+    ServerFile& next = *waiting.front();
+    waiting.pop_front();
+    next.m_is_waiting_for_compaction = false;
+    next.m_continue_history_compaction = true;
+    next.on_work_added(); // Throws
+}
+
+
 void ServerFile::finalize_work_stage_2()
 {
     // Expose new snapshot to remote peers
@@ -3857,6 +3898,9 @@ void ServerFile::finalize_work_stage_2()
         if (m_work.history_compaction_in_progress) {
             m_continue_history_compaction = true;
             on_work_added(); // Throws
+        }
+        else {
+            on_history_compaction_done(); // Throws
         }
     }
 
