@@ -123,11 +123,13 @@ If the library was built with `-DTESSERA_ENABLE_SYNC=OFF`, these functions are n
 
 ## What is promised
 
-Until 1.0, any version can change the interface, and the changelog says how. The number in
-`libtessera-c.so.0.12` is the version it is compatible with, so a program never loads one that
-does not fit. From 1.0 on, a program that was built against one version works with all later
-ones of the same major version. Functions and enum values can be added, so treat a value
-that you do not know, such as an error code, as "something else".
+From 1.0 on, a program that was built against one version works with all later ones of the
+same major version, without being compiled again. On iOS and on the web, where the library is
+part of the program, link it again. Functions and enum values can be added, so
+treat a value that you do not know, such as an error code, as "something else".
+[stability.md](stability.md) has the details. Until 1.0, any version can change the interface,
+and the changelog says how. The number in `libtessera-c.so.0.13` is the version it is
+compatible with, so a program never loads one that does not fit.
 
 `tools/c-interface-symbols.txt` lists what the library exports, and CI fails if that is not
 exactly what it has.

@@ -212,6 +212,7 @@ if(TESSERA_ENABLE_SYNC)
         test_changeset_encoding.cpp
         test_client_reset.cpp
         test_client_reset_random.cpp
+        test_compatibility.cpp
         test_crypto.cpp
         test_embedded_objects.cpp
         test_instruction_replication.cpp
@@ -249,6 +250,8 @@ if(TESSERA_ENABLE_SYNC)
         ../certificate-authority/certs/*
         ../certificate-authority/root-ca/*.pem
         resources/*.bin
+        resources/*.json
+        resources/*.txt
         resources/*.tess
         resources/history_migration/*.tess)
 

@@ -71,15 +71,19 @@ struct ListTracker {
     };
 
     util::Optional<CrossListIndex> insert(uint32_t local_index, size_t remote_list_size);
+    util::Optional<CrossListIndex> update(uint32_t index, size_t remote_list_size);
     util::Optional<CrossListIndex> update(uint32_t index);
     void clear();
     bool move(uint32_t from, uint32_t to, size_t lst_size, uint32_t& remote_from_out, uint32_t& remote_to_out);
-    bool remove(uint32_t index, uint32_t& remote_index_out);
+    bool remove(uint32_t index, size_t remote_list_size, uint32_t& remote_index_out);
     bool requires_manual_copy() const;
     void queue_for_manual_copy();
 
 private:
+    bool is_known(size_t remote_list_size);
+
     std::vector<CrossListIndex> m_indices_allowed;
+    size_t m_remote_list_size = 0; // After the last change that was tracked
     bool m_requires_manual_copy = false;
 };
 
@@ -250,15 +254,33 @@ private:
     const sync::Changeset* m_changeset = nullptr;
 };
 
+// When an object is erased, the links to it disappear from the remote list. If the
+// local list did not have them, nothing has said at which indices they were.
+bool ListTracker::is_known(size_t remote_list_size)
+{
+    if (!m_requires_manual_copy && !m_indices_allowed.empty() && remote_list_size != m_remote_list_size)
+        queue_for_manual_copy();
+    m_remote_list_size = remote_list_size;
+    return !m_requires_manual_copy;
+}
+
 util::Optional<ListTracker::CrossListIndex> ListTracker::insert(uint32_t local_index, size_t remote_list_size)
 {
-    if (m_requires_manual_copy) {
+    if (!is_known(remote_list_size)) {
         return util::none;
     }
-    uint32_t remote_index = local_index;
-    if (remote_index > remote_list_size) {
-        remote_index = static_cast<uint32_t>(remote_list_size);
+    // The elements that the recovery has inserted must have the same order in both
+    // lists. The index alone does not ensure that when the remote list is shorter
+    // than the local one, because then they are not at the same index in both.
+    size_t remote_begin = 0, remote_end = remote_list_size;
+    for (auto& ndx : m_indices_allowed) {
+        if (ndx.local < local_index)
+            remote_begin = std::max(remote_begin, size_t(ndx.remote) + 1);
+        else
+            remote_end = std::min(remote_end, size_t(ndx.remote));
     }
+    TESSERA_ASSERT_EX(remote_begin <= remote_end, remote_begin, remote_end, remote_list_size);
+    auto remote_index = static_cast<uint32_t>(std::clamp(size_t(local_index), remote_begin, remote_end));
     for (auto& ndx : m_indices_allowed) {
         if (ndx.local >= local_index) {
             ++ndx.local;
@@ -267,7 +289,16 @@ util::Optional<ListTracker::CrossListIndex> ListTracker::insert(uint32_t local_i
     }
     ListTracker::CrossListIndex inserted{local_index, remote_index};
     m_indices_allowed.push_back(inserted);
+    ++m_remote_list_size;
     return inserted;
+}
+
+util::Optional<ListTracker::CrossListIndex> ListTracker::update(uint32_t index, size_t remote_list_size)
+{
+    if (!is_known(remote_list_size)) {
+        return util::none;
+    }
+    return update(index);
 }
 
 util::Optional<ListTracker::CrossListIndex> ListTracker::update(uint32_t index)
@@ -295,7 +326,7 @@ void ListTracker::clear()
 bool ListTracker::move(uint32_t from, uint32_t to, size_t lst_size, uint32_t& remote_from_out,
                        uint32_t& remote_to_out)
 {
-    if (m_requires_manual_copy) {
+    if (!is_known(lst_size)) {
         return false;
     }
     remote_from_out = from;
@@ -356,9 +387,9 @@ bool ListTracker::move(uint32_t from, uint32_t to, size_t lst_size, uint32_t& re
     return true; // LCOV_EXCL_LINE
 }
 
-bool ListTracker::remove(uint32_t index, uint32_t& remote_index_out)
+bool ListTracker::remove(uint32_t index, size_t remote_list_size, uint32_t& remote_index_out)
 {
-    if (m_requires_manual_copy) {
+    if (!is_known(remote_list_size)) {
         return false;
     }
     remote_index_out = index;
@@ -380,6 +411,7 @@ bool ListTracker::remove(uint32_t index, uint32_t& remote_index_out)
         queue_for_manual_copy();
         return false;
     }
+    --m_remote_list_size;
     return true;
 }
 
@@ -1028,7 +1060,7 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::Update& instr)
         }
         Status on_list_index(LstBase& list, uint32_t index) override
         {
-            auto cross_index = m_recovery_applier->m_lists.at(m_list_path).update(index);
+            auto cross_index = m_recovery_applier->m_lists.at(m_list_path).update(index, list.size());
             if (!cross_index) {
                 return Status::DidNotResolve;
             }
@@ -1191,14 +1223,20 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::ArrayInsert& i
 {
     struct ArrayInsertResolver : public RecoveryResolver {
         ArrayInsertResolver(RecoverLocalChangesetsHandler* applier, Instruction::ArrayInsert& instr,
-                            const std::string_view& instr_name)
+                            const std::string_view& instr_name, bool link_is_dead)
             : RecoveryResolver(applier, instr, instr_name)
             , m_instr(instr)
+            , m_link_is_dead(link_is_dead)
         {
         }
         Status on_list_index(LstBase& list, uint32_t index) override
         {
             TESSERA_ASSERT(index != uint32_t(-1));
+            if (m_link_is_dead) {
+                // The local list has an element more now, so the indices of all others are unknown
+                m_recovery_applier->m_lists.at(m_list_path).queue_for_manual_copy();
+                return Status::DidNotResolve;
+            }
             size_t list_size = list.size();
             auto cross_index = m_recovery_applier->m_lists.at(m_list_path).insert(index, list_size);
             if (cross_index) {
@@ -1211,17 +1249,19 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::ArrayInsert& i
 
     private:
         Instruction::ArrayInsert& m_instr;
+        bool m_link_is_dead;
     };
 
     static constexpr std::string_view instr_name("ArrayInsert");
-    if (!check_links_exist(instr.value)) {
+    bool link_is_dead = !check_links_exist(instr.value);
+    if (link_is_dead) {
         m_logger.warn(util::LogCategory::reset, "Discarding %1 which links to a deleted object", instr_name);
         if (!link_target_was_erased_locally(instr.value))
             not_recovered(instr, "The linked object was deleted");
-        return;
     }
     Instruction::ArrayInsert instr_copy = instr;
-    if (ArrayInsertResolver(this, instr_copy, instr_name).resolve() == RecoveryResolver::Status::Success) {
+    if (ArrayInsertResolver(this, instr_copy, instr_name, link_is_dead).resolve() ==
+        RecoveryResolver::Status::Success) {
         InstructionApplier::operator()(instr_copy);
     }
 }
@@ -1271,8 +1311,8 @@ void RecoverLocalChangesetsHandler::operator()(const Instruction::ArrayErase& in
         Status on_list_index(LstBase& list, uint32_t index) override
         {
             uint32_t translated_index;
-            bool allowed_to_delete =
-                m_recovery_applier->m_lists.at(m_list_path).remove(static_cast<uint32_t>(index), translated_index);
+            bool allowed_to_delete = m_recovery_applier->m_lists.at(m_list_path)
+                                         .remove(static_cast<uint32_t>(index), list.size(), translated_index);
             if (allowed_to_delete) {
                 m_instr.prior_size = static_cast<uint32_t>(list.size());
                 m_instr.path.back() = translated_index;
