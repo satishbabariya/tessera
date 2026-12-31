@@ -1716,6 +1716,115 @@ void apply_changes(DB& src, DB& dst)
                                             dst.start_read());
 }
 
+// Changes to the elements that the client has inserted must reach those elements,
+// also when they are not at the same index in the list of the server
+TEST(ClientReset_Recover_InsertedElementsKeepTheirIdentity)
+{
+    // The objects of class_target have the keys 0 to 9, and so do the links in the list
+    using Links = std::vector<int64_t>;
+    using Change = std::function<void(Table&, LnkLst&)>;
+    auto recover = [&](Links before, Change remote_change, Change local_change) {
+        SHARED_GROUP_TEST_PATH(path_1);
+        SHARED_GROUP_TEST_PATH(path_2);
+        auto [db, db_fresh] = prepare_db(path_1, path_2, [&](Transaction& tr) {
+            auto target = tr.add_table_with_primary_key("class_target", type_Int, "pk");
+            for (int i = 0; i < 10; ++i)
+                target->create_object_with_primary_key(i);
+            auto table = tr.add_table_with_primary_key("class_table", type_Int, "pk");
+            auto col = table->add_column_list(*target, "links");
+            auto list = table->create_object_with_primary_key(1).get_linklist(col);
+            for (auto pk : before)
+                list.add(target->find_primary_key(pk));
+        });
+        auto write = [](DB& db, Change change) {
+            auto wt = db.start_write();
+            auto table = wt->get_table("class_table");
+            auto list = table->get_object(0).get_linklist(table->get_column_key("links"));
+            change(*wt->get_table("class_target"), list);
+            wt->commit();
+        };
+        write(*db, local_change);
+        write(*db_fresh, remote_change);
+        auto result = expect_reset(test_context, db, db_fresh, ClientResyncMode::Recover);
+        CHECK(result.did_recover);
+
+        auto tr = db->start_read();
+        auto table = tr->get_table("class_table");
+        auto list = table->get_object(0).get_linklist(table->get_column_key("links"));
+        Links after;
+        for (size_t i = 0; i < list.size(); ++i)
+            after.push_back(list.get_object(i).get_primary_key().get_int());
+        return after;
+    };
+    auto link = [](Table& target, int pk) {
+        return target.find_primary_key(pk);
+    };
+    auto nothing = [](Table&, LnkLst&) {};
+    auto clear = [](Table&, LnkLst& list) {
+        list.clear();
+    };
+
+    // The list of the server is shorter
+    auto links = recover({0, 1, 2, 3}, clear, [&](Table& target, LnkLst& list) {
+        list.insert(4, link(target, 7));
+        list.insert(2, link(target, 8));
+        list.remove(5); // 7
+    });
+    CHECK(links == Links{8});
+
+    links = recover({0, 1, 2, 3}, clear, [&](Table& target, LnkLst& list) {
+        list.insert(4, link(target, 7));
+        list.insert(2, link(target, 8));
+        list.move(5, 2); // 7 to before 8
+    });
+    CHECK(links == (Links{7, 8}));
+
+    links = recover({0, 1, 2, 3}, clear, [&](Table& target, LnkLst& list) {
+        list.insert(4, link(target, 7));
+        list.insert(2, link(target, 8));
+        list.set(5, link(target, 9)); // Was 7
+    });
+    CHECK(links == (Links{8, 9}));
+
+    // An insertion was left out, because the server has erased the object
+    links = recover(
+        {},
+        [&](Table& target, LnkLst&) {
+            target.remove_object(link(target, 5));
+        },
+        [&](Table& target, LnkLst& list) {
+            list.insert(0, link(target, 7));
+            list.insert(0, link(target, 5));
+            list.insert(0, link(target, 8));
+            list.remove(1); // 5
+        });
+    CHECK(links == (Links{8, 7}));
+
+    // Links that only the server had are gone when the client erases the object
+    links = recover(
+        {},
+        [&](Table& target, LnkLst& list) {
+            list.add(link(target, 5));
+            list.add(link(target, 5));
+        },
+        [&](Table& target, LnkLst& list) {
+            list.insert(0, link(target, 7));
+            list.insert(1, link(target, 8));
+            list.insert(2, link(target, 9));
+            list.move(0, 2);
+            target.remove_object(link(target, 5));
+            list.remove(1); // 9
+        });
+    CHECK(links == (Links{8, 7}));
+
+    links = recover({0}, nothing, [&](Table& target, LnkLst& list) {
+        list.insert(1, link(target, 7));
+        list.insert(1, link(target, 8));
+        list.remove(2);
+    });
+    CHECK(links == (Links{0, 8}));
+}
+
 TEST(ClientReset_Recover_ReciprocalListChanges)
 {
     SHARED_GROUP_TEST_PATH(path_1);

@@ -18,6 +18,9 @@
   its seconds, or are a second or more. A synchronized client could then never upload again.
   Writing one to a synchronized database throws `InvalidArgument` now, and the transaction
   can only be rolled back. Debug builds stop in the constructor, as before.
+* Automatic client recovery could change, move or erase the wrong element of a list, or fail,
+  when others had changed the list too and it was shorter on the server than on the client.
+  The same could happen when one side had erased an object that the list links to.
 
 ### Internal
 

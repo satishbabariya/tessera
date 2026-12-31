@@ -150,10 +150,15 @@ TEST(ClientReset_RandomChanges)
     };
     for (auto& kinds : all_kinds) {
         for (bool conflicts : {false, true}) {
-            int failed = 0, runs = 20 * TEST_DURATION + 10;
-            for (int i = 0; i < runs; ++i)
-                failed += !recovers(test_context, kinds, conflicts, produce_nondeterministic_random_seed());
-            CHECK_EQUAL(failed, 0);
+            // The log says what is wrong, but is not shown by default
+            std::string failed_seeds;
+            int runs = 20 * TEST_DURATION + 10;
+            for (int i = 0; i < runs; ++i) {
+                auto seed = produce_nondeterministic_random_seed();
+                if (!recovers(test_context, kinds, conflicts, seed))
+                    failed_seeds += util::format("%1 (kinds %2, conflicts %3) ", seed, &kinds - all_kinds, conflicts);
+            }
+            CHECK_EQUAL(failed_seeds, "");
         }
     }
 }
