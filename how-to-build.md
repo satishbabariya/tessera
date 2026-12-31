@@ -222,7 +222,7 @@ package. `tessera-sync-server` and
 `TESSERA_BUILD_LIB_ONLY` build; `tessera-token` also needs OpenSSL or Apple's
 crypto. A consumer writes
 
-    find_package(Tessera REQUIRED)
+    find_package(Tessera 1.0 REQUIRED)
     target_link_libraries(app PRIVATE Tessera::ObjectStore)
 
 Debug builds append `-dbg` to library and program names, except for

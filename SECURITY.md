@@ -16,9 +16,10 @@ There is no bounty programme.
 
 ## What version is supported
 
-Tessera is pre-1.0. Only the latest release gets fixes, and there are no
-backports. Before 1.0 the fix for a security problem may be a breaking change,
-and it will be released as one rather than deferred.
+Only the latest release gets fixes, and there are no backports. Every 1.x version is
+compatible with the earlier ones, so you can upgrade to it. The fix for a security problem
+can be an exception to that. It is then as small as possible, and the changelog says so
+at the top. See [docs/stability.md](docs/stability.md).
 
 ## What is in scope
 
