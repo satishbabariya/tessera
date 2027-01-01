@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Internal
+
+* Every night, the next version is checked against 1.2.0 too.
+
 ## 1.2.0 (2027-01-01)
 
 ### What 1.2.0 changes for you
