@@ -41,7 +41,7 @@ tools/verify/authorization-end-to-end.sh build.release
 tools/verify/survives-a-hard-kill.sh build.release
 tools/verify/consumer-smoke-test.sh build.release
 tools/verify/clean-clone-test.sh
-for v in v0.13.0 v1.0.0; do # the versions in .github/workflows/nightly.yml, job older-version
+for v in v0.13.0 v1.0.0 v1.1.0; do # the versions in .github/workflows/nightly.yml, job older-version
   tools/verify/works-with-older-version.sh build.release "$v"
 done
 ```

@@ -52,6 +52,12 @@ it needs a backup.
   with "Page not found". It ends with `/tessera-sync`, such as
   `ws://localhost:7800/tessera-sync`.
 
+### Internal
+
+* A test of progress reports no longer fails on a busy machine, where one report can stand
+  for more than one step.
+* Every night, the next version is checked against 1.1.0 too.
+
 ## 1.1.0 (2026-12-31)
 
 ### What 1.1.0 changes for you

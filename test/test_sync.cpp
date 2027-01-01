@@ -3545,82 +3545,80 @@ TEST(Sync_UploadDownloadProgress_4)
     ClientServerFixture fixture(server_dir, test_context, std::move(config));
     fixture.start();
 
-    int entry_1 = 0;
-    Session::Config config_1;
-    config_1.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
-                                    uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                    uint_fast64_t snapshot_version, double, double) {
-        CHECK_EQUAL(downloaded_bytes, 0);
-        CHECK_EQUAL(downloadable_bytes, 0);
-        CHECK_NOT_EQUAL(uploadable_bytes, 0);
-
-        switch (entry_1) {
-            case 0:
-                // We've received the empty DOWNLOAD message and now have reliable
-                // download progress
-                CHECK_EQUAL(uploaded_bytes, 0);
-                CHECK_EQUAL(snapshot_version, 5);
-                break;
-
-            case 1:
-                // First UPLOAD is complete, but we still have more to upload
-                // because the changesets are too large to batch into a single upload
-                CHECK_GREATER(uploaded_bytes, 0);
-                CHECK_LESS(uploaded_bytes, uploadable_bytes);
-                CHECK_EQUAL(snapshot_version, 6);
-                break;
-
-            case 2:
-                // Second UPLOAD is complete and we're done uploading
-                CHECK_EQUAL(uploaded_bytes, uploadable_bytes);
-                CHECK_EQUAL(snapshot_version, 7);
-                break;
-        }
-
-        ++entry_1;
+    // Progress is reported some time after it was made, from what is stored then. So
+    // when the machine is busy, one report can stand for more than one step. The
+    // server can also confirm both uploads at once.
+    struct Report {
+        uint_fast64_t downloaded_bytes, downloadable_bytes, uploaded_bytes, uploadable_bytes, snapshot_version;
     };
+    auto make_handler = [](std::vector<Report>& reports) {
+        return
+            [&reports](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes, uint_fast64_t uploaded_bytes,
+                       uint_fast64_t uploadable_bytes, uint_fast64_t snapshot_version, double, double) {
+                reports.push_back(
+                    {downloaded_bytes, downloadable_bytes, uploaded_bytes, uploadable_bytes, snapshot_version});
+            };
+    };
+
+    std::vector<Report> reports_1;
+    Session::Config config_1;
+    config_1.progress_handler = make_handler(reports_1);
 
     Session session_1 = fixture.make_session(db_1, "/test", std::move(config_1));
     session_1.wait_for_upload_complete_or_client_stopped();
     session_1.wait_for_download_complete_or_client_stopped();
 
-    CHECK_EQUAL(entry_1, 3);
-
-    int entry_2 = 0;
-
-    Session::Config config_2;
-    config_2.progress_handler = [&](uint_fast64_t downloaded_bytes, uint_fast64_t downloadable_bytes,
-                                    uint_fast64_t uploaded_bytes, uint_fast64_t uploadable_bytes,
-                                    uint_fast64_t snapshot_version, double, double) {
-        CHECK_EQUAL(uploaded_bytes, 0);
-        CHECK_EQUAL(uploadable_bytes, 0);
-
-        switch (entry_2) {
-            case 0:
-                // First DOWNLOAD message received. Some data is downloaded, but
-                // download isn't compelte
-                CHECK_GREATER(downloaded_bytes, 0);
-                CHECK_GREATER(downloadable_bytes, 0);
-                CHECK_LESS(downloaded_bytes, downloadable_bytes);
-                CHECK_EQUAL(snapshot_version, 3);
-                break;
-
-            case 1:
-                // Second DOWNLOAD message received. Download is now complete.
-                CHECK_GREATER(downloaded_bytes, 0);
-                CHECK_GREATER(downloadable_bytes, 0);
-                CHECK_EQUAL(downloaded_bytes, downloadable_bytes);
-                CHECK_EQUAL(snapshot_version, 4);
-                break;
+    for (const Report& report : reports_1) {
+        CHECK_EQUAL(report.downloaded_bytes, 0);
+        CHECK_EQUAL(report.downloadable_bytes, 0);
+        CHECK_NOT_EQUAL(report.uploadable_bytes, 0);
+    }
+    if (CHECK_GREATER_EQUAL(reports_1.size(), 2) && CHECK_LESS_EQUAL(reports_1.size(), 3)) {
+        // We've received the empty DOWNLOAD message and now have reliable
+        // download progress
+        CHECK_EQUAL(reports_1.front().uploaded_bytes, 0);
+        CHECK_EQUAL(reports_1.front().snapshot_version, 5);
+        if (reports_1.size() == 3) {
+            // First UPLOAD is complete, but we still have more to upload
+            // because the changesets are too large to batch into a single upload
+            CHECK_GREATER(reports_1[1].uploaded_bytes, 0);
+            CHECK_LESS(reports_1[1].uploaded_bytes, reports_1[1].uploadable_bytes);
+            CHECK_EQUAL(reports_1[1].snapshot_version, 6);
+            CHECK_EQUAL(reports_1.back().snapshot_version, 7);
         }
-        ++entry_2;
-    };
+        // One less if the server confirmed both uploads at once
+        CHECK_GREATER_EQUAL(reports_1.back().snapshot_version, 6);
+        CHECK_LESS_EQUAL(reports_1.back().snapshot_version, 7);
+        // Second UPLOAD is complete and we're done uploading
+        CHECK_EQUAL(reports_1.back().uploaded_bytes, reports_1.back().uploadable_bytes);
+    }
+
+    std::vector<Report> reports_2;
+    Session::Config config_2;
+    config_2.progress_handler = make_handler(reports_2);
 
     Session session_2 = fixture.make_session(db_2, "/test", std::move(config_2));
 
     session_2.wait_for_upload_complete_or_client_stopped();
     session_2.wait_for_download_complete_or_client_stopped();
-    CHECK_EQUAL(entry_2, 2);
+
+    for (const Report& report : reports_2) {
+        CHECK_EQUAL(report.uploaded_bytes, 0);
+        CHECK_EQUAL(report.uploadable_bytes, 0);
+        CHECK_GREATER(report.downloaded_bytes, 0);
+        CHECK_GREATER(report.downloadable_bytes, 0);
+    }
+    if (CHECK_GREATER_EQUAL(reports_2.size(), 1) && CHECK_LESS_EQUAL(reports_2.size(), 2)) {
+        if (reports_2.size() == 2) {
+            // First DOWNLOAD message received. Some data is downloaded, but
+            // download isn't complete
+            CHECK_LESS(reports_2[0].downloaded_bytes, reports_2[0].downloadable_bytes);
+            CHECK_EQUAL(reports_2[0].snapshot_version, 3);
+        }
+        // Second DOWNLOAD message received. Download is now complete.
+        CHECK_EQUAL(reports_2.back().downloaded_bytes, reports_2.back().downloadable_bytes);
+        CHECK_EQUAL(reports_2.back().snapshot_version, 4);
+    }
 }
 
 
