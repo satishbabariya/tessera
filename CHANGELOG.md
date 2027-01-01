@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 1.3.0 (2027-01-01)
+
+### What 1.3.0 changes for you
+
+**Nothing has to change if you have 1.1.0 or 1.2.0.** Only the downloads, the examples and
+the guides are different. The library and the server do what they did in 1.2.0.
+
+**From 1.0.0 or earlier,** read what 1.1.0 changes first: upgrading a server is one-way, so
+it needs a backup.
+
+**If you are new here,** start with [docs/getting-started.md](docs/getting-started.md).
+
+### What 1.3.0 still does not promise
+
+- Nothing runs on a real phone. Android runs the tests nightly in an emulator, iOS in a
+  simulator, and the web in Chrome. macOS, Linux and Windows run them for every change.
+- The files in the Windows and macOS downloads are not signed, so both systems can warn
+  about them or refuse to open them at first. The guides say what to do.
+- There are no packages for C++, so C++ programs need a Tessera that you build yourself, and
+  none in the package managers of other languages.
+- A client whose data differs from the server's without being stuck is not repaired,
+  because nothing tells it that it differs. Random tests of conflicting changes find no
+  more ways to get there, which does not show that there are none.
+- A reset client can in rare cases make a change twice, if it was away for longer than the
+  server keeps its history.
+- A server's file still grows in a few rare cases, such as changes to the schema. And if a
+  client never comes back, everything after its last visit is kept, unless you set
+  `--history-retention`, which the README explains.
+
 ### Enhancements
 
 * **The C library is ready to download,** so using Tessera from another language needs no
@@ -15,6 +44,8 @@
 ### Internal
 
 * Every night, the next version is checked against 1.2.0 too.
+* A test of the size of a server's file no longer fails on a busy machine, where compaction
+  can once be far behind.
 
 ## 1.2.0 (2027-01-01)
 

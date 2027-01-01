@@ -9,8 +9,8 @@ compiler's work.
 You need Python 3.8 or later. From
 [the release page](https://github.com/satishbabariya/tessera/releases/latest), download the
 file for your computer whose name starts with `tessera-c-`: `linux-x64`, `linux-arm64`,
-`macos-arm64` for a Mac with Apple silicon, or `windows-x64`. Releases after 1.2.0 have them.
-For anything else, do step 2 first.
+`macos-arm64` for a Mac with Apple silicon, or `windows-x64`. Releases have them since
+1.3.0. For anything else, do step 2 first.
 
 Then, in the folder that you downloaded it to:
 
