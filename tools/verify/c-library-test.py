@@ -131,13 +131,15 @@ target_link_libraries(tasks PRIVATE Tessera::C)
         program = work / "build" / "tasks"
     check_tasks("C, built with CMake", run(program, work / "cmake.tess"))
 
+    if WINDOWS:
+        return  # The package has nothing for pkg-config there
     if shutil.which("pkg-config"):
         os.environ["PKG_CONFIG_PATH"] = str(home / "lib" / "pkgconfig")
         flags = run("pkg-config", "--cflags", "--libs", "tessera-c").split()
         program = work / "tasks"
         run("cc", source / "tasks.c", "-o", program, *flags, f"-Wl,-rpath,{home / 'lib'}")
         check_tasks("C, built with pkg-config", run(program, work / "pkg-config.tess"))
-    elif not WINDOWS and not MAC:
+    elif not MAC:
         fail("this needs pkg-config")
 
 

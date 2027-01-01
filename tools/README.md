@@ -37,7 +37,7 @@ structural violation should not wait on a build.
 | `verify/works-with-older-version.sh` | what [docs/stability.md](../docs/stability.md) promises, against an older version built from its tag: files, mixed clients and servers, C programs, C++ code. Every night |
 | `verify/c-interface-constants.py` | prints the constants and struct layouts of the C interface; used by the one above |
 | `package-windows-server.sh` | makes the Windows server download; fails if a program needs a library that Windows does not have |
-| `package-c-library.sh` | makes the C library download for every platform, next to the server's; fails as the others do, or if the library exports the wrong functions |
+| `package-c-library.sh` | makes the C library download for every platform, next to the server's; fails as the others do, or, except on Windows, if the library exports anything but the functions of its header |
 | `verify/needs-only-the-system.sh` | does the part about libraries and system versions for the three `package-` scripts |
 | `verify/c-library-test.py` | the C library download works as `docs/c-library.md` says: the page with two phones, Python, TLS, and a C program |
 | `build-linux-server.sh` | builds the Linux downloads, with its own OpenSSL and zlib; the workflow runs it on an old distribution |
