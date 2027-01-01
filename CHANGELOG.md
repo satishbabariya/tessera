@@ -17,6 +17,9 @@
 
 ### Fixed
 
+* Opening a database through `<tessera/api.hpp>` without setting `config.scheduler` stopped
+  the program on Linux and Windows. It now works, and change notifications come when the
+  program calls `refresh()`. The examples in the README did not mention that.
 * The guide in the Windows server download gave clients an address that the server answers
   with "Page not found". It ends with `/tessera-sync`, such as
   `ws://localhost:7800/tessera-sync`.

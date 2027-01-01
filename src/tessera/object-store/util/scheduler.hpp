@@ -93,10 +93,18 @@ public:
     /// On Apple platforms, this calls `make_runloop(NULL)`.
     ///
     /// On Android platforms, this calls `make_alooper()`.
+    ///
+    /// On the web, this uses the event loop of the page.
+    ///
+    /// Elsewhere, as on Linux and Windows, this calls `make_generic()`. Programs
+    /// with an event loop there should have a scheduler of their own, in
+    /// `DatabaseConfig::scheduler` or with `set_default_factory()`.
     static std::shared_ptr<Scheduler> make_platform_default();
 
     /// Create a generic scheduler for the current thread. The generic scheduler
-    /// cannot deliver notifications.
+    /// cannot deliver notifications by itself: they come when the program calls
+    /// `Database::refresh()`. What is given to invoke() is never run, so
+    /// asynchronous transactions and EventLoopDispatcher need another one.
     static std::shared_ptr<Scheduler> make_generic();
 
     /// Create a scheduler for frozen databases. This scheduler does not support

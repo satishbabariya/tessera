@@ -10,7 +10,6 @@
 #include <tessera/object-store/sync/sync_manager.hpp>
 #include <tessera/object-store/sync/sync_session.hpp>
 #include <tessera/object-store/sync/token_user.hpp>
-#include <tessera/object-store/util/scheduler.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -160,9 +159,6 @@ int run(std::vector<std::string> arguments)
     config.path = arguments[0];
     config.schema = make_schema();
     config.schema_version = 0;
-    // This program has no event loop, so it calls refresh() to get changes. One that has an
-    // event loop gives Tessera a scheduler that wakes it up.
-    config.scheduler = tessera::util::Scheduler::make_generic();
     if (!server_url.empty()) {
         config.sync_config = make_sync_config(server_url, read_token(token_file));
         config.schema_mode = tessera::SchemaMode::AdditiveExplicit; // What was synchronized stays
@@ -194,6 +190,8 @@ int run(std::vector<std::string> arguments)
         std::cout << "---\n";
         print(items);
     });
+    // This program has no event loop, so it asks for changes by itself. One that has an event
+    // loop sets config.scheduler, and Tessera then wakes it up when there is something new.
     while (true) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         database->refresh();

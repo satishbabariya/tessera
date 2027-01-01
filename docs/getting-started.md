@@ -130,6 +130,11 @@ auto token = items.add_notification_callback([&](const tessera::CollectionChange
 });
 ```
 
+It is called while your program calls `database->refresh()`, as the example does twenty times
+a second. A program with an event loop gives Tessera a
+[scheduler](../src/tessera/object-store/util/scheduler.hpp) instead, in `config.scheduler`,
+and is then woken up. Apple's run loop, Android's looper and web pages work without that.
+
 To see that, run this in one terminal, and add something from a second one in the same
 folder:
 
