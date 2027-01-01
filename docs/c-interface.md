@@ -15,7 +15,7 @@ C++ programs are better served by `<tessera/api.hpp>`.
 
 ## Getting it
 
-Releases after 1.2.0 have it ready to use, as `tessera-c-<version>-<platform>` on
+Releases have it ready to use since 1.3.0, as `tessera-c-<version>-<platform>` on
 [the release page](https://github.com/satishbabariya/tessera/releases/latest), for Linux
 (x64 and ARM64), Macs with Apple silicon, and Windows (x64). The library, its header, the
 examples and a sync server are in it, and [its guide](c-library.md) says how to use them.
