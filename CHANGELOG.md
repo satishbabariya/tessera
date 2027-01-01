@@ -2,10 +2,21 @@
 
 ## Unreleased
 
+### Enhancements
+
+* **There is a ready-to-run server for Linux and macOS too**, next to the one for Windows on
+  the release page: for Linux on x64 and ARM64, and for Macs with Apple silicon. Each has
+  the server, `tessera-token` and a guide, and needs nothing else to be installed. See
+  [docs/linux-server.md](docs/linux-server.md) and [docs/macos-server.md](docs/macos-server.md).
+  The macOS programs are not signed by a developer that Apple knows, so macOS warns about
+  them; the guide says what to do.
+* `tessera-token --generate-keys` works in builds that use Apple's crypto as well.
+
 ### Internal
 
 * A test of progress reports no longer fails on a busy machine, where one report can stand
   for more than one step.
+* Every night, the next version is checked against 1.1.0 too.
 
 ## 1.1.0 (2026-12-31)
 

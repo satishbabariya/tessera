@@ -3586,6 +3586,9 @@ TEST(Sync_UploadDownloadProgress_4)
             CHECK_EQUAL(reports_1[1].snapshot_version, 6);
             CHECK_EQUAL(reports_1.back().snapshot_version, 7);
         }
+        // One less if the server confirmed both uploads at once
+        CHECK_GREATER_EQUAL(reports_1.back().snapshot_version, 6);
+        CHECK_LESS_EQUAL(reports_1.back().snapshot_version, 7);
         // Second UPLOAD is complete and we're done uploading
         CHECK_EQUAL(reports_1.back().uploaded_bytes, reports_1.back().uploadable_bytes);
     }

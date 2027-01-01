@@ -26,7 +26,7 @@ cannot regenerate.
   sync client and a sync server, all installable today, with no cloud account
   and no vendor. The server authenticates and authorizes when given a public
   key, and ships as a library and as `tessera-sync-server`, with a
-  [download for Windows](docs/windows-server.md) -- see [Self-hosting](#self-hosting).
+  download for Windows, Linux and macOS -- see [Self-hosting](#self-hosting).
 - **Encryption at rest.** Optional AES-256, applied per page below the engine.
 
 The trade-off worth knowing up front: **one write transaction at a time**, across
@@ -155,10 +155,16 @@ does exactly this: `find_package`, include, construct a `Server`, link. It runs
 on every pull request, so the claim on this line is checked rather than
 asserted.
 
-And there is a server you can run. **For Windows, there is nothing to build:** every
-release after 0.12.0 has `tessera-server-<version>-windows-x64.zip` attached, and
-[docs/windows-server.md](docs/windows-server.md) says how to set it up. Elsewhere,
-`tessera-sync-server` is installed to `bin` alongside the inspector tools, except in a
+And there is a server you can run, with **nothing to build**. Releases have it attached as
+`tessera-server-<version>-<platform>`:
+
+| Platform | File | Since | How to set it up |
+|---|---|---|---|
+| Windows, x64 | `windows-x64.zip` | 0.13.0 | [docs/windows-server.md](docs/windows-server.md) |
+| Linux, x64 and ARM64 | `linux-x64.tar.gz`, `linux-arm64.tar.gz` | after 1.1.0 | [docs/linux-server.md](docs/linux-server.md) |
+| macOS, Apple silicon | `macos-arm64.tar.gz` | after 1.1.0 | [docs/macos-server.md](docs/macos-server.md) |
+
+If you build Tessera yourself, `tessera-sync-server` is installed to `bin` alongside the inspector tools, except in a
 `TESSERA_BUILD_LIB_ONLY` build:
 
 ```console
@@ -226,8 +232,7 @@ verified: identity=alice path=<any> expires=1788327484
 eyJpZGVudGl0eSI6ImFsaWNlIiwiYWNjZXNzIjpbImRvd25sb2FkIiwidXBsb2FkIl0s...
 ```
 
-A build that uses Apple's crypto has no `--generate-keys`. There, or if you prefer it:
-`openssl genrsa -out private.pem 2048`, and then
+If you prefer OpenSSL: `openssl genrsa -out private.pem 2048`, and then
 `openssl rsa -in private.pem -pubout -out public.pem`.
 
 `--path /some/db` restricts a token to one database; without it the token is
