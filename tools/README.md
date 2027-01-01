@@ -43,6 +43,7 @@ structural violation should not wait on a build.
 | `verify/windows-server-test.py` | the Windows server download works as `docs/windows-server.md` says, including when Windows starts it |
 | `verify/server-binary.sh` | resolves the path of the server, the token tool and the load test across platforms |
 | `verify/consumer-smoke-test.sh` | the installed package is consumable and exports the documented targets |
+| `verify/examples-work.py` | the shopping list examples of [docs/getting-started.md](../docs/getting-started.md) build against the installed package, and their clients agree again after they were offline |
 | `verify/test-binary.sh` | resolves a test binary's path across platforms; used by the workflows |
 
 Each check is canary-tested: it has been shown to fail against the defect it

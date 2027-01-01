@@ -139,8 +139,8 @@ std::shared_ptr<Scheduler> Scheduler::make_platform_default()
 #elif defined(__EMSCRIPTEN__)
     return std::make_shared<EmscriptenScheduler>();
 #else
-    TESSERA_TERMINATE("No built-in scheduler implementation for this platform. Register your own with "
-                    "Scheduler::set_default_factory()");
+    // Nothing here belongs to every program, as a run loop does on other platforms
+    return make_generic();
 #endif
 #endif // TESSERA_USE_UV
 }

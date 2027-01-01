@@ -34,6 +34,14 @@ all threads and processes. Reads are unaffected and never block. This suits an
 application writing its own data; it is not a high-write-concurrency server
 database. [ARCHITECTURE.md](ARCHITECTURE.md) explains why.
 
+## Try it
+
+[Getting started](docs/getting-started.md) takes you from nothing to two clients that share
+a shopping list, go offline, and agree again. It needs about fifteen minutes, most of which
+is the compiler's work.
+
+[![Two phones with the same shopping list, both offline and with different changes](docs/shopping-list.png)](docs/getting-started.md)
+
 ## Building
 
 Requires CMake 3.25+, a C++20 compiler (GCC 13+ or Clang 18+), OpenSSL and zlib
@@ -440,6 +448,8 @@ interface came last: 194 install now.
 
 | | |
 |---|---|
+| [docs/getting-started.md](docs/getting-started.md) | From nothing to an application that synchronizes |
+| [examples/](examples/README.md) | Small complete programs, in C++, C and Python |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the engine works: storage layout, MVCC, sync |
 | [FORK.md](FORK.md) | Lineage, licensing, and what changed from Realm |
 | [how-to-build.md](how-to-build.md) | Platform-specific build instructions |

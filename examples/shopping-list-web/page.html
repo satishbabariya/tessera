@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A shared shopping list</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#eef1ee, #141816);
+    --paper: light-dark(#fff, #1f2522);
+    --ink: light-dark(#1d2622, #e6ece8);
+    --quiet: light-dark(#5c6b64, #9aaaa2);
+    --line: light-dark(#d9e0dc, #35403a);
+    --green: light-dark(#1c7a50, #5ccb97);
+    --amber: light-dark(#8f5600, #f0b352);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2rem 1rem; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: auto; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  ol { margin: .5rem 0 2rem; padding-left: 1.3rem; color: var(--quiet); }
+  #phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.5rem; }
+  .phone { display: flex; flex-direction: column; min-height: 20rem; padding: 1.25rem; background: var(--paper);
+           border: 1px solid var(--line); border-radius: 1.75rem; }
+  .phone.offline { border: 1px dashed var(--amber); }
+  header { display: flex; align-items: center; gap: .5rem; }
+  h2 { margin: 0; font-size: 1.15rem; }
+  .status { flex: 1; color: var(--green); font-size: .875rem; }
+  .offline .status { color: var(--amber); }
+  ul { flex: 1; margin: 1rem 0; padding: 0; list-style: none; }
+  ul li { display: flex; align-items: center; gap: .35rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+  ul label { flex: 1; display: flex; gap: .6rem; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+  li.bought span { color: var(--quiet); text-decoration: line-through; }
+  li.empty { color: var(--quiet); border: 0; }
+  output { min-width: 1.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+  button, input[type=text] { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .6rem; }
+  button { min-width: 2.25rem; min-height: 2.25rem; padding: 0 .6rem; cursor: pointer; }
+  button:hover:enabled { border-color: currentColor; }
+  button:disabled { opacity: .35; cursor: default; }
+  input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--green); }
+  form { display: flex; gap: .5rem; }
+  form input { flex: 1; min-width: 0; min-height: 2.25rem; padding: 0 .75rem; }
+  #stopped { color: var(--amber); }
+</style>
+<main>
+  <h1>One shopping list, two phones</h1>
+  <ol>
+    <li>Add Milk on one phone. It appears on the other.</li>
+    <li>Take both offline. Press + for Milk on both, and tick it off on one.</li>
+    <li>Go online again. Both presses count, and the tick is there too.</li>
+  </ol>
+  <p id="stopped" hidden>The demo has stopped. Start demo.py again, and open the address that it prints.</p>
+  <div id="phones"></div>
+</main>
+<template id="phone">
+  <section class="phone">
+    <header><h2></h2><span class="status" role="status"></span><button class="offline-button"></button></header>
+    <ul></ul>
+    <form><input type="text" maxlength="60" placeholder="What do you need?" aria-label="New item" required><button>Add</button></form>
+  </section>
+</template>
+<script>
+  const send = (phone, action, ...args) =>
+    fetch("/", {method: "POST", body: JSON.stringify({phone, action, arguments: args})});
+
+  const phones = ["Ada", "Bob"].map((name, index) => {
+    const phone = document.getElementById("phone").content.cloneNode(true).firstElementChild;
+    phone.querySelector("h2").textContent = name;
+    phone.querySelector(".offline-button").onclick = () => send(index, "offline", !phone.classList.contains("offline"));
+    phone.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const input = phone.querySelector("form input");
+      if (input.value.trim())
+        send(index, "add", input.value.trim(), 1);
+      input.value = "";
+    };
+    document.getElementById("phones").append(phone);
+    return phone;
+  });
+
+  function button(text, label, onclick) {
+    const element = document.createElement("button");
+    element.textContent = text;
+    element.ariaLabel = label;
+    element.onclick = onclick;
+    return element;
+  }
+
+  function row(index, item) {
+    const li = document.createElement("li");
+    li.className = item.bought ? "bought" : "";
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), {type: "checkbox", checked: item.bought});
+    box.onchange = () => send(index, "bought", item._id, box.checked);
+    const name = Object.assign(document.createElement("span"), {textContent: item._id});
+    label.append(box, name);
+    const less = button("−", `One ${item._id} less`, () => send(index, "add", item._id, -1));
+    less.disabled = item.quantity <= 1;
+    const quantity = Object.assign(document.createElement("output"), {textContent: item.quantity});
+    li.append(label, less, quantity, button("+", `One ${item._id} more`, () => send(index, "add", item._id, 1)),
+              button("×", `Remove ${item._id}`, () => send(index, "remove", item._id)));
+    return li;
+  }
+
+  function show(index, state) {
+    const phone = phones[index];
+    phone.classList.toggle("offline", state.offline);
+    phone.querySelector(".status").textContent = state.offline ? "Offline" : state.connected ? "Online" : "Connecting…";
+    phone.querySelector(".offline-button").textContent = state.offline ? "Go online" : "Go offline";
+    const list = phone.querySelector("ul");
+    const focused = list.contains(document.activeElement) && document.activeElement.ariaLabel;
+    list.replaceChildren(...state.items.map(item => row(index, item)));
+    if (!state.items.length)
+      list.append(Object.assign(document.createElement("li"), {className: "empty", textContent: "Nothing to buy"}));
+    if (focused) // The rows are new, so give the focus back
+      [...list.querySelectorAll("button")].find(button => button.ariaLabel === focused)?.focus();
+  }
+
+  // The server of the page sends the lists whenever one of them has changed
+  const changes = new EventSource("/changes");
+  changes.onmessage = event => JSON.parse(event.data).forEach((state, index) => state && show(index, state));
+  changes.onopen = () => document.getElementById("stopped").hidden = true;
+  changes.onerror = () => document.getElementById("stopped").hidden = false;
+</script>
+</html>
