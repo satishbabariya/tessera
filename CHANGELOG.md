@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Enhancements
+
+* **The C library is ready to download,** so using Tessera from another language needs no
+  compiler. The release page has `tessera-c-<version>-<platform>` for Linux (x64 and ARM64),
+  Macs with Apple silicon, and Windows (x64). It has the library and its header, the
+  examples in C and Python, the web page with two phones, and a sync server for them. See
+  [docs/c-library.md](docs/c-library.md). The macOS and Windows files are not signed by a
+  developer that the system knows; the guide says what to do.
+* The web example works with Python 3.8 and 3.9 too. Macs come with 3.9.
+
 ### Internal
 
 * Every night, the next version is checked against 1.2.0 too.

@@ -1,8 +1,8 @@
 name: windows server
 
-# The server as a download for Windows. It is built and tried on every pull request, as a
-# package that is only made for a release is only found broken at a release. Publishing a
-# release attaches it.
+# The server and the C library as downloads for Windows. They are built and tried on every
+# pull request, as a package that is only made for a release is only found broken at a
+# release. Publishing a release attaches them.
 on:
   push:
     branches: [main]
@@ -77,9 +77,11 @@ jobs:
         timeout-minutes: 5
         run: |
           tools/package-windows-server.sh build "$VCPKG_INSTALLATION_ROOT/installed/x64-windows-static" out
-          # What is tried below comes out of the zip file
-          7z x -bso0 -ounpacked out/*.zip
-          echo "TESSERA_SERVER_DIR=$(cygpath -m "$PWD")/$(echo unpacked/*)" >> "$GITHUB_ENV"
+          tools/package-c-library.sh build out
+          # What is tried below comes out of the zip files
+          for archive in out/*.zip; do 7z x -bso0 -ounpacked "$archive"; done
+          echo "TESSERA_C_LIBRARY_DIR=$(cygpath -m "$PWD")/$(echo unpacked/tessera-c-*)" >> "$GITHUB_ENV"
+          echo "TESSERA_SERVER_DIR=$(cygpath -m "$PWD")/$(echo unpacked/tessera-server-*)" >> "$GITHUB_ENV"
 
       # Both scripts skip themselves if a program is missing, which is no success here
       - name: Clients can use it
@@ -97,6 +99,10 @@ jobs:
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 10
         run: python tools/verify/windows-server-test.py "$TESSERA_SERVER_DIR"
+      - name: The C library works as its guide says
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 10
+        run: python tools/verify/c-library-test.py "$TESSERA_C_LIBRARY_DIR"
       # Here and not in build.yml, as docs/getting-started.md has people build it like this
       - name: The examples work
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}

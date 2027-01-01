@@ -1,8 +1,8 @@
 name: linux and macos server
 
-# The server as a download for Linux and macOS, as windows-server.yml makes it for Windows.
-# It is built and tried on every pull request, as a package that is only made for a release
-# is only found broken at a release. Publishing a release attaches it.
+# The server and the C library as downloads for Linux and macOS, as windows-server.yml makes
+# them for Windows. They are built and tried on every pull request, as a package that is only
+# made for a release is only found broken at a release. Publishing a release attaches them.
 on:
   push:
     branches: [main]
@@ -72,12 +72,14 @@ jobs:
         timeout-minutes: 5
         run: |
           tools/package-unix-server.sh build out dependencies/licenses
-          # What is tried below comes out of the archive
+          tools/package-c-library.sh build out
+          # What is tried below comes out of the archives
           mkdir unpacked
-          tar xzf out/*.tar.gz -C unpacked
-          echo "TESSERA_SERVER_DIR=$(echo "$PWD"/unpacked/*)" >> "$GITHUB_ENV"
-      - name: The archive is the one for this platform
-        run: ls out/tessera-server-*-${{ matrix.platform }}.tar.gz
+          for archive in out/*.tar.gz; do tar xzf "$archive" -C unpacked; done
+          echo "TESSERA_C_LIBRARY_DIR=$(echo "$PWD"/unpacked/tessera-c-*)" >> "$GITHUB_ENV"
+          echo "TESSERA_SERVER_DIR=$(echo "$PWD"/unpacked/tessera-server-*)" >> "$GITHUB_ENV"
+      - name: The archives are the ones for this platform
+        run: ls out/tessera-server-*-${{ matrix.platform }}.tar.gz out/tessera-c-*-${{ matrix.platform }}.tar.gz
 
       # Both scripts skip themselves if a program is missing, which is no success here
       - name: Clients can use it
@@ -95,6 +97,17 @@ jobs:
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 10
         run: python3 tools/verify/unix-server-test.py "$TESSERA_SERVER_DIR"
+      - name: The C library works as its guide says
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 10
+        run: python3 tools/verify/c-library-test.py "$TESSERA_C_LIBRARY_DIR"
+      # Debian 10 with the oldest Python that the examples work with, and no compiler
+      - name: The C library works on the oldest Linux that its guide names
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' && runner.os == 'Linux' }}
+        timeout-minutes: 10
+        run: |
+          docker run --rm -v "$PWD:/tessera:ro" -v "$TESSERA_C_LIBRARY_DIR:/library:ro" python:3.8-slim-buster \
+            python3 /tessera/tools/verify/c-library-test.py --no-compiler /library
       - name: It runs on the oldest Linux that the guide names
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' && runner.os == 'Linux' }}
         timeout-minutes: 10

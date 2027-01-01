@@ -18,11 +18,7 @@ mkdir -p "$OUT/$NAME/licenses"
 
 for program in tessera-sync-server tessera-token; do
     exe="$BUILD/src/tessera/sync/server/Release/$program.exe"
-    # The names of the libraries that a program needs are in it as plain text
-    if grep -aoiE '(vcruntime|msvcp|libcrypto|libssl|zlib)[a-z0-9_-]*\.dll' "$exe"; then
-        echo "FAIL: $program needs the libraries above, which Windows does not have"
-        exit 1
-    fi
+    tools/verify/needs-only-the-system.sh "$exe"
     cp "$exe" "$OUT/$NAME/"
 done
 

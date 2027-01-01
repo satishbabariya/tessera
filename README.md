@@ -37,8 +37,9 @@ database. [ARCHITECTURE.md](ARCHITECTURE.md) explains why.
 ## Try it
 
 [Getting started](docs/getting-started.md) takes you from nothing to two clients that share
-a shopping list, go offline, and agree again. It needs about fifteen minutes, most of which
-is the compiler's work.
+a shopping list, go offline, and agree again. To see that, a download and Python are enough.
+Writing a C++ program against it takes about fifteen minutes, most of which is the compiler's
+work.
 
 [![Two phones with the same shopping list, both offline and with different changes](docs/shopping-list.png)](docs/getting-started.md)
 
@@ -171,6 +172,9 @@ And there is a server you can run, with **nothing to build**. Releases have it a
 | Windows, x64 | `windows-x64.zip` | 0.13.0 | [docs/windows-server.md](docs/windows-server.md) |
 | Linux, x64 and ARM64 | `linux-x64.tar.gz`, `linux-arm64.tar.gz` | 1.2.0 | [docs/linux-server.md](docs/linux-server.md) |
 | macOS, Apple silicon | `macos-arm64.tar.gz` | 1.2.0 | [docs/macos-server.md](docs/macos-server.md) |
+
+The downloads called `tessera-c-<version>-<platform>` have the server too, next to
+[the C library](docs/c-library.md), for trying both together.
 
 If you build Tessera yourself, `tessera-sync-server` is installed to `bin` alongside the inspector tools, except in a
 `TESSERA_BUILD_LIB_ONLY` build:
