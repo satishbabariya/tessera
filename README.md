@@ -169,8 +169,8 @@ And there is a server you can run, with **nothing to build**. Releases have it a
 | Platform | File | Since | How to set it up |
 |---|---|---|---|
 | Windows, x64 | `windows-x64.zip` | 0.13.0 | [docs/windows-server.md](docs/windows-server.md) |
-| Linux, x64 and ARM64 | `linux-x64.tar.gz`, `linux-arm64.tar.gz` | after 1.1.0 | [docs/linux-server.md](docs/linux-server.md) |
-| macOS, Apple silicon | `macos-arm64.tar.gz` | after 1.1.0 | [docs/macos-server.md](docs/macos-server.md) |
+| Linux, x64 and ARM64 | `linux-x64.tar.gz`, `linux-arm64.tar.gz` | 1.2.0 | [docs/linux-server.md](docs/linux-server.md) |
+| macOS, Apple silicon | `macos-arm64.tar.gz` | 1.2.0 | [docs/macos-server.md](docs/macos-server.md) |
 
 If you build Tessera yourself, `tessera-sync-server` is installed to `bin` alongside the inspector tools, except in a
 `TESSERA_BUILD_LIB_ONLY` build:

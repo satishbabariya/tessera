@@ -9,7 +9,12 @@ later, and nothing else has to be installed.
 The commands below are for PowerShell, and assume that you copied the contents of this
 folder to `C:\Tessera`. The programs are not signed, so Windows can warn about them the
 first time. To check your download, compare the output of `Get-FileHash` for the zip file
-with the `.sha256` file next to it on the release page.
+with the `.sha256` file next to it on the release page. Then tell Windows that you trust
+the programs:
+
+```powershell
+Unblock-File C:\Tessera\*.exe
+```
 
 ## Start it
 
