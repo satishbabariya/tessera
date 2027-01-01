@@ -4,6 +4,9 @@
 
 ### Enhancements
 
+* **There is a guide for getting started,** [docs/getting-started.md](docs/getting-started.md),
+  with two new examples: a shopping list for the command line in C++, and a web page with two
+  phones that share the list, go offline, and agree again. The second needs only Python.
 * **There is a ready-to-run server for Linux and macOS too**, next to the one for Windows on
   the release page: for Linux on x64 and ARM64, and for Macs with Apple silicon. Each has
   the server, `tessera-token` and a guide, and needs nothing else to be installed. See
@@ -11,6 +14,15 @@
   The macOS programs are not signed by a developer that Apple knows, so macOS warns about
   them; the guide says what to do.
 * `tessera-token --generate-keys` works in builds that use Apple's crypto as well.
+
+### Fixed
+
+* Opening a database through `<tessera/api.hpp>` without setting `config.scheduler` stopped
+  the program on Linux and Windows. It now works, and change notifications come when the
+  program calls `refresh()`. The examples in the README did not mention that.
+* The guide in the Windows server download gave clients an address that the server answers
+  with "Page not found". It ends with `/tessera-sync`, such as
+  `ws://localhost:7800/tessera-sync`.
 
 ### Internal
 

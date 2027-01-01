@@ -36,7 +36,7 @@ Every client needs an access token. In another terminal, in the same folder:
 ```
 
 This one is for the user "alice" and works for a day. Your application gives it to the
-client, which connects to `ws://localhost:7800`. Whoever has `private.pem` can make
+client, which connects to `ws://localhost:7800/tessera-sync`. Whoever has `private.pem` can make
 tokens for anybody, so do not give it to clients. The server does not need it: keep it
 on the machine that makes your tokens.
 
@@ -54,7 +54,7 @@ your server, and its key, both as PEM files:
     --listen 0.0.0.0 --tls-cert certificate-chain.pem --tls-key certificate-key.pem
 ```
 
-Clients connect to `wss://your-server-name:7800`. If the machine has a firewall,
+Clients connect to `wss://your-server-name:7800/tessera-sync`. If the machine has a firewall,
 it has to let TCP port 7800 through.
 
 ## Start it with Linux

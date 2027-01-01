@@ -254,6 +254,11 @@ jobs:
         timeout-minutes: 10
         run: tools/verify/consumer-smoke-test.sh build
 
+      # What docs/getting-started.md sends newcomers to first
+      - name: The examples work
+        timeout-minutes: 10
+        run: python3 tools/verify/examples-work.py build
+
   # The three test suites with MSVC. They ran only in the nightly run until
   # December 2026, where they found what no other compiler or platform did, such
   # as a name that only MSVC calls ambiguous, but could not stop it from being

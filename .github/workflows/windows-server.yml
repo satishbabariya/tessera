@@ -97,6 +97,11 @@ jobs:
         if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
         timeout-minutes: 10
         run: python tools/verify/windows-server-test.py "$TESSERA_SERVER_DIR"
+      # Here and not in build.yml, as docs/getting-started.md has people build it like this
+      - name: The examples work
+        if: ${{ !cancelled() && env.TESSERA_SERVER_DIR != '' }}
+        timeout-minutes: 10
+        run: python tools/verify/examples-work.py build Release
 
       # build.yml runs the tests without optimization on Windows. What people download is
       # optimized, and that has gone wrong on its own:
