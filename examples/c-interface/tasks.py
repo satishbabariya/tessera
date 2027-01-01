@@ -145,7 +145,8 @@ def to_python(value):
 
 
 class Database:
-    def __init__(self, library, path, classes):
+    def __init__(self, library, path, classes, configure=lambda config: None):
+        """`configure` can set more in the configuration, such as sync."""
         self.library = library
         schema = library.make("schema_new")
         for name, properties in classes.items():
@@ -154,6 +155,7 @@ class Database:
                 library.call("schema_add_property", schema, property_name.encode(), kind, 0, flags, None)
         config = library.make("config_new", path.encode())
         library.call("config_set_schema", config, schema, 0)
+        configure(config)
         self.handle = library.make("database_open", config)
 
         self.classes = {}
