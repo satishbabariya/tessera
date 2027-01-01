@@ -195,12 +195,14 @@ ObjectStoreTests is the exception worth noting: 370,423 assertions observed
 against 370,586 recorded. One sample, so not a claim.
 
 **Test counts are stable and are the ones to check.** 1669 / 525 / 377 in
-Release at 1.1.0 (1669 / 516 / 377 at 1.0.0, 1669 / 512 / 377 at 0.13.0, 1667 / 507 / 356 at 0.12.0, 1667 / 500 / 355 at 0.11.0, 1665 / 489 / 355 at 0.10.0, 1663 / 481 / 355 at 0.9.0, 1660 / 462 / 355 at 0.8.0, 1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
+Release at 1.2.0 and 1.1.0 (1669 / 516 / 377 at 1.0.0, 1669 / 512 / 377 at 0.13.0, 1667 / 507 / 356 at 0.12.0, 1667 / 500 / 355 at 0.11.0, 1665 / 489 / 355 at 0.10.0, 1663 / 481 / 355 at 0.9.0, 1660 / 462 / 355 at 0.8.0, 1660 / 459 / 353 at 0.7.2, 1660 / 448 / 353 at 0.7.0 and 0.7.1, 1660 / 447 / 350 at 0.6.0, 1659 / 476 / 343 at 0.5.0), every run, and they decompose into `#ifdef TESSERA_DEBUG` and
 `SimulatedFailure::is_enabled()` as described below. A test that vanishes shows
 up there. A test that stops asserting anything does not show up in either, which
 is what `tools/analyse-zero-check-tests.sh` is for -- it counts per test, one
 test at a time, because the framework tracks checks only in its summary.
 
+Measured on macOS by CI, 2027-01-01, on the last commit before 1.2.0 (#126): unchanged from
+1.1.0, on Linux and Windows too.
 Measured on macOS by CI, 2026-12-31, on the last commit before 1.1.0 (#122):
 SyncTests gained nine with server files that stop growing. Linux runs one more SyncTest (526
 in Debug) and one fewer ObjectStoreTest (376), and Windows 522 and 375. Measured on macOS by

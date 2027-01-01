@@ -2,11 +2,39 @@
 
 ## Unreleased
 
+## 1.2.0 (2027-01-01)
+
+### What 1.2.0 changes for you
+
+**Nothing has to change if you have 1.1.0.** Files, clients, servers and the C interface work
+together in any order, and C++ code compiles as it is.
+
+**From 1.0.0 or earlier,** read what 1.1.0 changes first: upgrading a server is one-way, so
+it needs a backup.
+
+**If you are new here,** start with [docs/getting-started.md](docs/getting-started.md).
+
+### What 1.2.0 still does not promise
+
+- Nothing runs on a real phone. Android runs the tests nightly in an emulator, iOS in a
+  simulator, and the web in Chrome. macOS, Linux and Windows run them for every change.
+- The programs in the Windows and macOS downloads are not signed, so both systems can warn
+  about them or refuse to open them at first. The guides say what to do.
+- There are no packages to install for C++ or other languages. You build the library yourself.
+- A client whose data differs from the server's without being stuck is not repaired,
+  because nothing tells it that it differs. Random tests of conflicting changes find no
+  more ways to get there, which does not show that there are none.
+- A reset client can in rare cases make a change twice, if it was away for longer than the
+  server keeps its history.
+- A server's file still grows in a few rare cases, such as changes to the schema. And if a
+  client never comes back, everything after its last visit is kept, unless you set
+  `--history-retention`, which the README explains.
+
 ### Enhancements
 
 * **There is a guide for getting started,** [docs/getting-started.md](docs/getting-started.md),
   with two new examples: a shopping list for the command line in C++, and a web page with two
-  phones that share the list, go offline, and agree again. The second needs only Python.
+  phones that share the list, go offline, and agree again. The second is in Python.
 * **There is a ready-to-run server for Linux and macOS too**, next to the one for Windows on
   the release page: for Linux on x64 and ARM64, and for Macs with Apple silicon. Each has
   the server, `tessera-token` and a guide, and needs nothing else to be installed. See
