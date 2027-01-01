@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds everything for the Linux server download, with OpenSSL, zlib and the C++ library
-# linked into the programs. All that they then need from the machine they run on is glibc,
-# and package-unix-server.sh fails if that is not so.
+# Builds everything for the Linux downloads, with OpenSSL, zlib and the C++ library linked
+# into the programs and into the C library. All that they then need from the machine they
+# run on is glibc, and the scripts that package them fail if that is not so.
 #
 # glibc works with programs built against an older one and not the other way around, so
 # this has to run on the oldest distribution to support. The workflow runs it in a
@@ -20,6 +20,7 @@ OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 ZLIB_VERSION=1.4
 ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 HARDENING="-fstack-protector-strong -D_FORTIFY_SOURCE=2"
+LINKING="-static-libstdc++ -static-libgcc -Wl,-z,relro,-z,now"
 
 fetch() {
     curl -fsSL --retry 5 -o "$DEPS/$1.tar.gz" "$2"
@@ -52,5 +53,5 @@ cmake -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DZLIB_LIBRARY="$DEPS/installed/lib/libz.a" -DZLIB_INCLUDE_DIR="$DEPS/installed/include" \
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
       -DCMAKE_C_FLAGS="$HARDENING" -DCMAKE_CXX_FLAGS="$HARDENING" \
-      -DCMAKE_EXE_LINKER_FLAGS="-pie -static-libstdc++ -static-libgcc -Wl,-z,relro,-z,now"
+      -DCMAKE_EXE_LINKER_FLAGS="-pie $LINKING" -DCMAKE_SHARED_LINKER_FLAGS="$LINKING"
 cmake --build "$BUILD" --parallel

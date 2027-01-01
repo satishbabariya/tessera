@@ -10,9 +10,6 @@ set -euo pipefail
 BUILD="$1"; OUT="$2"; LICENSES="${3:-}"
 cd "$(dirname "$0")/.."
 
-GLIBC=2.28  # also in docs/linux-server.md, and set by the container in the workflow
-MACOS=14.0  # also in docs/macos-server.md, and set in the workflow
-
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)  PLATFORM=linux-x64;   GUIDE=docs/linux-server.md ;;
     Linux-aarch64) PLATFORM=linux-arm64; GUIDE=docs/linux-server.md ;;
@@ -25,27 +22,11 @@ mkdir "$OUT" # Fails if it exists, so nothing from an earlier build can end up i
 mkdir -p "$OUT/$NAME/licenses"
 
 for name in tessera-sync-server tessera-token; do
-    program="$OUT/$NAME/$name"
-    cp "$BUILD/src/tessera/sync/server/$name" "$program"
-    if [ "$PLATFORM" = macos-arm64 ]; then
-        needs=$(otool -L "$program" | tail -n +2 | awk '{print $1}')
-        extra=$(grep -vE '^(/usr/lib/|/System/Library/)' <<< "$needs" || true)
-        system=$(vtool -show-build "$program" | awk '$1 == "minos" {print $2}')
-        [ "$system" = "$MACOS" ] || { echo "FAIL: $name needs macOS '$system', not $MACOS"; exit 1; }
-        # Apple silicon only runs signed programs. The linker does that, without saying who
-        # made them, which is why macOS warns about them.
-        codesign --verify --strict "$program"
-    else
-        strip "$program"
-        needs=$(readelf -d "$program" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
-        extra=$(grep -vE '^(lib(c|m|dl|rt|pthread)\.so\.[0-9]+|ld-linux-.*)$' <<< "$needs" || true)
-        newest=$( (readelf --version-info "$program" | grep -oE 'GLIBC_[0-9.]+' | cut -d_ -f2
-                   echo "$GLIBC") | sort -V | tail -1)
-        [ "$newest" = "$GLIBC" ] || { echo "FAIL: $name needs glibc $newest, not $GLIBC"; exit 1; }
-    fi
-    [ -n "$needs" ] || { echo "FAIL: could not tell which libraries $name needs"; exit 1; }
-    [ -z "$extra" ] || { echo "FAIL: $name needs these, which not every machine has:"; echo "$extra"; exit 1; }
+    cp "$BUILD/src/tessera/sync/server/$name" "$OUT/$NAME/$name"
+    # On macOS that would damage the signature
+    [ "$PLATFORM" = macos-arm64 ] || strip "$OUT/$NAME/$name"
 done
+tools/verify/needs-only-the-system.sh "$OUT/$NAME"/tessera-*
 
 cp "$GUIDE" "$OUT/$NAME/README.md"
 cp LICENSE "$OUT/$NAME/licenses/tessera.txt"

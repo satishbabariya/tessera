@@ -1,11 +1,55 @@
 # Getting started
 
-Build Tessera, see two clients share a list, and then look at how it works. It takes
-about fifteen minutes, most of which is the compiler's work.
+See two clients share a list, build Tessera, and use it from a program of your own. The first
+step takes a minute and needs no compiler. The rest takes about fifteen, most of which is the
+compiler's work.
 
-## 1. Build it
+## 1. See it work
 
-There are no packages to install yet, so you need a C++ compiler, CMake 3.25 or later, Git
+You need Python 3.8 or later. From
+[the release page](https://github.com/satishbabariya/tessera/releases/latest), download the
+file for your computer whose name starts with `tessera-c-`: `linux-x64`, `linux-arm64`,
+`macos-arm64` for a Mac with Apple silicon, or `windows-x64`. Releases after 1.2.0 have them.
+For anything else, do step 2 first.
+
+Then, in the folder that you downloaded it to:
+
+```sh
+tar xzf tessera-c-*.tar.gz
+cd tessera-c-*/
+python3 examples/shopping-list-web/demo.py .
+```
+
+On a Mac, run `xattr -dr com.apple.quarantine .` before the last line. It says that you trust
+the files, which are not signed by a developer that Apple knows. In PowerShell on Windows:
+
+```powershell
+Expand-Archive tessera-c-*-windows-x64.zip .
+cd tessera-c-*-windows-x64
+Get-ChildItem -Recurse | Unblock-File
+python examples/shopping-list-web/demo.py .
+```
+
+It opens a page with two phones that have the same shopping list:
+
+![Two phones with the same shopping list, both offline and with different changes](shopping-list.png)
+
+1. Add Milk on one phone. It appears on the other.
+2. Take both offline. Press + for Milk on both, and tick it off on one. Each phone goes on
+   working, and now they differ.
+3. Go online again. Both presses count, and the tick is there too. Nobody had to resolve a
+   conflict, and nothing was lost.
+
+Each phone is a database file with a sync client, and they only meet at a sync server, which
+runs on your computer too. If you work on a machine without a browser, add `--no-browser`.
+Ctrl+C stops everything and removes the files.
+
+This is all you need to use Tessera from a language other than C++: the download has the
+library, and its `README` says how to go on.
+
+## 2. Build it
+
+There are no packages for C++ yet, so you need a C++ compiler, CMake 3.25 or later, Git
 and Python 3.
 
 **On Ubuntu 24.04** (other distributions have the same under similar names):
@@ -35,25 +79,11 @@ Building took three minutes on a PC with four processor cores. Use a higher numb
 have more. Everything stays in this folder: delete it, and Tessera is gone.
 [Windows](#on-windows) needs other commands.
 
-## 2. See it work
+The page of step 1 works with what you built, too:
 
 ```sh
 python3 examples/shopping-list-web/demo.py build/installed
 ```
-
-It opens a page with two phones that have the same shopping list:
-
-![Two phones with the same shopping list, both offline and with different changes](shopping-list.png)
-
-1. Add Milk on one phone. It appears on the other.
-2. Take both offline. Press + for Milk on both, and tick it off on one. Each phone goes on
-   working, and now they differ.
-3. Go online again. Both presses count, and the tick is there too. Nobody had to resolve a
-   conflict, and nothing was lost.
-
-Each phone is a database file with a sync client, and they only meet at a sync server, which
-runs on your computer too. If you work on a machine without a browser, add `--no-browser`.
-Ctrl+C stops everything and removes the files.
 
 ## 3. Use it from a program
 

@@ -96,9 +96,10 @@ class Page:
         self.wait_until(what, lambda *phones: all(map(has, phones, expected)))
 
 
-def check_together(installed, program, work):
+def check_together(installed, program, work, examples=EXAMPLES):
+    """Without a program, it is only the two phones."""
     options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
-    demo = subprocess.Popen([sys.executable, str(EXAMPLES / "shopping-list-web" / "demo.py"), "--no-browser",
+    demo = subprocess.Popen([sys.executable, str(examples / "shopping-list-web" / "demo.py"), "--no-browser",
                              str(installed)], stdout=subprocess.PIPE, text=True, **options)
     try:
         address = re.search(r"http://\S+", demo.stdout.readline())
@@ -108,8 +109,9 @@ def check_together(installed, program, work):
         with urllib.request.urlopen(page.address, timeout=10) as response:
             if b"</html>" not in response.read():
                 fail("the demo has no page")
-        join = next(line.split() for line in demo.stdout if "--server" in line)
-        join = [program, work / "carol.tess", *join[2:-1]]
+        if program:
+            join = next(line.split() for line in demo.stdout if "--server" in line)
+            join = [program, work / "carol.tess", *join[2:-1]]
 
         page.send(0, "add", "Milk", 1)
         page.wait_for_items("Milk on both phones", [("Milk", 1, False)], [("Milk", 1, False)])
@@ -127,9 +129,12 @@ def check_together(installed, program, work):
         both = [("Milk", 3, True), ("Tea", 1, False)]
         page.wait_for_items("the changes of both phones on both", both, both)
 
-        expect("the list of a third client", run(*join, "list"), "[x] 3 Milk\n[ ] 1 Tea\n")
-        run(*join, "remove", "Milk")
-        page.wait_for_items("the change of the third client", both[1:], both[1:])
+        if program:
+            expect("the list of a third client", run(*join, "list"), "[x] 3 Milk\n[ ] 1 Tea\n")
+            run(*join, "remove", "Milk")
+        else:
+            page.send(0, "remove", "Milk")
+        page.wait_for_items("Milk gone again", both[1:], both[1:])
 
     finally:
         # Ctrl+C, or what comes closest to it on Windows. The demo then stops its server.

@@ -1,16 +1,19 @@
 """Two phones that share a shopping list, on one web page, with their own sync server.
 
-    python3 demo.py /where/tessera/is/installed
+    python3 demo.py /where/tessera/is
+
+That is where the C library download was unpacked to, or where you installed Tessera to.
 
 Take a phone offline, change the list on both, and go online again. Each phone is a
 database file and a sync client of its own. They only meet at the server.
 
-It needs nothing but Python. Like tasks.py, from which it takes the basics, it uses the C
-interface of Tessera; see docs/c-interface.md.
+It needs nothing but Python, 3.8 or later. Like tasks.py, from which it takes the basics,
+it uses the C interface of Tessera; see docs/c-interface.md.
 """
 
 import json
 import queue
+import shutil
 import signal
 import socket
 import subprocess
@@ -228,7 +231,8 @@ def find(directory, *patterns):
     for pattern in patterns:
         for path in sorted(Path(directory).glob(pattern)):
             return str(path.resolve())
-    sys.exit(f"There is no {patterns[0]} in {directory}. Give the directory that Tessera was installed to.")
+    sys.exit(f"There is no {patterns[0]} in {directory}. Give the directory that the C library download\n"
+             "was unpacked to, or the one that Tessera was installed to.")
 
 
 def start_server(installed, directory):
@@ -263,14 +267,14 @@ def main():
     show_page = "--no-browser" not in arguments
     arguments = [argument for argument in arguments if argument != "--no-browser"]
     if len(arguments) != 1:
-        sys.exit(f"usage: {sys.argv[0]} [--no-browser] <where Tessera is installed>")
+        sys.exit(f"usage: {sys.argv[0]} [--no-browser] <where Tessera is>")
     installed = arguments[0]
     library = tasks.Library(find(installed, "lib/libtessera-c.so", "lib/libtessera-c.dylib", "bin/tessera-c*.dll",
                                  "lib*/**/libtessera-c.so"))
     library.call("set_logger", LOG_OFF, None, None, None)
 
-    with tempfile.TemporaryDirectory(prefix="tessera-demo-", ignore_cleanup_errors=True) as directory:
-        directory = Path(directory)
+    directory = Path(tempfile.mkdtemp(prefix="tessera-demo-"))
+    try:
         server, server_url, token = start_server(installed, directory)
         (directory / "token").write_text(token)
 
@@ -284,8 +288,10 @@ def main():
 
         page = f"http://127.0.0.1:{web.server_port}/"
         print(f"Open {page} in a browser. Ctrl+C stops it.\n")
-        print("The program in examples/shopping-list-cpp can join in from another terminal:\n")
-        print(f"  shopping-list carol.tess --server {server_url} --token {directory / 'token'} watch", flush=True)
+        if (HERE.parent / "shopping-list-cpp").exists():  # Not in the C library download
+            print("The program in examples/shopping-list-cpp can join in from another terminal:\n")
+            print(f"  shopping-list carol.tess --server {server_url} --token {directory / 'token'} watch")
+        sys.stdout.flush()
         if show_page:
             webbrowser.open(page)
         if hasattr(signal, "SIGBREAK"):  # Ctrl+Break, and closing the window on Windows
@@ -299,6 +305,8 @@ def main():
                 phone.stop()
             server.terminate()
             server.wait()
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
 
 
 if __name__ == "__main__":
