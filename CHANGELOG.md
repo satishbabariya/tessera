@@ -44,6 +44,8 @@ it needs a backup.
 ### Internal
 
 * Every night, the next version is checked against 1.2.0 too.
+* A test of the size of a server's file no longer fails on a busy machine, where compaction
+  can once be far behind.
 
 ## 1.2.0 (2027-01-01)
 
